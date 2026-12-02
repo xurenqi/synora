@@ -54,6 +54,8 @@ class CallLedger:
             raise ValueError("invalid call slot")
         payload = {"model":provider.model,"endpoint":getattr(provider,"endpoint",None),
                    "messages":messages}
+        if getattr(provider,"max_tokens",None) is not None:
+            payload["max_tokens"]=provider.max_tokens
         digest=hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,
                               allow_nan=False,separators=(",",":")).encode()).hexdigest()
         key=(event_seq,provider.name,slot)
