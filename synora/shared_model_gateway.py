@@ -7,7 +7,6 @@ checked before every admission, and uncertain requests are never resent.
 from __future__ import annotations
 from contextlib import closing
 import hashlib
-import fcntl
 import json
 import os
 import re
@@ -124,6 +123,7 @@ class GatewayLedger:
         return result
 
 def start(root,model,complete,grant,*,peer=authorized_peer):
+    import fcntl
     root=Path(root);_private_dir(root)
     ledger=GatewayLedger(root,model,complete,lambda:grant_active(grant))
     path=root/"provider.sock"
