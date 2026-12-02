@@ -8,10 +8,13 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 from .chat import Chat
 from .store import Store, Conflict
+from .chat_live import AIUnavailable
 
 UI=Path(__file__).with_name("chat.html")
 
-def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_setup=None):
+def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_setup=None,live=None):
+    if live is not None and (access is None or public_origin is None or preview):
+        raise ValueError("live chat requires verified HTTPS Access outside preview")
     if model_setup is not None and (access is None or public_origin is None):
         raise ValueError("model setup requires verified Access over HTTPS")
     if access is not None and public_origin is None:
@@ -101,7 +104,7 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                     ui=UI.read_bytes()
                     if access is not None:
                         ui=ui.replace(b'<body>',b'<body data-access="true">',1)
-                    if preview:
+                    if preview or live is None:
                         ui=ui.replace(b'<body',b'<body data-preview="true"',1)
                     self.reply(200,ui,"text/html; charset=utf-8")
                     return
@@ -178,6 +181,8 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                         result=chat.invitations(member)
                     elif url.path=="/api/members":
                         result=chat.members(arg("room"),member)
+                        for item in result:
+                            item["available"]=bool(not preview and live is not None and item["kind"]=="ai" and live.member_ready(item["id"]))
                     elif url.path=="/api/messages":
                         a,b=arg("after"),arg("before")
                         result=chat.history(arg("room"),member,after=int(a) if a is not None else None,
@@ -227,16 +232,19 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                         raise ValueError("invalid message fields")
                     if not isinstance(body["room"],str):
                         raise ValueError("invalid room")
-                    if preview and body.get("target") is not None:
-                        self.reply(409,{"error":"AI not connected in preview"})
-                        return
-                    result=chat.send(body["room"],member,body["body"],body["request"],body.get("reply_to"),target=body.get("target"))
+                    def admit(db,target):
+                        if preview or live is None:
+                            raise AIUnavailable("AI not connected")
+                        live.admit(db,target)
+                    result=chat.send(body["room"],member,body["body"],body["request"],body.get("reply_to"),target=body.get("target"),admit=admit)
                 else:
                     self.reply(404,{"error":"not found"})
                     return
                 self.reply(200,result)
             except PermissionError:
                 self.reply(403,{"error":"not a room member"})
+            except AIUnavailable:
+                self.reply(409,{"error":"ai_unavailable"})
             except Conflict:
                 self.reply(409,{"error":"request conflict"})
             except (ValueError,TypeError,KeyError):
@@ -257,6 +265,8 @@ def main():
     serve.add_argument("--public-origin",help="Exact HTTPS origin behind a trusted local TLS proxy; unset for local only")
     serve.add_argument("--access-config",help="Private JSON identity mapping; disables bearer/session login")
     serve.add_argument("--preview",action="store_true",help="Disable AI-targeted messages during UI preview")
+    serve.add_argument("--live-config",help="Operator-controlled non-secret shared worker configuration")
+    serve.add_argument("--live-grant",help="Root-controlled shared API authorization marker")
     serve.add_argument("--model-setup-dir",help="Private owner-only setup directory; opt in explicitly")
     member=sub.add_parser("member")
     member.add_argument("name")
@@ -286,7 +296,16 @@ def main():
         if args.model_setup_dir:
             from .model_setup import ModelSetup
             model_setup=ModelSetup.from_directory(args.model_setup_dir)
-        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup)) as server:
+        live=None
+        if args.live_config or args.live_grant:
+            if not args.live_config or not args.live_grant or not access or args.preview:
+                parser.error("live chat requires Access, both live settings and no preview")
+            from .chat_live import LiveChat
+            config=json.loads(Path(args.live_config).read_text(encoding="utf-8"))
+            if "cognition" not in config:
+                parser.error("live chat requires cognitive configuration")
+            live=LiveChat(chat.store,config,args.live_grant)
+        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup,live=live)) as server:
             server.serve_forever()
 
 if __name__=="__main__":
