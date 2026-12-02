@@ -1,0 +1,72 @@
+"""Opt-in, bounded human-to-AI room routing; never reply to AI messages."""
+from __future__ import annotations
+from .store import Conflict
+
+class ChatRouter:
+    def __init__(self,chat,runtime,bindings):
+        if chat.store.path.resolve()!=runtime.store.path.resolve():
+            raise ValueError("router and runtime must share a store")
+        self.chat,self.runtime,self.bindings=chat,runtime,dict(bindings)
+        with chat.store.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_routes(
+                event_seq INTEGER PRIMARY KEY REFERENCES events(seq),
+                target TEXT NOT NULL REFERENCES chat_members(id),
+                provider TEXT NOT NULL, model TEXT NOT NULL,
+                reply_seq INTEGER REFERENCES chat_messages(seq))""")
+
+    async def handle(self,event):
+        # Never trust the event object as authority; resolve persisted event and message.
+        seq=event["seq"]
+        if type(seq) is not int or seq<1:
+            raise ValueError("invalid event sequence")
+        records=self.chat.store.events(after=seq-1,limit=1)
+        if not records or records[0]["seq"]!=seq or records[0]["topic"]!="chat.message":
+            return {"skipped":"not a chat event"}
+        payload=records[0]["payload"]
+        with self.chat.store.transaction() as db:
+            m=db.execute("""SELECT x.*,s.kind AS sender_kind,t.kind AS target_kind
+                FROM chat_messages x JOIN chat_members s ON s.id=x.sender
+                LEFT JOIN chat_members t ON t.id=x.target WHERE x.seq=?""",
+                (payload.get("message_seq"),)).fetchone()
+            if m is None or m["room"]!=payload.get("room") or m["sender"]!=payload.get("sender") or m["target"]!=payload.get("target"):
+                raise Conflict("invalid chat event")
+            target=m["target"]
+            if m["sender_kind"]!="human" or m["target_kind"]!="ai":
+                return {"skipped":"not an explicit human AI request"}
+            route=db.execute("SELECT * FROM chat_routes WHERE event_seq=?",(seq,)).fetchone()
+            if route and route["reply_seq"] is not None:
+                return {"reply_seq":route["reply_seq"]}
+            self.chat._check(db,m["room"],m["sender"])
+            self.chat._check(db,m["room"],target)
+            name=self.bindings.get(target)
+            if name is None:
+                return {"skipped":"AI not connected"}
+            provider=self.runtime.providers[name]
+            if route and (route["provider"]!=name or route["model"]!=provider.model or route["target"]!=target):
+                raise Conflict("route binding changed")
+            if route is None:
+                db.execute("INSERT INTO chat_routes VALUES(?,?,?,?,NULL)",(seq,target,name,provider.model))
+            # History is bounded and ends at the triggering message, never a different room.
+            rows=db.execute("""SELECT x.seq,x.body,x.sender,s.name FROM chat_messages x
+                JOIN chat_members s ON s.id=x.sender WHERE x.room=? AND x.seq<=?
+                ORDER BY x.seq DESC LIMIT 20""",(m["room"],m["seq"])).fetchall()
+            room,message_seq=m["room"],m["seq"]
+        messages=[]
+        remaining=16000
+        for row in rows:
+            content=row["name"]+": "+row["body"]
+            if len(content)>remaining:
+                content=content[:remaining]
+            if not content:
+                break
+            messages.append({"role":"assistant" if row["sender"]==target else "user","content":content})
+            remaining-=len(content)
+            if remaining<=0:
+                break
+        messages.reverse()
+        reply=await self.runtime.respond(name,messages,event_seq=seq,slot="room-reply")
+        # Posting is separately idempotent. No automatic target on an AI reply.
+        posted=self.chat.send(room,target,reply.text,"ai-event-"+str(seq),message_seq)
+        with self.chat.store.transaction() as db:
+            db.execute("UPDATE chat_routes SET reply_seq=? WHERE event_seq=?",(posted["seq"],seq))
+        return {"reply_seq":posted["seq"]}
