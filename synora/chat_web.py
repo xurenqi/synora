@@ -142,6 +142,8 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False):
                         result=identity
                     elif url.path=="/api/rooms":
                         result=chat.rooms(member)
+                    elif url.path=="/api/invitations":
+                        result=chat.invitations(member)
                     elif url.path=="/api/members":
                         result=chat.members(arg("room"),member)
                     elif url.path=="/api/messages":
@@ -151,6 +153,25 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False):
                     else:
                         self.reply(404,{"error":"not found"})
                         return
+                elif method=="POST" and url.path in ("/api/room/create","/api/room/rename","/api/room/invite","/api/invite/decide","/api/room/kick","/api/room/leave"):
+                    body=self.read_json()
+                    schemas={"/api/room/create":{"name","request"},"/api/room/rename":{"room","name"},
+                             "/api/room/invite":{"room","target"},"/api/invite/decide":{"id","decision"},
+                             "/api/room/kick":{"room","target"},"/api/room/leave":{"room"}}
+                    if set(body)!=schemas[url.path] or not all(isinstance(v,str) for v in body.values()):
+                        raise ValueError("invalid management fields")
+                    if url.path=="/api/room/create":
+                        result=chat.create_room(member,body["name"],body["request"])
+                    elif url.path=="/api/room/rename":
+                        result=chat.rename_room(body["room"],member,body["name"])
+                    elif url.path=="/api/room/invite":
+                        result=chat.invite(body["room"],member,body["target"])
+                    elif url.path=="/api/invite/decide":
+                        result=chat.decide_invite(member,body["id"],body["decision"])
+                    elif url.path=="/api/room/kick":
+                        result=chat.kick_member(body["room"],member,body["target"])
+                    else:
+                        result=chat.leave_room(body["room"],member)
                 elif method=="POST" and url.path=="/api/read":
                     body=self.read_json()
                     if set(body)!={"room","seq"} or not isinstance(body["room"],str):
