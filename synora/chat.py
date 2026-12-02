@@ -36,6 +36,16 @@ class Chat:
             db.execute("""CREATE TABLE IF NOT EXISTS chat_reads(
                 room TEXT NOT NULL, member TEXT NOT NULL, seq INTEGER NOT NULL,
                 PRIMARY KEY(room,member), FOREIGN KEY(room,member) REFERENCES chat_memberships(room,member) ON DELETE CASCADE)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_room_owners(
+                room TEXT PRIMARY KEY, member TEXT NOT NULL,
+                FOREIGN KEY(room,member) REFERENCES chat_memberships(room,member))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_invites(
+                id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES chat_rooms(id),
+                inviter TEXT NOT NULL REFERENCES chat_members(id), target TEXT NOT NULL REFERENCES chat_members(id),
+                created REAL NOT NULL, expires REAL NOT NULL,
+                state TEXT NOT NULL CHECK(state IN ('pending','accepted','declined','revoked','expired')))""")
+            db.execute("CREATE INDEX IF NOT EXISTS chat_invite_target ON chat_invites(target,state,expires)")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS chat_invite_pending ON chat_invites(room,target) WHERE state='pending'")
             if "target" not in {r["name"] for r in db.execute("PRAGMA table_info(chat_messages)")}:
                 db.execute("ALTER TABLE chat_messages ADD COLUMN target TEXT REFERENCES chat_members(id)")
 
@@ -57,6 +67,124 @@ class Chat:
             db.execute("INSERT INTO chat_rooms VALUES(?,?,?)",(key,name,time.time()))
             db.executemany("INSERT INTO chat_memberships VALUES(?,?)",[(key,m) for m in set(members)])
         return key
+
+    @staticmethod
+    def _human(db,member):
+        if db.execute("SELECT 1 FROM chat_members WHERE id=? AND kind='human'",(member,)).fetchone() is None:
+            raise PermissionError("human member required")
+
+    @staticmethod
+    def _owner(db,room,member):
+        if db.execute("SELECT 1 FROM chat_room_owners WHERE room=? AND member=?",(room,member)).fetchone() is None:
+            raise PermissionError("room owner required")
+
+    def claim_room(self,room,member):
+        """Trusted operator only: assign ownership explicitly to a human room member."""
+        with self.store.transaction() as db:
+            self._check(db,room,member)
+            self._human(db,member)
+            old=db.execute("SELECT member FROM chat_room_owners WHERE room=?",(room,)).fetchone()
+            if old:
+                if old["member"]!=member:
+                    raise Conflict("room already has an owner")
+                return
+            db.execute("INSERT INTO chat_room_owners VALUES(?,?)",(room,member))
+
+    def create_room(self,member,name,request):
+        name=text(name,100)
+        if not isinstance(request,str) or len(request)!=32 or any(c not in "0123456789abcdef" for c in request):
+            raise ValueError("invalid creation request")
+        # A caller-provided random request identifies the room; collisions never grant membership.
+        with self.store.transaction() as db:
+            self._human(db,member)
+            old=db.execute("SELECT name FROM chat_rooms WHERE id=?",(request,)).fetchone()
+            if old:
+                self._owner(db,request,member)
+                return {"id":request,"name":old["name"]}
+            if db.execute("SELECT count(*) FROM chat_room_owners WHERE member=?",(member,)).fetchone()[0]>=100:
+                raise Conflict("room limit reached")
+            db.execute("INSERT INTO chat_rooms VALUES(?,?,?)",(request,name,time.time()))
+            db.execute("INSERT INTO chat_memberships VALUES(?,?)",(request,member))
+            db.execute("INSERT INTO chat_room_owners VALUES(?,?)",(request,member))
+            return {"id":request,"name":name}
+
+    def rename_room(self,room,member,name):
+        name=text(name,100)
+        with self.store.transaction() as db:
+            self._owner(db,room,member)
+            db.execute("UPDATE chat_rooms SET name=? WHERE id=?",(name,room))
+            return {"id":room,"name":name}
+
+    def invite(self,room,member,target):
+        if not isinstance(target,str) or len(target)!=32 or any(c not in "0123456789abcdef" for c in target):
+            raise ValueError("invalid member ID")
+        with self.store.transaction() as db:
+            self._owner(db,room,member)
+            self._human(db,target)
+            if db.execute("SELECT 1 FROM chat_memberships WHERE room=? AND member=?",(room,target)).fetchone():
+                raise Conflict("already a member")
+            now=time.time()
+            db.execute("UPDATE chat_invites SET state='expired' WHERE room=? AND state='pending' AND expires<=?",(room,now))
+            prior=db.execute("SELECT id FROM chat_invites WHERE room=? AND target=? AND state='pending'",(room,target)).fetchone()
+            if prior:
+                return {"id":prior["id"]}
+            if db.execute("SELECT count(*) FROM chat_invites WHERE room=? AND state='pending'",(room,)).fetchone()[0]>=100:
+                raise Conflict("pending invite limit reached")
+            key=uuid.uuid4().hex
+            db.execute("INSERT INTO chat_invites VALUES(?,?,?,?,?,?,?)",(key,room,member,target,now,now+7*86400,"pending"))
+            return {"id":key}
+
+    def invitations(self,member):
+        with self.store.transaction(write=False) as db:
+            self._human(db,member)
+            return [dict(r) for r in db.execute("""SELECT i.id,i.room,i.created,i.expires,
+                r.name AS room_name,m.name AS inviter_name,
+                CASE WHEN i.target=? THEN 'incoming' ELSE 'outgoing' END AS direction
+                FROM chat_invites i JOIN chat_rooms r ON r.id=i.room
+                JOIN chat_members m ON m.id=i.inviter
+                WHERE i.state='pending' AND i.expires>? AND (i.target=? OR i.inviter=?)
+                ORDER BY i.created DESC LIMIT 200""",(member,time.time(),member,member))]
+
+    def decide_invite(self,member,key,decision):
+        if decision not in ("accepted","declined","revoked") or not isinstance(key,str):
+            raise ValueError("invalid invite decision")
+        with self.store.transaction() as db:
+            i=db.execute("SELECT * FROM chat_invites WHERE id=?",(key,)).fetchone()
+            if i is None:
+                raise PermissionError("invite unavailable")
+            if decision=="revoked":
+                self._owner(db,i["room"],member)
+            elif i["target"]!=member:
+                raise PermissionError("invite unavailable")
+            if i["state"]==decision:
+                return {"ok":True}
+            if i["state"]!="pending" or i["expires"]<=time.time():
+                raise Conflict("invite no longer pending")
+            self._owner(db,i["room"],i["inviter"])
+            if decision=="accepted":
+                self._human(db,member)
+                if db.execute("SELECT count(*) FROM chat_memberships WHERE room=?",(i["room"],)).fetchone()[0]>=100:
+                    raise Conflict("room member limit reached")
+                db.execute("INSERT OR IGNORE INTO chat_memberships VALUES(?,?)",(i["room"],member))
+            db.execute("UPDATE chat_invites SET state=? WHERE id=?",(decision,key))
+            return {"ok":True}
+
+    def kick_member(self,room,member,target):
+        with self.store.transaction() as db:
+            self._owner(db,room,member)
+            if target==member:
+                raise Conflict("owner cannot remove self")
+            db.execute("DELETE FROM chat_memberships WHERE room=? AND member=?",(room,target))
+            db.execute("UPDATE chat_invites SET state='revoked' WHERE room=? AND target=? AND state='pending'",(room,target))
+            return {"ok":True}
+
+    def leave_room(self,room,member):
+        with self.store.transaction() as db:
+            if db.execute("SELECT 1 FROM chat_room_owners WHERE room=? AND member=?",(room,member)).fetchone():
+                raise Conflict("owner cannot leave without transfer")
+            self._check(db,room,member)
+            db.execute("DELETE FROM chat_memberships WHERE room=? AND member=?",(room,member))
+            return {"ok":True}
 
     def add_member(self,room,member):
         with self.store.transaction() as db:
@@ -98,11 +226,12 @@ class Chat:
         with self.store.transaction(write=False) as db:
             return [dict(r) for r in db.execute("""SELECT r.id,r.name,
                 (SELECT count(*) FROM chat_memberships WHERE room=r.id) AS member_count,
-                x.seq AS last_seq, x.created AS last_created,
+                (o.member=m.member) AS is_owner, x.seq AS last_seq, x.created AS last_created,
                 substr(x.body,1,160) AS last_body, author.name AS last_sender,
                 (SELECT count(*) FROM chat_messages n WHERE n.room=r.id AND n.sender<>m.member
                     AND n.seq>coalesce(rd.seq,0)) AS unread
                 FROM chat_rooms r JOIN chat_memberships m ON m.room=r.id
+                LEFT JOIN chat_room_owners o ON o.room=r.id
                 LEFT JOIN chat_reads rd ON rd.room=r.id AND rd.member=m.member
                 LEFT JOIN chat_messages x ON x.seq=(SELECT max(seq) FROM chat_messages WHERE room=r.id)
                 LEFT JOIN chat_members author ON author.id=x.sender
@@ -129,8 +258,8 @@ class Chat:
     def members(self,room,member):
         with self.store.transaction(write=False) as db:
             self._check(db,room,member)
-            return [dict(r) for r in db.execute("""SELECT m.id,m.name,m.kind FROM chat_members m
-                JOIN chat_memberships x ON x.member=m.id WHERE x.room=? ORDER BY m.name,m.id""",(room,))]
+            return [dict(r) for r in db.execute("""SELECT m.id,m.name,m.kind,coalesce(o.member=m.id,0) AS is_owner FROM chat_members m
+                JOIN chat_memberships x ON x.member=m.id LEFT JOIN chat_room_owners o ON o.room=x.room WHERE x.room=? ORDER BY m.name,m.id""",(room,))]
 
     def send(self,room,sender,body,request,reply_to=None,*,target=None):
         body=text(body,12000)
