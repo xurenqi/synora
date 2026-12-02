@@ -33,6 +33,8 @@ class Chat:
                 "CREATE INDEX IF NOT EXISTS chat_room_seq ON chat_messages(room,seq)"
             ):
                 db.execute(ddl)
+            if "target" not in {r["name"] for r in db.execute("PRAGMA table_info(chat_messages)")}:
+                db.execute("ALTER TABLE chat_messages ADD COLUMN target TEXT REFERENCES chat_members(id)")
 
     def member(self,name,kind="human"):
         name=text(name,80)
@@ -101,25 +103,33 @@ class Chat:
             return [dict(r) for r in db.execute("""SELECT m.id,m.name,m.kind FROM chat_members m
                 JOIN chat_memberships x ON x.member=m.id WHERE x.room=? ORDER BY m.name,m.id""",(room,))]
 
-    def send(self,room,sender,body,request,reply_to=None):
+    def send(self,room,sender,body,request,reply_to=None,*,target=None):
         body=text(body,12000)
         request=text(request,128)
         if reply_to is not None and (type(reply_to) is not int or reply_to<1):
             raise ValueError("invalid reply")
         with self.store.transaction() as db:
             self._check(db,room,sender)
+            if target is not None:
+                if not isinstance(target,str):
+                    raise ValueError("invalid target")
+                self._check(db,room,target)
+                kind=db.execute("SELECT kind FROM chat_members WHERE id=?",(sender,)).fetchone()[0]
+                target_kind=db.execute("SELECT kind FROM chat_members WHERE id=?",(target,)).fetchone()[0]
+                if kind!="human" or target_kind!="ai":
+                    raise PermissionError("only humans may explicitly request an AI reply")
             old=db.execute("SELECT * FROM chat_messages WHERE room=? AND sender=? AND request=?",(room,sender,request)).fetchone()
             if old:
-                if old["body"]!=body or old["reply_to"]!=reply_to:
+                if old["body"]!=body or old["reply_to"]!=reply_to or old["target"]!=target:
                     raise Conflict("request reused with different message")
                 return dict(old)
             if reply_to is not None and db.execute("SELECT 1 FROM chat_messages WHERE seq=? AND room=?",(reply_to,room)).fetchone() is None:
                 raise ValueError("reply must refer to this room")
             now=time.time()
-            seq=db.execute("INSERT INTO chat_messages(room,sender,body,request,reply_to,created) VALUES(?,?,?,?,?,?)",
-                       (room,sender,body,request,reply_to,now)).lastrowid
+            seq=db.execute("INSERT INTO chat_messages(room,sender,body,request,reply_to,created,target) VALUES(?,?,?,?,?,?,?)",
+                       (room,sender,body,request,reply_to,now,target)).lastrowid
             # Message and event commit together. No model call here.
-            self.store._event(db,"chat.message",{"room":room,"message_seq":seq,"sender":sender},sender)
+            self.store._event(db,"chat.message",{"room":room,"message_seq":seq,"sender":sender,"target":target},sender)
             return dict(db.execute("SELECT * FROM chat_messages WHERE seq=?",(seq,)).fetchone())
 
     def history(self,room,member,after=None,before=None,limit=100):
@@ -130,7 +140,7 @@ class Chat:
                 raise ValueError("invalid cursor")
         with self.store.transaction(write=False) as db:
             self._check(db,room,member)
-            query="""SELECT x.seq,x.room,x.sender,x.body,x.reply_to,x.created,m.name,m.kind FROM chat_messages x
+            query="""SELECT x.seq,x.room,x.sender,x.body,x.reply_to,x.created,x.target,m.name,m.kind FROM chat_messages x
                 JOIN chat_members m ON m.id=x.sender WHERE x.room=?"""
             params=[room]
             if after is not None:
