@@ -1,0 +1,179 @@
+import asyncio
+import json
+import socket
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from threading import Thread
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from unittest.mock import patch
+
+from synora.chat import Chat
+from synora.store import Store, Conflict
+from synora.runtime import Runtime, Reply
+from synora.cognition import CognitiveSpaces
+from synora.private_chat import PrivateChat
+from synora.chat_router import ChatRouter
+from synora.chat_live import LiveChat, AIUnavailable
+from synora.chat_activation import Activation, CONSUMER
+from synora.chat_worker import configure, serve
+from synora.events import EventConsumer
+from synora.chat_web import make_handler
+from synora.shared_model_gateway import start, probe
+
+class Fake:
+    name="fake"
+    model="synthetic"
+    def __init__(self):self.calls=[]
+    async def complete(self,messages):
+        self.calls.append(messages)
+        return Reply("synthetic reply",{})
+
+class LiveRoutingTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.chat=Chat(Store(self.root/"chat.db"))
+        self.human=self.chat.member("Human")
+        self.a=self.chat.member("First AI","ai")
+        self.b=self.chat.member("Second AI","ai")
+        self.room=self.chat.room("Shared",[self.human,self.a,self.b])
+        self.other=self.chat.room("Other",[self.human,self.a])
+        self.spaces=CognitiveSpaces(self.chat,self.root/"private")
+        for ai in (self.a,self.b):self.spaces.provision(ai)
+        self.gwroot=self.root/"gateway";self.gwroot.mkdir(mode=0o700)
+        self.config={"providers":{"shared":{"kind":"shared","socket":str(self.gwroot/"provider.sock"),"model":"synthetic","max_tokens":128}},
+            "bindings":{self.a:"shared"},"cognition":{"root":str(self.root/"private"),"rooms":{}}}
+        self.grant=self.root/"enabled"
+
+    async def test_private_context_scoped_to_identity_and_room(self):
+        cap=self.spaces.bind(self.a,"operator",writable=True)
+        block=cap.create("note","APPROVED_FIRST_ROOM")
+        cap.create("note","UNAPPROVED_FIRST_PRIVATE")
+        second=self.spaces.bind(self.b,"operator",writable=True).create("note","APPROVED_SECOND_ROOM")
+        bindings={self.a:"fake",self.b:"fake"}
+        config={"root":str(self.root/"private"),"rooms":{self.a:{self.room:[{"id":block["id"],"revision":1}]},self.b:{self.room:[{"id":second["id"],"revision":1}]}}}
+        fake=Fake()
+        rt=Runtime(self.chat.store);rt.register_provider(fake)
+        private=PrivateChat(self.chat,bindings,rt.providers,config)
+        router=ChatRouter(self.chat,rt,bindings,private=private)
+        async def ask(room,ai,key):
+            self.chat.send(room,self.human,"question",key,target=ai)
+            event=self.chat.store.events()[-1]
+            return event,await router.handle(event)
+        event,result=await ask(self.room,self.a,"first")
+        await ask(self.room,self.b,"second")
+        await ask(self.other,self.a,"third")
+        self.assertIn("APPROVED_FIRST_ROOM",str(fake.calls[0]))
+        self.assertNotIn("APPROVED_SECOND_ROOM",str(fake.calls[0]))
+        self.assertNotIn("UNAPPROVED_FIRST_PRIVATE",str(fake.calls))
+        self.assertIn("APPROVED_SECOND_ROOM",str(fake.calls[1]))
+        self.assertNotIn("APPROVED_FIRST_ROOM",str(fake.calls[1:]))
+        self.assertNotIn("APPROVED_SECOND_ROOM",str(fake.calls[2]))
+        self.assertEqual(self.chat.store.usage(),[])
+        self.assertEqual(len(private.runtimes[self.a].store.usage()),2)
+        self.assertEqual(len(private.runtimes[self.b].store.usage()),1)
+        reopened=PrivateChat(self.chat,bindings,rt.providers,config)
+        self.assertEqual(await ChatRouter(self.chat,rt,bindings,private=reopened).handle(event),result)
+        self.assertEqual(len(fake.calls),3)
+        self.assertNotIn("APPROVED_FIRST_ROOM",str(self.chat.history(self.room,self.human)))
+        cap.update(block["id"],1,body="CHANGED_UNAPPROVED")
+        self.chat.send(self.room,self.human,"q","fourth",target=self.a)
+        with self.assertRaises(Conflict):await router.handle(self.chat.store.events()[-1])
+        self.assertEqual(len(fake.calls),3)
+        invalid={"root":config["root"],"rooms":{self.a:{self.room:[{"id":second["id"],"revision":1}]}}}
+        with self.assertRaises(KeyError):PrivateChat(self.chat,bindings,rt.providers,invalid)
+
+    async def test_real_socket_live_worker_and_revocation(self):
+        calls=[]
+        def complete(payload):
+            calls.append(payload)
+            return {"choices":[{"finish_reason":"stop","message":{"content":"synthetic reply"}}],"usage":{"prompt_tokens":1}}
+        with patch("synora.chat_live.grant_active",return_value=True) as grant,patch("synora.shared_model_gateway.grant_active",return_value=True):
+            stop_gateway,thread=start(self.gwroot,"synthetic",complete,self.grant,peer=lambda *args:True)
+            live=LiveChat(self.chat.store,self.config,self.grant)
+            try:
+                self.assertFalse(live.member_ready(self.a))
+                consumer=EventConsumer(self.chat.store,CONSUMER)
+                self.chat.send(self.room,self.human,"old","old",target=self.a)
+                Activation(self.chat.store).initialize(consumer,self.config)
+                router=configure(self.chat,self.config,allow_network=True,live=live)
+                stop=asyncio.Event()
+                task=asyncio.create_task(serve(consumer,router,follow=True,stop=stop,interval=.1,live=live))
+                try:
+                    for _ in range(50):
+                        if live.member_ready(self.a):break
+                        await asyncio.sleep(.1)
+                    self.assertTrue(live.member_ready(self.a))
+                    self.assertFalse(live.member_ready(self.b))
+                    ask=self.chat.send(self.room,self.human,"new","new",target=self.a,admit=live.admit)
+                    for _ in range(50):
+                        if len(self.chat.history(self.room,self.human))==3:break
+                        await asyncio.sleep(.1)
+                    self.assertEqual(len(calls),1)
+                    self.assertEqual(self.chat.history(self.room,self.human)[-1]["reply_to"],ask["seq"])
+                    self.assertEqual(self.chat.store.usage(),[])
+                    self.assertEqual(len(router.private.runtimes[self.a].store.usage()),1)
+                    grant.return_value=False
+                    self.assertFalse(live.member_ready(self.a))
+                    with self.assertRaises(AIUnavailable):
+                        self.chat.send(self.room,self.human,"denied","denied",target=self.a,admit=live.admit)
+                    self.assertEqual(self.chat.send(self.room,self.human,"new","new",target=self.a,admit=live.admit),ask)
+                finally:
+                    stop.set();await asyncio.wait_for(task,5)
+                self.assertFalse(live.member_ready(self.a))
+            finally:
+                stop_gateway.set();thread.join(3)
+        self.assertEqual(len(calls),1)
+
+    async def test_http_live_gate_and_room_visibility(self):
+        live=LiveChat(self.chat.store,self.config,self.grant)
+        class Access:
+            def authenticate(inner,headers):
+                if headers.get("X-Test")!="ok":raise PermissionError()
+                return {"id":self.human,"kind":"human","name":"Human"}
+        with ThreadingHTTPServer(("127.0.0.1",0),make_handler(self.chat,0,"https://example.invalid",access=Access(),live=live)) as server:
+            t=Thread(target=server.serve_forever,daemon=True);t.start()
+            def req(path,body=None,auth=True):
+                c=HTTPConnection("127.0.0.1",server.server_address[1],timeout=3)
+                headers={"Host":"example.invalid","Origin":"https://example.invalid","Content-Type":"application/json"}
+                if auth:headers["X-Test"]="ok"
+                try:
+                    c.request("GET" if body is None else "POST",path,None if body is None else json.dumps(body),headers)
+                    r=c.getresponse();return r.status,json.loads(r.read())
+                finally:c.close()
+            try:
+                self.assertEqual(req("/api/members?room="+self.room,auth=False)[0],401)
+                self.assertFalse(any(x["available"] for x in req("/api/members?room="+self.room)[1]))
+                body={"room":self.room,"body":"test","request":"target","target":self.a}
+                self.assertEqual(req("/api/messages",body),(409,{"error":"ai_unavailable"}))
+                self.assertEqual(req("/api/messages",{**body,"request":"ordinary","target":None})[0],200)
+                Activation(self.chat.store).initialize(EventConsumer(self.chat.store,CONSUMER),self.config)
+                with patch("synora.chat_live.grant_active",return_value=True) as grant,patch.object(live,"_socket_ready",return_value=True):
+                    live.pulse([self.a])
+                    members=req("/api/members?room="+self.room)[1]
+                    self.assertEqual({x["id"] for x in members if x["available"]},{self.a})
+                    self.assertEqual(req("/api/messages",body)[0],200)
+                    self.assertEqual(req("/api/messages",{**body,"request":"other","target":self.b})[0],409)
+                    with self.chat.store.transaction() as db:db.execute("UPDATE chat_live SET expires=?",(time.time()-1,))
+                    self.assertEqual(req("/api/messages",{**body,"request":"expired"})[0],409)
+                    self.assertEqual(req("/api/messages",body)[0],200)
+            finally:server.shutdown();t.join(3)
+
+    async def test_stale_socket_recovery_and_no_inference_probe(self):
+        path=self.gwroot/"provider.sock"
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as old:
+            old.bind(str(path));path.chmod(0o600)
+        calls=[]
+        with patch("synora.shared_model_gateway.grant_active",return_value=True):
+            stop,t=start(self.gwroot,"synthetic",lambda p:calls.append(p),self.grant,peer=lambda *args:True)
+            try:
+                self.assertTrue(probe(path,"synthetic"))
+                self.assertFalse(probe(path,"other-model"))
+                with self.assertRaises(OSError):start(self.gwroot,"synthetic",lambda p:None,self.grant)
+                self.assertTrue(probe(path,"synthetic"))
+            finally:stop.set();t.join(3)
+        self.assertEqual(calls,[])
