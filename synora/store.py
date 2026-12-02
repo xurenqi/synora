@@ -1,8 +1,10 @@
 """Synora storage: independently versioned blocks and durable events."""
 from __future__ import annotations
 
-from contextlib import contextmanager
+from contextlib import contextmanager, closing
 import json
+import os
+import tempfile
 import sqlite3
 import time
 import uuid
@@ -23,6 +25,7 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.transaction() as db:
             db.executescript("""
+                BEGIN IMMEDIATE;
                 CREATE TABLE IF NOT EXISTS blocks (
                     id TEXT PRIMARY KEY, kind TEXT NOT NULL, body TEXT NOT NULL,
                     attrs TEXT NOT NULL, parent TEXT REFERENCES blocks(id),
@@ -51,15 +54,13 @@ class Store:
             """)
             try:
                 db.execute("CREATE VIRTUAL TABLE IF NOT EXISTS block_fts USING fts5(id UNINDEXED, body, tokenize='trigram')")
-                db.executescript("""
-                    CREATE TRIGGER IF NOT EXISTS block_fts_insert AFTER INSERT ON blocks BEGIN
+                db.execute("""CREATE TRIGGER IF NOT EXISTS block_fts_insert AFTER INSERT ON blocks BEGIN
                       INSERT INTO block_fts(id,body) VALUES(new.id,new.body);
-                    END;
-                    CREATE TRIGGER IF NOT EXISTS block_fts_update AFTER UPDATE ON blocks BEGIN
+                    END""")
+                db.execute("""CREATE TRIGGER IF NOT EXISTS block_fts_update AFTER UPDATE ON blocks BEGIN
                       DELETE FROM block_fts WHERE id=old.id;
                       INSERT INTO block_fts(id,body) VALUES(new.id,new.body);
-                    END;
-                """)
+                    END""")
                 db.execute("INSERT INTO block_fts(id,body) SELECT id,body FROM blocks WHERE id NOT IN (SELECT id FROM block_fts)")
                 self.fts = True
             except sqlite3.OperationalError as error:
@@ -68,14 +69,17 @@ class Store:
                 self.fts = False
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, write=True):
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
         db.row_factory = sqlite3.Row
         try:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("PRAGMA busy_timeout=10000")
-            db.execute("PRAGMA journal_mode=WAL")
-            db.execute("BEGIN IMMEDIATE")
+            if write:
+                db.execute("PRAGMA journal_mode=WAL")
+            else:
+                db.execute("PRAGMA query_only=ON")
+            db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
             yield db
             if db.in_transaction:
                 db.commit()
@@ -123,8 +127,13 @@ class Store:
             return item
 
     def get(self, key):
-        with self.transaction() as db:
+        with self.transaction(write=False) as db:
             return self._block(db.execute("SELECT * FROM blocks WHERE id=?", (key,)).fetchone())
+
+    def snapshot(self, keys):
+        # All block reads share one database snapshot and preserve caller order.
+        with self.transaction(write=False) as db:
+            return [self._block(db.execute("SELECT * FROM blocks WHERE id=?", (key,)).fetchone()) for key in keys]
 
     def update(self, key, expected_revision, *, body=None, attrs=None, actor="local"):
         if body is not None and not isinstance(body, str):
@@ -159,7 +168,7 @@ class Store:
             return item
 
     def history(self, key):
-        with self.transaction() as db:
+        with self.transaction(write=False) as db:
             return [dict(snapshot=json.loads(r["snapshot"]), actor=r["actor"], created=r["created"])
                     for r in db.execute("SELECT * FROM revisions WHERE block_id=? ORDER BY revision", (key,))]
 
@@ -173,7 +182,7 @@ class Store:
             return bool(changed)
 
     def links(self, key):
-        with self.transaction() as db:
+        with self.transaction(write=False) as db:
             return [dict(r) for r in db.execute("SELECT * FROM links WHERE src=? OR dst=? ORDER BY src,dst,relation", (key,key))]
 
     def list(self, kind=None, parent=None, limit=100, offset=0):
@@ -187,13 +196,13 @@ class Store:
             where.append("parent=?")
             params.append(parent)
         query = "SELECT * FROM blocks" + (" WHERE " + " AND ".join(where) if where else "")
-        with self.transaction() as db:
+        with self.transaction(write=False) as db:
             return [self._block(r) for r in db.execute(query+" ORDER BY created,id LIMIT ? OFFSET ?", (*params,limit,offset))]
 
     def search(self, query, limit=50):
         if not isinstance(query, str) or not query or not 1 <= limit <= 1000:
             raise ValueError("invalid search")
-        with self.transaction() as db:
+        with self.transaction(write=False) as db:
             if self.fts and len(query) >= 3 and "\x00" not in query:
                 phrase = '"' + query.replace('"', '""') + '"'
                 rows = db.execute("SELECT b.* FROM block_fts f JOIN blocks b ON b.id=f.id WHERE block_fts MATCH ? AND instr(b.body,?)>0 ORDER BY b.created,b.id LIMIT ?", (phrase,query,limit))
@@ -204,7 +213,7 @@ class Store:
     def events(self, after=0, limit=100):
         if after < 0 or not 1 <= limit <= 1000:
             raise ValueError("invalid event cursor")
-        with self.transaction() as db:
+        with self.transaction(write=False) as db:
             return [{**dict(r),"payload":json.loads(r["payload"])}
                     for r in db.execute("SELECT * FROM events WHERE seq>? ORDER BY seq LIMIT ?", (after,limit))]
 
@@ -216,7 +225,7 @@ class Store:
     def usage(self, limit=100):
         if not 1 <= limit <= 1000:
             raise ValueError("invalid pagination")
-        with self.transaction() as db:
+        with self.transaction(write=False) as db:
             return [{**dict(r),"tokens":json.loads(r["tokens"])}
                     for r in db.execute("SELECT * FROM usage ORDER BY created DESC LIMIT ?", (limit,))]
 
@@ -224,15 +233,18 @@ class Store:
         path = Path(destination).expanduser()
         if path.exists() or path.is_symlink():
             raise FileExistsError(path)
-        # Reserve destination exclusively; never overwrite a live database.
-        with path.open("xb"):
-            pass
+        # Build privately, publish atomically without replacing any existing file.
+        fd, name = tempfile.mkstemp(prefix=".synora-backup-", dir=path.parent)
+        os.close(fd)
+        staging = Path(name)
         try:
-            with sqlite3.connect(self.path) as src, sqlite3.connect(path) as dst:
+            with closing(sqlite3.connect(self.path)) as src, closing(sqlite3.connect(staging)) as dst:
                 src.backup(dst)
                 if dst.execute("PRAGMA quick_check").fetchone()[0] != "ok":
                     raise RuntimeError("backup integrity check failed")
-        except BaseException:
-            path.unlink(missing_ok=True)
-            raise
+            with staging.open("rb") as file:
+                os.fsync(file.fileno())
+            os.link(staging, path)
+        finally:
+            staging.unlink(missing_ok=True)
         return path
