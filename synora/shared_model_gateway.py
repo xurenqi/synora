@@ -5,6 +5,7 @@ Only the approved worker's systemd cgroup may call. The root-managed grant is
 checked before every admission, and uncertain requests are never resent.
 """
 from __future__ import annotations
+from contextlib import closing
 import hashlib
 import json
 import os
@@ -71,7 +72,7 @@ class GatewayLedger:
         s=self.path.lstat()
         if not stat.S_ISREG(s.st_mode) or s.st_uid!=os.geteuid() or s.st_mode&0o077 or s.st_nlink!=1:
             raise PermissionError("private receipts required")
-        with self._connect() as db:
+        with closing(self._connect()) as db, db:
             db.execute("""CREATE TABLE IF NOT EXISTS requests(
                 id TEXT PRIMARY KEY, digest TEXT NOT NULL, state TEXT NOT NULL,
                 result TEXT, created REAL NOT NULL)""")
@@ -82,7 +83,6 @@ class GatewayLedger:
         validate(data,self.model)
         if not self.enabled():raise PermissionError("gateway disabled")
         digest=hashlib.sha256(_encode(data).encode()).hexdigest()
-        from contextlib import closing
         with closing(self._connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             row=db.execute("SELECT digest,state,result FROM requests WHERE id=?",(data["id"],)).fetchone()
@@ -150,3 +150,24 @@ def request(path,data):
     if not isinstance(result,dict) or set(result)!={"ok","result"} or result["ok"] is not True:
         raise RuntimeError("gateway response unconfirmed")
     return clean_response(result["result"])
+
+class SharedGatewayProvider:
+    """Trusted worker adapter; the runtime's durable ticket identifies the request."""
+    def __init__(self,name,model,path,*,max_tokens=512,structured=False):
+        if not isinstance(name,str) or not name or not isinstance(model,str) or not model:
+            raise ValueError("explicit binding required")
+        if type(max_tokens) is not int or not 1<=max_tokens<=1024 or type(structured) is not bool:
+            raise ValueError("explicit output budget required")
+        path=Path(path)
+        if not path.is_absolute() or path.name!="provider.sock":
+            raise ValueError("fixed local socket required")
+        self.name,self.model,self.path=name,model,path
+        self.endpoint="unix:"+str(path)
+        self.max_tokens,self.structured=max_tokens,structured
+
+    async def complete_once(self,messages,*,request_id):
+        import asyncio
+        from .runtime import Reply
+        result=await asyncio.to_thread(request,self.path,{"id":request_id,"model":self.model,
+            "messages":messages,"max_tokens":self.max_tokens,"structured":self.structured})
+        return Reply(result["choices"][0]["message"]["content"],result["usage"])
