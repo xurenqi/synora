@@ -103,3 +103,29 @@ class SharedGatewayTests(unittest.IsolatedAsyncioTestCase):
             finally:
                 stop.set();t.join(3)
         self.assertEqual(len(self.calls),1)
+
+    async def test_existing_hosts_configuration_and_cache_counts(self):
+        from synora.qwen_gateway import client
+        from synora.shared_host_integration import integrate
+        from synora.shared_model_gateway import clean_gateway_response
+        from synora.calls import normalize_usage
+        meta={"review":{"configured":True,"model":"qwen3.7-flash","protocol":"openai_chat","base_url":"https://dashscope.aliyuncs.com/compatible-mode/v1"}}
+        seen=[]
+        call=client(lambda:meta,lambda role,payload:(seen.append((role,payload)) or answer(payload)))
+        call({"messages":[{"role":"user","content":"synthetic"}]})
+        self.assertEqual(seen[0][0],"review")
+        meta["review"]["model"]="changed"
+        with self.assertRaises(RuntimeError):call({})
+        self.assertEqual(len(seen),1)
+        result=answer({});result["usage"]["prompt_tokens_details"]={"cached_tokens":6,"other":99}
+        self.assertEqual(normalize_usage(clean_gateway_response(result)["usage"])["cache_hit_tokens"],6)
+        source="""def invoke(name,args):
+    return api('https://api.deepseek.com/chat/completions', config['placeholder'], 'POST', {'model':config['model'],'messages':[]})
+if __name__ == '__main__':
+    HTTPServer(('127.0.0.1',8000), Handler).serve_forever()
+"""
+        candidate=integrate(source,root="/synthetic/model",release="/synthetic/release",grant="/etc/synora/grant")
+        self.assertIn(source.split("if __name__")[0],candidate)
+        self.assertIn("# SYNORA_SHARED_GATEWAY_V1",candidate)
+        self.assertTrue(candidate.endswith("    HTTPServer(('127.0.0.1',8000), Handler).serve_forever()\n"))
+        with self.assertRaises(ValueError):integrate(candidate,root="/synthetic/model",release="/synthetic/release",grant="/etc/synora/grant")
