@@ -108,7 +108,8 @@ class Runtime:
             return Reply(cached["text"], cached["usage"])
         start = time.monotonic()
         try:
-            reply = await provider.complete(messages)
+            once=getattr(provider,"complete_once",None)
+            reply=await once(messages,request_id=ticket) if once is not None else await provider.complete(messages)
             if not isinstance(reply, Reply) or not isinstance(reply.text, str) or not isinstance(reply.usage, dict):
                 raise ValueError("invalid provider reply")
         except BaseException:
