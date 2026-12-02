@@ -33,6 +33,9 @@ class Chat:
                 "CREATE INDEX IF NOT EXISTS chat_room_seq ON chat_messages(room,seq)"
             ):
                 db.execute(ddl)
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_reads(
+                room TEXT NOT NULL, member TEXT NOT NULL, seq INTEGER NOT NULL,
+                PRIMARY KEY(room,member), FOREIGN KEY(room,member) REFERENCES chat_memberships(room,member) ON DELETE CASCADE)""")
             if "target" not in {r["name"] for r in db.execute("PRAGMA table_info(chat_messages)")}:
                 db.execute("ALTER TABLE chat_messages ADD COLUMN target TEXT REFERENCES chat_members(id)")
 
@@ -94,8 +97,34 @@ class Chat:
     def rooms(self,member):
         with self.store.transaction(write=False) as db:
             return [dict(r) for r in db.execute("""SELECT r.id,r.name,
-                (SELECT count(*) FROM chat_memberships WHERE room=r.id) AS member_count
-                FROM chat_rooms r JOIN chat_memberships m ON m.room=r.id WHERE m.member=? ORDER BY r.created DESC""",(member,))]
+                (SELECT count(*) FROM chat_memberships WHERE room=r.id) AS member_count,
+                x.seq AS last_seq, x.created AS last_created,
+                substr(x.body,1,160) AS last_body, author.name AS last_sender,
+                (SELECT count(*) FROM chat_messages n WHERE n.room=r.id AND n.sender<>m.member
+                    AND n.seq>coalesce(rd.seq,0)) AS unread
+                FROM chat_rooms r JOIN chat_memberships m ON m.room=r.id
+                LEFT JOIN chat_reads rd ON rd.room=r.id AND rd.member=m.member
+                LEFT JOIN chat_messages x ON x.seq=(SELECT max(seq) FROM chat_messages WHERE room=r.id)
+                LEFT JOIN chat_members author ON author.id=x.sender
+                WHERE m.member=? ORDER BY coalesce(x.created,r.created) DESC,r.id""",(member,))]
+
+    def mark_read(self,room,member,seq):
+        if type(seq) is not int or seq<1:
+            raise ValueError("invalid read cursor")
+        with self.store.transaction() as db:
+            self._check(db,room,member)
+            if db.execute("SELECT 1 FROM chat_messages WHERE seq=? AND room=?",(seq,room)).fetchone() is None:
+                raise ValueError("read cursor must refer to this room")
+            db.execute("""INSERT INTO chat_reads(room,member,seq) VALUES(?,?,?)
+                ON CONFLICT(room,member) DO UPDATE SET seq=max(chat_reads.seq,excluded.seq)""",(room,member,seq))
+            return {"ok":True}
+
+    def rename(self,member,name):
+        name=text(name,80)
+        with self.store.transaction() as db:
+            if db.execute("UPDATE chat_members SET name=? WHERE id=? AND kind='human'",(name,member)).rowcount!=1:
+                raise PermissionError("human profile required")
+            return dict(db.execute("SELECT id,name,kind FROM chat_members WHERE id=?",(member,)).fetchone())
 
     def members(self,room,member):
         with self.store.transaction(write=False) as db:
