@@ -151,6 +151,16 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False):
                     else:
                         self.reply(404,{"error":"not found"})
                         return
+                elif method=="POST" and url.path=="/api/read":
+                    body=self.read_json()
+                    if set(body)!={"room","seq"} or not isinstance(body["room"],str):
+                        raise ValueError("invalid read fields")
+                    result=chat.mark_read(body["room"],member,body["seq"])
+                elif method=="POST" and url.path=="/api/profile":
+                    body=self.read_json()
+                    if set(body)!={"name"}:
+                        raise ValueError("invalid profile fields")
+                    result=chat.rename(member,body["name"])
                 elif method=="POST" and url.path=="/api/messages":
                     if self.headers.get_content_type()!="application/json" or self.headers.get("Transfer-Encoding"):
                         self.reply(415,{"error":"JSON required"})
