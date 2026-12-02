@@ -7,6 +7,7 @@ import os
 import signal
 from pathlib import Path
 from .chat import Chat
+from .chat_activation import Activation, CONSUMER
 from .chat_router import ChatRouter
 from .events import EventConsumer
 from .runtime import Runtime, CompatibleProvider, MockProvider
@@ -77,7 +78,8 @@ def main():
     parser=argparse.ArgumentParser()
     parser.add_argument("--db",default="data/synora.db")
     parser.add_argument("--config",required=True,help="Operator JSON config; contains env variable names, not secrets")
-    parser.add_argument("--consumer",default="chat-worker-v1")
+    parser.add_argument("--consumer",default=CONSUMER,choices=[CONSUMER])
+    parser.add_argument("--initialize",action="store_true",help="Record current event tail and configuration; never call a model")
     parser.add_argument("--follow",action="store_true")
     parser.add_argument("--max-events",type=int,default=20)
     parser.add_argument("--allow-network",action="store_true")
@@ -89,6 +91,13 @@ def main():
     store=Store(args.db)
     router=configure(Chat(store),config,allow_network=args.allow_network)
     consumer=EventConsumer(store,args.consumer)
+    activation=Activation(store)
+    if args.initialize:
+        if args.follow:
+            parser.error("--initialize cannot follow events")
+        print(json.dumps(activation.initialize(consumer,config)),flush=True)
+        return
+    activation.require(consumer,config)
     async def run():
         stop=asyncio.Event()
         loop=asyncio.get_running_loop()
