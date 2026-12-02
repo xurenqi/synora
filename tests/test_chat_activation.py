@@ -1,4 +1,7 @@
 import tempfile
+import subprocess
+import sys
+import json
 import unittest
 from pathlib import Path
 from synora.store import Store, Conflict
@@ -57,3 +60,39 @@ class ActivationTests(unittest.IsolatedAsyncioTestCase):
             self.activation.initialize(self.consumer,self.config)
         self.assertEqual(self.consumer.status()["cursor"],0)
         self.assertEqual(self.consumer.status()["delivery"]["status"],"leased")
+
+    async def test_real_cli_activation_and_independent_bindings(self):
+        second=self.chat.member("Second","ai")
+        self.chat.add_member(self.room,second)
+        config={"providers":{"first":{"kind":"mock"},"second":{"kind":"mock"}},
+                "bindings":{self.ai:"first",second:"second"}}
+        path=self.path.with_name("worker.json")
+        path.write_text(json.dumps(config),encoding="utf-8")
+        def run(*args):
+            return subprocess.run([sys.executable,"-m","synora.chat_worker","--db",str(self.path),
+                                   "--config",str(path),*args],capture_output=True,text=True,timeout=10)
+        old=self.chat.send(self.room,self.human,"old request","old",target=self.ai)
+        self.assertNotEqual(run().returncode,0)
+        self.assertEqual(self.store.usage(),[])
+        initialized=run("--initialize")
+        self.assertEqual(initialized.returncode,0,initialized.stderr)
+        self.assertEqual(json.loads(initialized.stdout)["baseline"],1)
+        first=self.chat.send(self.room,self.human,"first request","first",target=self.ai)
+        second_request=self.chat.send(self.room,self.human,"second request","second",target=second)
+        processed=run("--max-events","20")
+        self.assertEqual(processed.returncode,0,processed.stderr)
+        replies={m["reply_to"]:m for m in self.chat.history(self.room,self.human) if m["kind"]=="ai"}
+        self.assertNotIn(old["seq"],replies)
+        self.assertEqual(replies[first["seq"]]["sender"],self.ai)
+        self.assertEqual(replies[second_request["seq"]]["sender"],second)
+        self.assertEqual(set(x["provider"] for x in self.store.usage()),{"first","second"})
+        self.assertEqual(len(self.store.usage()),2)
+        again=run()
+        self.assertEqual(again.returncode,0,again.stderr)
+        self.assertEqual(json.loads(again.stdout)["processed"],0)
+        self.assertEqual(len(self.store.usage()),2)
+        config["bindings"][second]="first"
+        path.write_text(json.dumps(config),encoding="utf-8")
+        self.assertNotEqual(run().returncode,0)
+        self.assertNotEqual(run("--initialize").returncode,0)
+        self.assertEqual(len(self.store.usage()),2)
