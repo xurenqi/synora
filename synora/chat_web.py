@@ -11,7 +11,9 @@ from .store import Store, Conflict
 
 UI=Path(__file__).with_name("chat.html")
 
-def make_handler(chat,port,public_origin=None,*,access=None,preview=False):
+def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_setup=None):
+    if model_setup is not None and (access is None or public_origin is None):
+        raise ValueError("model setup requires verified Access over HTTPS")
     if access is not None and public_origin is None:
         raise ValueError("Access mode requires an HTTPS origin")
     # Public origin is an operator setting. Server still binds loopback only.
@@ -129,6 +131,36 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False):
                         self.reply(401,{"error":"invalid or expired session"})
                         return
                 member=identity["id"]
+                if url.path in ("/settings/models","/api/settings/models"):
+                    if model_setup is None:
+                        self.reply(404,{"error":"not found"})
+                        return
+                    if not model_setup.authorized(identity):
+                        self.reply(403,{"error":"owner required"})
+                        return
+                    if url.query:
+                        self.reply(400,{"error":"query parameters not allowed"})
+                        return
+                    if method=="GET" and url.path=="/settings/models":
+                        self.reply(200,UI.with_name("model_setup.html").read_bytes(),"text/html; charset=utf-8")
+                    elif method=="GET":
+                        self.reply(200,model_setup.status())
+                    elif method=="POST" and url.path=="/api/settings/models":
+                        try:
+                            body=self.read_json()
+                            if set(body)!={"key","replace"}:
+                                raise ValueError("invalid configuration request")
+                            result=model_setup.save(body["key"],replace=body["replace"])
+                        except (FileExistsError,FileNotFoundError):
+                            self.reply(409,{"error":"configuration changed; refresh first"})
+                            return
+                        except (OSError,ValueError,TypeError,KeyError):
+                            self.reply(400,{"error":"could not save configuration"})
+                            return
+                        self.reply(200,result)
+                    else:
+                        self.reply(404,{"error":"not found"})
+                    return
                 p=parse_qs(url.query)
                 def arg(key,default=None):
                     vals=p.get(key)
@@ -225,6 +257,7 @@ def main():
     serve.add_argument("--public-origin",help="Exact HTTPS origin behind a trusted local TLS proxy; unset for local only")
     serve.add_argument("--access-config",help="Private JSON identity mapping; disables bearer/session login")
     serve.add_argument("--preview",action="store_true",help="Disable AI-targeted messages during UI preview")
+    serve.add_argument("--model-setup-dir",help="Private owner-only setup directory; opt in explicitly")
     member=sub.add_parser("member")
     member.add_argument("name")
     member.add_argument("--kind",choices=["human","ai"],default="human")
@@ -249,7 +282,11 @@ def main():
         if args.access_config:
             from .access_identity import AccessIdentity
             access=AccessIdentity.from_file(chat,args.access_config)
-        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview)) as server:
+        model_setup=None
+        if args.model_setup_dir:
+            from .model_setup import ModelSetup
+            model_setup=ModelSetup.from_directory(args.model_setup_dir)
+        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup)) as server:
             server.serve_forever()
 
 if __name__=="__main__":
