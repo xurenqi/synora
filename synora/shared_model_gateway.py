@@ -7,6 +7,7 @@ checked before every admission, and uncertain requests are never resent.
 from __future__ import annotations
 from contextlib import closing
 import hashlib
+import fcntl
 import json
 import os
 import re
@@ -126,12 +127,23 @@ def start(root,model,complete,grant,*,peer=authorized_peer):
     root=Path(root);_private_dir(root)
     ledger=GatewayLedger(root,model,complete,lambda:grant_active(grant))
     path=root/"provider.sock"
-    # Never replace an existing listener. An operator may remove a stale socket after checking.
+    # A held lock identifies the live gateway across crashes and restarts.
+    lock=os.open(root/"listener.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
     sock=socket.socket(socket.AF_UNIX,socket.SOCK_STREAM)
     try:
+        info=os.fstat(lock)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid() or info.st_mode&0o077 or info.st_nlink!=1:
+            raise PermissionError("private listener lock required")
+        fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        try: old=path.lstat()
+        except FileNotFoundError: pass
+        else:
+            if not stat.S_ISSOCK(old.st_mode) or old.st_uid!=os.geteuid() or old.st_mode&0o077:
+                raise PermissionError("unexpected socket path")
+            path.unlink()
         sock.bind(str(path));os.chmod(path,0o600);sock.listen(4);sock.settimeout(1)
     except BaseException:
-        sock.close();raise
+        sock.close();os.close(lock);raise
     stop=threading.Event()
     def loop():
         try:
@@ -145,15 +157,33 @@ def start(root,model,complete,grant,*,peer=authorized_peer):
                     try:
                         with conn.makefile("rb") as f:raw=f.readline(MAX_INPUT+2)
                         if not raw.endswith(b"\n") or len(raw)>MAX_INPUT+1:raise ValueError("invalid frame")
-                        result={"ok":True,"result":ledger.handle(json.loads(raw))}
+                        data=json.loads(raw)
+                        if data=={"status":True} and grant_active(grant):
+                            result={"ok":True,"model":model}
+                        else:
+                            result={"ok":True,"result":ledger.handle(data)}
                     except Exception:
                         result={"ok":False,"error":"gateway_request_not_completed"}
                     try:conn.sendall(_encode(result).encode()+b"\n")
                     except OSError:pass
         finally:
-            sock.close();path.unlink(missing_ok=True)
+            try:
+                sock.close();path.unlink(missing_ok=True)
+            finally:
+                os.close(lock)
     t=threading.Thread(target=loop,name="synora-shared-model",daemon=True);t.start()
     return stop,t
+
+def probe(path,model):
+    """Authorized, no-inference readiness check. Fail closed on a busy/dead listener."""
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as conn:
+            conn.settimeout(1)
+            conn.connect(str(path));conn.sendall(b'{"status":true}\n')
+            with conn.makefile("rb") as f:raw=f.readline(1025)
+        return len(raw)<=1024 and raw.endswith(b"\n") and json.loads(raw)=={"ok":True,"model":model}
+    except (OSError,ValueError):
+        return False
 
 def request(path,data):
     validate(data,data["model"])
