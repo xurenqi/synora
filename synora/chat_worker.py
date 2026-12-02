@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import signal
+import time
 from pathlib import Path
 from .chat import Chat
 from .chat_activation import Activation, CONSUMER
@@ -14,8 +15,8 @@ from .runtime import Runtime, CompatibleProvider, MockProvider
 from .store import Store
 from .worker import EventRunner
 
-def configure(chat, config, *, allow_network=False):
-    if not isinstance(config,dict) or set(config)!={"providers","bindings"}:
+def configure(chat, config, *, allow_network=False, live=None):
+    if not isinstance(config,dict) or set(config) not in ({"providers","bindings"},{"providers","bindings","cognition"}):
         raise ValueError("invalid worker configuration")
     providers,bindings=config["providers"],config["bindings"]
     if not isinstance(providers,dict) or not isinstance(bindings,dict) or not bindings:
@@ -51,9 +52,15 @@ def configure(chat, config, *, allow_network=False):
             row=db.execute("SELECT kind FROM chat_members WHERE id=?",(member,)).fetchone()
             if row is None or row["kind"]!="ai" or name not in runtime.providers:
                 raise ValueError("binding requires an existing AI member and configured provider")
-    return ChatRouter(chat,runtime,bindings)
+    private=None
+    if "cognition" in config:
+        from .private_chat import PrivateChat
+        private=PrivateChat(chat,bindings,runtime.providers,config["cognition"])
+    if live is not None and private is None:
+        raise ValueError("live worker requires private cognitive spaces")
+    return ChatRouter(chat,runtime,bindings,private=private,live=live)
 
-async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=1.0):
+async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=1.0,live=None):
     """Process bounded work, stop on uncertain delivery; idle never invokes a model."""
     if type(max_events) is not int or max_events<1:
         raise ValueError("max_events must be positive")
@@ -62,22 +69,31 @@ async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=
     stop=stop if stop is not None else asyncio.Event()
     runner=EventRunner(consumer,{"chat.message":router.handle})
     processed=0
-    while not stop.is_set() and processed<max_events:
-        receipt=await runner.step()
-        if receipt is not None:
-            processed+=1
-            continue
-        state=consumer.status()
-        if state["delivery"] and state["delivery"]["status"]=="uncertain":
-            return {"processed":processed,"state":"uncertain","cursor":state["cursor"]}
-        if not follow:
-            break
-        try:
-            await asyncio.wait_for(stop.wait(),interval)
-        except TimeoutError:
-            pass
-    return {"processed":processed,"state":"stopped" if stop.is_set() else ("limit" if processed==max_events else "idle"),
-            "cursor":consumer.status()["cursor"]}
+    next_pulse=0.0
+    try:
+        while not stop.is_set() and processed<max_events:
+            if live is not None and time.monotonic()>=next_pulse:
+                targets=await asyncio.to_thread(live.check_targets)
+                live.pulse(targets)
+                next_pulse=time.monotonic()+2
+            receipt=await runner.step()
+            if receipt is not None:
+                processed+=1
+                continue
+            state=consumer.status()
+            if state["delivery"] and state["delivery"]["status"]=="uncertain":
+                return {"processed":processed,"state":"uncertain","cursor":state["cursor"]}
+            if not follow:
+                break
+            try:
+                await asyncio.wait_for(stop.wait(),interval)
+            except TimeoutError:
+                pass
+        return {"processed":processed,"state":"stopped" if stop.is_set() else ("limit" if processed==max_events else "idle"),
+                "cursor":consumer.status()["cursor"]}
+    finally:
+        if live is not None:
+            live.close()
 
 def main():
     parser=argparse.ArgumentParser()
@@ -88,13 +104,21 @@ def main():
     parser.add_argument("--follow",action="store_true")
     parser.add_argument("--max-events",type=int,default=20)
     parser.add_argument("--allow-network",action="store_true")
+    parser.add_argument("--live-grant",help="Root-controlled shared API authorization marker")
     args=parser.parse_args()
     if args.max_events<1:
         parser.error("max-events must be positive")
     with Path(args.config).open(encoding="utf-8") as f:
         config=json.load(f)
     store=Store(args.db)
-    router=configure(Chat(store),config,allow_network=args.allow_network)
+    shared=any(p.get("kind")=="shared" for p in config["providers"].values())
+    if shared and (not args.live_grant or "cognition" not in config):
+        parser.error("shared worker requires live grant and private cognition configuration")
+    live=None
+    if args.live_grant:
+        from .chat_live import LiveChat
+        live=LiveChat(store,config,args.live_grant)
+    router=configure(Chat(store),config,allow_network=args.allow_network,live=live)
     consumer=EventConsumer(store,args.consumer)
     activation=Activation(store)
     if args.initialize:
@@ -109,7 +133,7 @@ def main():
         for sig in (signal.SIGINT,signal.SIGTERM):
             loop.add_signal_handler(sig,stop.set)
         try:
-            result=await serve(consumer,router,follow=args.follow,max_events=args.max_events,stop=stop)
+            result=await serve(consumer,router,follow=args.follow,max_events=args.max_events,stop=stop,live=live)
             print(json.dumps(result),flush=True)
             return 2 if result["state"]=="uncertain" else 0
         except Exception:
