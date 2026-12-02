@@ -5,8 +5,13 @@ import asyncio
 import json
 import os
 import time
-from urllib.request import Request, urlopen
+from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlparse
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
 
 @dataclass(frozen=True)
 class Reply:
@@ -17,7 +22,7 @@ class CompatibleProvider:
     """OpenAI-compatible endpoint configured by the operator, never by a model."""
     def __init__(self, name, endpoint, model, key_env):
         url = urlparse(endpoint)
-        if url.scheme != "https" or not url.hostname or url.username or url.password:
+        if url.scheme != "https" or not url.hostname or url.username or url.password or url.fragment:
             raise ValueError("provider requires an HTTPS endpoint")
         self.name, self.endpoint, self.model, self.key_env = name, endpoint, model, key_env
 
@@ -30,7 +35,7 @@ class CompatibleProvider:
             {"model": self.model, "messages": messages, "stream": False}
         ).encode(), headers={"Authorization": "Bearer " + key,
                              "Content-Type": "application/json"}, method="POST")
-        with urlopen(req, timeout=90) as response:
+        with build_opener(NoRedirect()).open(req, timeout=90) as response:
             raw = response.read(8_000_001)
         if len(raw) > 8_000_000:
             raise ValueError("provider response too large")
@@ -75,7 +80,7 @@ class Runtime:
 
     def context(self, block_ids, messages=()):
         # Caller controls order; no hidden prompt, summarization or tool schema.
-        context = [{"role":"system","content":self.store.get(key)["body"]} for key in block_ids]
+        context = [{"role":"system","content":block["body"]} for block in self.store.snapshot(block_ids)]
         for item in messages:
             if item.get("role") not in ("system","user","assistant") or not isinstance(item.get("content"), str):
                 raise ValueError("invalid message")
@@ -87,8 +92,8 @@ class Runtime:
             e["seq"] == event_seq for e in self.store.events(after=event_seq-1, limit=1)
         ):
             raise ValueError("a real persisted triggering event is required")
-        if not messages:
-            raise ValueError("messages required")
+        if not messages or any(not isinstance(m, dict) or m.get("role") not in ("system","user","assistant") or not isinstance(m.get("content"), str) for m in messages):
+            raise ValueError("valid messages required")
         provider = self.providers[name]
         start = time.monotonic()
         try:
