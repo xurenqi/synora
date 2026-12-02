@@ -1,0 +1,105 @@
+import asyncio
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from synora.chat import Chat
+from synora.chat_activation import Activation, CONSUMER
+from synora.chat_worker import configure, serve
+from synora.events import EventConsumer
+from synora.store import Store
+from synora.shared_model_gateway import GatewayLedger, start, request, grant_active
+
+MODEL="synthetic-model"
+def data(key="a"*32):
+    return {"id":key,"model":MODEL,"messages":[{"role":"user","content":"synthetic"}],
+            "max_tokens":128,"structured":False}
+
+def answer(payload):
+    return {"choices":[{"finish_reason":"stop","message":{"content":"Synthetic response"}}],
+            "usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}
+
+class SharedGatewayTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        temp=tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root=Path(temp.name)
+        self.calls=[]
+        self.enabled=True
+        def complete(payload):
+            self.calls.append(payload)
+            return answer(payload)
+        self.complete=complete
+
+    async def test_receipts_restart_revoke_and_conflict(self):
+        ledger=GatewayLedger(self.root,MODEL,self.complete,lambda:self.enabled)
+        result=ledger.handle(data())
+        reopened=GatewayLedger(self.root,MODEL,self.complete,lambda:self.enabled)
+        self.assertEqual(reopened.handle(data()),result)
+        self.assertEqual(len(self.calls),1)
+        changed=data();changed["messages"][0]["content"]="different"
+        with self.assertRaises(ValueError):reopened.handle(changed)
+        self.enabled=False
+        for key in ("a"*32,"b"*32):
+            with self.assertRaises(PermissionError):reopened.handle(data(key))
+        self.assertEqual(len(self.calls),1)
+
+    async def test_unknown_effect_not_resent(self):
+        def uncertain(payload):
+            self.calls.append(payload)
+            raise TimeoutError()
+        ledger=GatewayLedger(self.root,MODEL,uncertain,lambda:True)
+        with self.assertRaises(TimeoutError):ledger.handle(data())
+        reopened=GatewayLedger(self.root,MODEL,self.complete,lambda:True)
+        with self.assertRaises(RuntimeError):reopened.handle(data())
+        self.assertEqual(len(self.calls),1)
+
+    async def test_pending_receipt_never_resent_after_crash(self):
+        ledger=GatewayLedger(self.root,MODEL,self.complete,lambda:True)
+        from synora.shared_model_gateway import _encode
+        import hashlib
+        from contextlib import closing
+        with closing(ledger._connect()) as db,db:
+            db.execute("INSERT INTO requests VALUES(?,?,'pending',NULL,0)",("a"*32,hashlib.sha256(_encode(data()).encode()).hexdigest()))
+        with self.assertRaises(RuntimeError):GatewayLedger(self.root,MODEL,self.complete,lambda:True).handle(data())
+        self.assertEqual(self.calls,[])
+
+    async def test_peer_denial_and_bad_grant(self):
+        marker=self.root/"grant";marker.touch(mode=0o600)
+        self.assertFalse(grant_active(marker)) # /tmp cannot be a root-managed grant parent.
+        with patch("synora.shared_model_gateway.grant_active",return_value=True):
+            stop,t=start(self.root,MODEL,self.complete,marker,peer=lambda *a:False)
+            try:
+                with self.assertRaises((OSError,RuntimeError)):
+                    await asyncio.to_thread(request,self.root/"provider.sock",data())
+            finally:
+                stop.set();t.join(3)
+        self.assertEqual(self.calls,[])
+
+    async def test_worker_boundary_and_socket_receipt(self):
+        root=self.root/"gateway";root.mkdir(mode=0o700)
+        chat=Chat(Store(self.root/"chat.db"))
+        human=chat.member("Human");ai=chat.member("Independent AI","ai");room=chat.room("Test",[human,ai])
+        config={"providers":{"shared":{"kind":"shared","model":MODEL,"socket":str(root/"provider.sock"),"max_tokens":128}},"bindings":{ai:"shared"}}
+        with self.assertRaises(PermissionError):configure(chat,config)
+        router=configure(chat,config,allow_network=True)
+        consumer=EventConsumer(chat.store,CONSUMER)
+        chat.send(room,human,"old","old",target=ai)
+        Activation(chat.store).initialize(consumer,config)
+        ask=chat.send(room,human,"new","new",target=ai)
+        with patch("synora.shared_model_gateway.grant_active",return_value=True):
+            stop,t=start(root,MODEL,self.complete,self.root/"grant",peer=lambda *a:True)
+            try:
+                receipt=await serve(consumer,router)
+                self.assertEqual(receipt["processed"],2)
+                self.assertEqual(len(self.calls),1)
+                hist=chat.history(room,human)
+                self.assertEqual(hist[-1]["reply_to"],ask["seq"])
+                self.assertEqual(hist[-1]["sender"],ai)
+                self.assertEqual(len(chat.store.usage()),1)
+                self.assertEqual(self.calls[0]["messages"][-1]["content"],"Human: new")
+                self.assertNotIn("response_format",self.calls[0])
+                self.assertEqual((await serve(consumer,router))["processed"],0)
+            finally:
+                stop.set();t.join(3)
+        self.assertEqual(len(self.calls),1)
