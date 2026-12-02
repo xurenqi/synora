@@ -2,6 +2,7 @@
 from __future__ import annotations
 import argparse
 import json
+from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
@@ -10,14 +11,22 @@ from .store import Store, Conflict
 
 UI=Path(__file__).with_name("chat.html")
 
-def make_handler(chat,port):
+def make_handler(chat,port,public_origin=None):
+    # Public origin is an operator setting. Server still binds loopback only.
     hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     origins={"http://"+h for h in hosts}
+    if public_origin is not None:
+        url=urlsplit(public_origin)
+        if url.scheme!="https" or not url.hostname or url.username or url.password or url.path or url.query or url.fragment:
+            raise ValueError("public origin must be an HTTPS origin without a path")
+        hosts={url.netloc}
+        origins={public_origin}
+    cookie_name="__Host-synora" if public_origin else "synora_local"
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,*args):
             pass  # Never log authorization headers or message content.
 
-        def reply(self,status,body,mime="application/json; charset=utf-8"):
+        def reply(self,status,body,mime="application/json; charset=utf-8",cookie=None):
             data=body if isinstance(body,bytes) else json.dumps(body,ensure_ascii=False).encode()
             self.send_response(status)
             self.send_header("Content-Type",mime)
@@ -26,15 +35,45 @@ def make_handler(chat,port):
             self.send_header("X-Content-Type-Options","nosniff")
             self.send_header("X-Frame-Options","DENY")
             self.send_header("Referrer-Policy","no-referrer")
+            if cookie is not None:
+                self.send_header("Set-Cookie",cookie)
+            if public_origin:
+                self.send_header("Strict-Transport-Security","max-age=31536000")
             self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
             self.end_headers()
             self.wfile.write(data)
 
-        def identity(self):
-            auth=self.headers.get("Authorization","")
-            if not auth.startswith("Bearer "):
-                raise PermissionError("authentication required")
-            return chat.authenticate(auth[7:])
+        def credential(self):
+            auth=self.headers.get("Authorization")
+            if auth is not None:
+                if not auth.startswith("Bearer "):
+                    raise PermissionError("authentication required")
+                return auth[7:]
+            cookies=SimpleCookie()
+            try:
+                cookies.load(self.headers.get("Cookie",""))
+                return cookies[cookie_name].value
+            except (CookieError,KeyError):
+                raise PermissionError("authentication required") from None
+
+        def cookie(self,token,clear=False):
+            value=f"{cookie_name}={token}; Path=/; HttpOnly; SameSite=Strict"
+            if public_origin:
+                value+="; Secure"
+            if clear:
+                value+="; Max-Age=0"
+            return value
+
+        def read_json(self):
+            if self.headers.get_content_type()!="application/json" or self.headers.get("Transfer-Encoding"):
+                raise ValueError("JSON required")
+            lengths=self.headers.get_all("Content-Length") or []
+            if len(lengths)!=1 or not 1<=int(lengths[0])<=65536:
+                raise ValueError("invalid request size")
+            body=json.loads(self.rfile.read(int(lengths[0])))
+            if not isinstance(body,dict):
+                raise ValueError("object required")
+            return body
 
         def dispatch(self,method):
             try:
@@ -48,8 +87,27 @@ def make_handler(chat,port):
                 if url.path=="/" and method=="GET":
                     self.reply(200,UI.read_bytes(),"text/html; charset=utf-8")
                     return
+                if url.path=="/api/login" and method=="POST":
+                    body=self.read_json()
+                    if set(body)!={"token"}:
+                        raise ValueError("invalid login")
+                    token=body["token"]
+                    try:
+                        identity=chat.authenticate(token)
+                    except PermissionError:
+                        self.reply(401,{"error":"invalid or expired session"})
+                        return
+                    self.reply(200,identity,cookie=self.cookie(token))
+                    return
+                if url.path=="/api/logout" and method=="POST":
+                    try:
+                        chat.revoke_session(self.credential())
+                    except PermissionError:
+                        pass
+                    self.reply(200,{"ok":True},cookie=self.cookie("",clear=True))
+                    return
                 try:
-                    identity=self.identity()
+                    identity=chat.authenticate(self.credential())
                 except PermissionError:
                     self.reply(401,{"error":"invalid or expired session"})
                     return
@@ -85,11 +143,11 @@ def make_handler(chat,port):
                         self.reply(413,{"error":"invalid request size"})
                         return
                     body=json.loads(self.rfile.read(int(lengths[0])))
-                    if not isinstance(body,dict) or not {"room","body","request"}<=body.keys() or body.keys()-{"room","body","request","reply_to"}:
+                    if not isinstance(body,dict) or not {"room","body","request"}<=body.keys() or body.keys()-{"room","body","request","reply_to","target"}:
                         raise ValueError("invalid message fields")
                     if not isinstance(body["room"],str):
                         raise ValueError("invalid room")
-                    result=chat.send(body["room"],member,body["body"],body["request"],body.get("reply_to"))
+                    result=chat.send(body["room"],member,body["body"],body["request"],body.get("reply_to"),target=body.get("target"))
                 else:
                     self.reply(404,{"error":"not found"})
                     return
@@ -113,6 +171,7 @@ def main():
     sub=parser.add_subparsers(dest="cmd",required=True)
     serve=sub.add_parser("serve")
     serve.add_argument("--port",type=int,default=8767)
+    serve.add_argument("--public-origin",help="Exact HTTPS origin behind a trusted local TLS proxy; unset for local only")
     member=sub.add_parser("member")
     member.add_argument("name")
     member.add_argument("--kind",choices=["human","ai"],default="human")
@@ -133,7 +192,7 @@ def main():
     elif args.cmd=="serve":
         if not 1<=args.port<=65535:
             parser.error("invalid port")
-        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port)) as server:
+        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin)) as server:
             server.serve_forever()
 
 if __name__=="__main__":
