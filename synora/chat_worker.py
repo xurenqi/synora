@@ -1,0 +1,108 @@
+"""Operator-controlled chat worker. No provider or worker is activated implicitly."""
+from __future__ import annotations
+import argparse
+import asyncio
+import json
+import os
+import signal
+from pathlib import Path
+from .chat import Chat
+from .chat_router import ChatRouter
+from .events import EventConsumer
+from .runtime import Runtime, CompatibleProvider, MockProvider
+from .store import Store
+from .worker import EventRunner
+
+def configure(chat, config, *, allow_network=False):
+    if not isinstance(config,dict) or set(config)!={"providers","bindings"}:
+        raise ValueError("invalid worker configuration")
+    providers,bindings=config["providers"],config["bindings"]
+    if not isinstance(providers,dict) or not isinstance(bindings,dict) or not bindings:
+        raise ValueError("explicit provider bindings required")
+    runtime=Runtime(chat.store)
+    for name,entry in providers.items():
+        if not isinstance(name,str) or not name or not isinstance(entry,dict):
+            raise ValueError("invalid provider configuration")
+        kind=entry.get("kind")
+        if kind=="mock" and set(entry)=={"kind"}:
+            provider=MockProvider()
+            provider.name=name
+        elif kind=="compatible" and set(entry)=={"kind","endpoint","model","key_env","max_tokens"}:
+            if not allow_network:
+                raise PermissionError("network providers require explicit activation")
+            if not isinstance(entry["key_env"],str) or not entry["key_env"].isidentifier() or not os.environ.get(entry["key_env"]):
+                raise ValueError("configured credential environment variable missing")
+            if type(entry["max_tokens"]) is not int:
+                raise ValueError("explicit output budget required")
+            if not isinstance(entry["model"],str) or not entry["model"].strip():
+                raise ValueError("model required")
+            provider=CompatibleProvider(name,entry["endpoint"],entry["model"],entry["key_env"],max_tokens=entry["max_tokens"])
+        else:
+            raise ValueError("unknown provider kind or configuration keys")
+        runtime.register_provider(provider)
+    with chat.store.transaction(write=False) as db:
+        for member,name in bindings.items():
+            row=db.execute("SELECT kind FROM chat_members WHERE id=?",(member,)).fetchone()
+            if row is None or row["kind"]!="ai" or name not in runtime.providers:
+                raise ValueError("binding requires an existing AI member and configured provider")
+    return ChatRouter(chat,runtime,bindings)
+
+async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=1.0):
+    """Process bounded work, stop on uncertain delivery; idle never invokes a model."""
+    if type(max_events) is not int or max_events<1:
+        raise ValueError("max_events must be positive")
+    if not 0.1<=interval<=60:
+        raise ValueError("invalid polling interval")
+    stop=stop if stop is not None else asyncio.Event()
+    runner=EventRunner(consumer,{"chat.message":router.handle})
+    processed=0
+    while not stop.is_set() and processed<max_events:
+        receipt=await runner.step()
+        if receipt is not None:
+            processed+=1
+            continue
+        state=consumer.status()
+        if state["delivery"] and state["delivery"]["status"]=="uncertain":
+            return {"processed":processed,"state":"uncertain","cursor":state["cursor"]}
+        if not follow:
+            break
+        try:
+            await asyncio.wait_for(stop.wait(),interval)
+        except TimeoutError:
+            pass
+    return {"processed":processed,"state":"stopped" if stop.is_set() else ("limit" if processed==max_events else "idle"),
+            "cursor":consumer.status()["cursor"]}
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--db",default="data/synora.db")
+    parser.add_argument("--config",required=True,help="Operator JSON config; contains env variable names, not secrets")
+    parser.add_argument("--consumer",default="chat-worker-v1")
+    parser.add_argument("--follow",action="store_true")
+    parser.add_argument("--max-events",type=int,default=20)
+    parser.add_argument("--allow-network",action="store_true")
+    args=parser.parse_args()
+    if args.max_events<1:
+        parser.error("max-events must be positive")
+    with Path(args.config).open(encoding="utf-8") as f:
+        config=json.load(f)
+    store=Store(args.db)
+    router=configure(Chat(store),config,allow_network=args.allow_network)
+    consumer=EventConsumer(store,args.consumer)
+    async def run():
+        stop=asyncio.Event()
+        loop=asyncio.get_running_loop()
+        for sig in (signal.SIGINT,signal.SIGTERM):
+            loop.add_signal_handler(sig,stop.set)
+        try:
+            result=await serve(consumer,router,follow=args.follow,max_events=args.max_events,stop=stop)
+            print(json.dumps(result),flush=True)
+            return 2 if result["state"]=="uncertain" else 0
+        except Exception:
+            # A provider error may contain private data. Report only fixed diagnostic text.
+            print('{"state":"execution_failed","action":"inspect durable receipts; do not blindly retry"}',flush=True)
+            return 2
+    raise SystemExit(asyncio.run(run()))
+
+if __name__=="__main__":
+    main()
