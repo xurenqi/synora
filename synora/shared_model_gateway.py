@@ -23,6 +23,13 @@ MAX_INPUT=65536
 MAX_RESPONSE=65536
 WORKER="synora-chat-worker.service"
 
+def clean_gateway_response(result):
+    safe=clean_response(result)
+    details=(result.get("usage") or {}).get("prompt_tokens_details")
+    if isinstance(details,dict) and type(details.get("cached_tokens")) is int and details["cached_tokens"]>=0:
+        safe["usage"]["prompt_tokens_details"]={"cached_tokens":details["cached_tokens"]}
+    return safe
+
 def _encode(value):
     return json.dumps(value,ensure_ascii=False,sort_keys=True,allow_nan=False,separators=(",",":"))
 
@@ -106,7 +113,7 @@ class GatewayLedger:
         try:
             # Do not call after a revoked grant; admitted calls may finish in flight.
             if not self.enabled():raise PermissionError("gateway disabled")
-            result=clean_response(self.complete(payload))
+            result=clean_gateway_response(self.complete(payload))
         except BaseException:
             with closing(self._connect()) as db,db:
                 db.execute("UPDATE requests SET state='uncertain' WHERE id=? AND state='pending'",(data["id"],))
@@ -158,7 +165,7 @@ def request(path,data):
     result=json.loads(raw)
     if not isinstance(result,dict) or set(result)!={"ok","result"} or result["ok"] is not True:
         raise RuntimeError("gateway response unconfirmed")
-    return clean_response(result["result"])
+    return clean_gateway_response(result["result"])
 
 class SharedGatewayProvider:
     """Trusted worker adapter; the runtime's durable ticket identifies the request."""
