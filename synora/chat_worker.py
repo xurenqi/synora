@@ -28,6 +28,11 @@ def configure(chat, config, *, allow_network=False):
         if kind=="mock" and set(entry)=={"kind"}:
             provider=MockProvider()
             provider.name=name
+        elif kind=="shared" and set(entry)=={"kind","socket","model","max_tokens"}:
+            if not allow_network:
+                raise PermissionError("shared model calls require explicit activation")
+            from .shared_model_gateway import SharedGatewayProvider
+            provider=SharedGatewayProvider(name,entry["model"],entry["socket"],max_tokens=entry["max_tokens"])
         elif kind=="compatible" and set(entry)=={"kind","endpoint","model","key_env","max_tokens"}:
             if not allow_network:
                 raise PermissionError("network providers require explicit activation")
