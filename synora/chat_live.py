@@ -12,6 +12,9 @@ from .store import Conflict
 
 TTL=8
 
+class AIUnavailable(Conflict):
+    """No new AI request was admitted."""
+
 class LiveChat:
     def __init__(self,store,config,grant):
         self.store=store
@@ -21,7 +24,7 @@ class LiveChat:
         self.instance=uuid.uuid4().hex
         self.bindings=dict(config["bindings"])
         self.providers=config["providers"]
-        if not self.bindings or any(self.providers[name].get("kind")!="shared" for name in self.bindings.values()):
+        if not 1<=len(self.providers)<=4 or not self.bindings or any(self.providers[name].get("kind")!="shared" for name in self.bindings.values()):
             raise ValueError("live chat requires shared model bindings")
         # Create only empty schema/cursor if missing; never initialize activation here.
         Activation(store)
@@ -83,7 +86,7 @@ class LiveChat:
             return self.ready(db,target)
 
     def admit(self,db,target):
-        if not self.ready(db,target):raise Conflict("AI unavailable")
+        if not self.ready(db,target):raise AIUnavailable("AI unavailable")
 
     def active(self,target):
         # Used immediately before inference. Revocation also checked at the API gateway.
