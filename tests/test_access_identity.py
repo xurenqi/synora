@@ -100,3 +100,15 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(json.loads(self.request("/api/me",t)[1])["name"],"My new name")
         self.assertEqual(self.request("/api/profile",body={"name":"Not allowed"})[0],401)
         self.assertEqual(self.request("/api/read",t,{"room":"not-member","seq":m["seq"]})[0],403)
+
+    def test_group_management_http(self):
+        t=self.token()
+        created=self.request("/api/room/create",t,{"name":"New Group","request":"b"*32})
+        self.assertEqual(created[0],200)
+        room=json.loads(created[1])["id"]
+        self.assertEqual(self.request("/api/room/rename",t,{"room":room,"name":"Renamed"})[0],200)
+        self.assertEqual(self.request("/api/room/rename",t,{"room":self.room,"name":"Unauthorized"})[0],403)
+        self.assertEqual(self.request("/api/room/create",body={"name":"Anonymous","request":"c"*32})[0],401)
+        self.assertEqual(self.request("/api/room/create",t,{"name":"Spoof","request":"d"*32,"member":self.ai})[0],400)
+        self.assertEqual(self.request("/api/room/leave",t,{"room":room})[0],409)
+        self.assertEqual(json.loads(self.request("/api/invitations",t)[1]),[])
