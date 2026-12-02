@@ -11,7 +11,9 @@ from .store import Store, Conflict
 
 UI=Path(__file__).with_name("chat.html")
 
-def make_handler(chat,port,public_origin=None):
+def make_handler(chat,port,public_origin=None,*,access=None,preview=False):
+    if access is not None and public_origin is None:
+        raise ValueError("Access mode requires an HTTPS origin")
     # Public origin is an operator setting. Server still binds loopback only.
     hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     origins={"http://"+h for h in hosts}
@@ -84,8 +86,22 @@ def make_handler(chat,port,public_origin=None):
                     self.reply(403,{"error":"invalid origin"})
                     return
                 url=urlsplit(self.path)
+                if access is not None:
+                    try:
+                        identity=access.authenticate(self.headers)
+                    except PermissionError:
+                        self.reply(401,{"error":"Access authentication required"})
+                        return
+                    if url.path=="/api/login" or url.path=="/api/logout":
+                        self.reply(404,{"error":"use Cloudflare Access"})
+                        return
                 if url.path=="/" and method=="GET":
-                    self.reply(200,UI.read_bytes(),"text/html; charset=utf-8")
+                    ui=UI.read_bytes()
+                    if access is not None:
+                        ui=ui.replace(b'<body>',b'<body data-access="true">',1)
+                    if preview:
+                        ui=ui.replace(b'<body',b'<body data-preview="true"',1)
+                    self.reply(200,ui,"text/html; charset=utf-8")
                     return
                 if url.path=="/api/login" and method=="POST":
                     body=self.read_json()
@@ -106,11 +122,12 @@ def make_handler(chat,port,public_origin=None):
                         pass
                     self.reply(200,{"ok":True},cookie=self.cookie("",clear=True))
                     return
-                try:
-                    identity=chat.authenticate(self.credential())
-                except PermissionError:
-                    self.reply(401,{"error":"invalid or expired session"})
-                    return
+                if access is None:
+                    try:
+                        identity=chat.authenticate(self.credential())
+                    except PermissionError:
+                        self.reply(401,{"error":"invalid or expired session"})
+                        return
                 member=identity["id"]
                 p=parse_qs(url.query)
                 def arg(key,default=None):
@@ -147,6 +164,9 @@ def make_handler(chat,port,public_origin=None):
                         raise ValueError("invalid message fields")
                     if not isinstance(body["room"],str):
                         raise ValueError("invalid room")
+                    if preview and body.get("target") is not None:
+                        self.reply(409,{"error":"AI not connected in preview"})
+                        return
                     result=chat.send(body["room"],member,body["body"],body["request"],body.get("reply_to"),target=body.get("target"))
                 else:
                     self.reply(404,{"error":"not found"})
@@ -172,6 +192,8 @@ def main():
     serve=sub.add_parser("serve")
     serve.add_argument("--port",type=int,default=8767)
     serve.add_argument("--public-origin",help="Exact HTTPS origin behind a trusted local TLS proxy; unset for local only")
+    serve.add_argument("--access-config",help="Private JSON identity mapping; disables bearer/session login")
+    serve.add_argument("--preview",action="store_true",help="Disable AI-targeted messages during UI preview")
     member=sub.add_parser("member")
     member.add_argument("name")
     member.add_argument("--kind",choices=["human","ai"],default="human")
@@ -192,7 +214,11 @@ def main():
     elif args.cmd=="serve":
         if not 1<=args.port<=65535:
             parser.error("invalid port")
-        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin)) as server:
+        access=None
+        if args.access_config:
+            from .access_identity import AccessIdentity
+            access=AccessIdentity.from_file(chat,args.access_config)
+        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview)) as server:
             server.serve_forever()
 
 if __name__=="__main__":
