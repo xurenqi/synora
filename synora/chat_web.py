@@ -1,0 +1,140 @@
+"""Separate, loopback-only chat service. Operator provisions identities locally."""
+from __future__ import annotations
+import argparse
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit, parse_qs
+from .chat import Chat
+from .store import Store, Conflict
+
+UI=Path(__file__).with_name("chat.html")
+
+def make_handler(chat,port):
+    hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
+    origins={"http://"+h for h in hosts}
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,*args):
+            pass  # Never log authorization headers or message content.
+
+        def reply(self,status,body,mime="application/json; charset=utf-8"):
+            data=body if isinstance(body,bytes) else json.dumps(body,ensure_ascii=False).encode()
+            self.send_response(status)
+            self.send_header("Content-Type",mime)
+            self.send_header("Content-Length",str(len(data)))
+            self.send_header("Cache-Control","no-store")
+            self.send_header("X-Content-Type-Options","nosniff")
+            self.send_header("X-Frame-Options","DENY")
+            self.send_header("Referrer-Policy","no-referrer")
+            self.send_header("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def identity(self):
+            auth=self.headers.get("Authorization","")
+            if not auth.startswith("Bearer "):
+                raise PermissionError("authentication required")
+            return chat.authenticate(auth[7:])
+
+        def dispatch(self,method):
+            try:
+                if self.headers.get("Host") not in hosts:
+                    self.reply(403,{"error":"invalid host"})
+                    return
+                if method=="POST" and self.headers.get("Origin") not in origins:
+                    self.reply(403,{"error":"invalid origin"})
+                    return
+                url=urlsplit(self.path)
+                if url.path=="/" and method=="GET":
+                    self.reply(200,UI.read_bytes(),"text/html; charset=utf-8")
+                    return
+                try:
+                    identity=self.identity()
+                except PermissionError:
+                    self.reply(401,{"error":"invalid or expired session"})
+                    return
+                member=identity["id"]
+                p=parse_qs(url.query)
+                def arg(key,default=None):
+                    vals=p.get(key)
+                    if vals is None:
+                        return default
+                    if len(vals)!=1:
+                        raise ValueError("repeated query argument")
+                    return vals[0]
+                if method=="GET":
+                    if url.path=="/api/me":
+                        result=identity
+                    elif url.path=="/api/rooms":
+                        result=chat.rooms(member)
+                    elif url.path=="/api/members":
+                        result=chat.members(arg("room"),member)
+                    elif url.path=="/api/messages":
+                        a,b=arg("after"),arg("before")
+                        result=chat.history(arg("room"),member,after=int(a) if a is not None else None,
+                                            before=int(b) if b is not None else None)
+                    else:
+                        self.reply(404,{"error":"not found"})
+                        return
+                elif method=="POST" and url.path=="/api/messages":
+                    if self.headers.get_content_type()!="application/json" or self.headers.get("Transfer-Encoding"):
+                        self.reply(415,{"error":"JSON required"})
+                        return
+                    lengths=self.headers.get_all("Content-Length") or []
+                    if len(lengths)!=1 or not 1<=int(lengths[0])<=65536:
+                        self.reply(413,{"error":"invalid request size"})
+                        return
+                    body=json.loads(self.rfile.read(int(lengths[0])))
+                    if not isinstance(body,dict) or not {"room","body","request"}<=body.keys() or body.keys()-{"room","body","request","reply_to"}:
+                        raise ValueError("invalid message fields")
+                    if not isinstance(body["room"],str):
+                        raise ValueError("invalid room")
+                    result=chat.send(body["room"],member,body["body"],body["request"],body.get("reply_to"))
+                else:
+                    self.reply(404,{"error":"not found"})
+                    return
+                self.reply(200,result)
+            except PermissionError:
+                self.reply(403,{"error":"not a room member"})
+            except Conflict:
+                self.reply(409,{"error":"request conflict"})
+            except (ValueError,TypeError,KeyError):
+                self.reply(400,{"error":"invalid request"})
+
+        def do_GET(self):
+            self.dispatch("GET")
+        def do_POST(self):
+            self.dispatch("POST")
+    return Handler
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--db",default="data/synora.db")
+    sub=parser.add_subparsers(dest="cmd",required=True)
+    serve=sub.add_parser("serve")
+    serve.add_argument("--port",type=int,default=8767)
+    member=sub.add_parser("member")
+    member.add_argument("name")
+    member.add_argument("--kind",choices=["human","ai"],default="human")
+    room=sub.add_parser("room")
+    room.add_argument("name")
+    room.add_argument("members",nargs="+")
+    token=sub.add_parser("session")
+    token.add_argument("member")
+    token.add_argument("--hours",type=int,default=24)
+    args=parser.parse_args()
+    chat=Chat(Store(args.db))
+    if args.cmd=="member":
+        print(chat.member(args.name,args.kind))
+    elif args.cmd=="room":
+        print(chat.room(args.name,args.members))
+    elif args.cmd=="session":
+        print(chat.issue_session(args.member,args.hours))
+    elif args.cmd=="serve":
+        if not 1<=args.port<=65535:
+            parser.error("invalid port")
+        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port)) as server:
+            server.serve_forever()
+
+if __name__=="__main__":
+    main()
