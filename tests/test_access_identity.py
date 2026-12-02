@@ -11,6 +11,7 @@ from synora.chat import Chat
 from synora.store import Store
 from synora.chat_web import make_handler
 from synora.access_identity import AccessIdentity
+from synora.model_setup import ModelSetup
 try:
     import jwt
     from cryptography.hazmat.primitives.asymmetric import rsa
@@ -25,6 +26,10 @@ class AccessTests(unittest.TestCase):
         self.chat=Chat(Store(Path(tmp.name)/"test.db"))
         self.member=self.chat.member("Owner")
         self.ai=self.chat.member("Demo AI","ai")
+        self.second=self.chat.member("Other member")
+        self.setup_root=Path(tmp.name)/"setup"
+        self.setup_root.mkdir(mode=0o700)
+        self.setup=ModelSetup(self.setup_root,self.member)
         self.room=self.chat.room("Preview",[self.member,self.ai])
         self.origin="https://chat.example.invalid"
         self.issuer="https://example.cloudflareaccess.com"
@@ -36,8 +41,8 @@ class AccessTests(unittest.TestCase):
             def get_signing_key_from_jwt(self,token):
                 return SimpleNamespace(key=key)
         self.access=AccessIdentity(self.chat,{"issuer":self.issuer,"audience":self.audience,
-              "members":{self.email:self.member}},key_client=Keys())
-        self.server=ThreadingHTTPServer(("127.0.0.1",0),make_handler(self.chat,0,self.origin,access=self.access,preview=True))
+              "members":{self.email:self.member,"member@example.invalid":self.second}},key_client=Keys())
+        self.server=ThreadingHTTPServer(("127.0.0.1",0),make_handler(self.chat,0,self.origin,access=self.access,preview=True,model_setup=self.setup))
         thread=Thread(target=self.server.serve_forever,daemon=True)
         thread.start()
         self.addCleanup(self.server.server_close)
@@ -112,3 +117,27 @@ class AccessTests(unittest.TestCase):
         self.assertEqual(self.request("/api/room/create",t,{"name":"Spoof","request":"d"*32,"member":self.ai})[0],400)
         self.assertEqual(self.request("/api/room/leave",t,{"room":room})[0],409)
         self.assertEqual(json.loads(self.request("/api/invitations",t)[1]),[])
+
+    def test_owner_only_write_only_model_setup(self):
+        t=self.token()
+        other=self.token(email="member@example.invalid")
+        fake="sk-synthetic-fixture-000001"
+        body={"key":fake,"replace":False}
+        self.assertEqual(self.request("/settings/models")[0],401)
+        self.assertEqual(self.request("/api/settings/models",other)[0],403)
+        self.assertEqual(self.request("/api/settings/models",other,body)[0],403)
+        self.assertEqual(self.request("/api/settings/models",t,body,extra={"Origin":"https://wrong.invalid"})[0],403)
+        self.assertEqual(self.request("/settings/models",t)[0],200)
+        self.assertFalse(json.loads(self.request("/api/settings/models",t)[1])["configured"])
+        self.assertEqual(self.request("/api/settings/models?key=bad",t)[0],400)
+        self.assertEqual(self.request("/api/settings/models",t,{"key":"bad","replace":False})[0],400)
+        status,response=self.request("/api/settings/models",t,body)
+        self.assertEqual(status,200)
+        self.assertTrue(json.loads(response)["configured"])
+        self.assertNotIn(fake,response)
+        self.assertNotIn(fake,self.request("/api/settings/models",t)[1])
+        self.assertNotIn(fake,self.request("/settings/models",t)[1])
+        self.assertEqual((self.setup_root/"deepseek.key").stat().st_mode&0o777,0o600)
+        self.assertEqual(self.request("/api/settings/models",t,body)[0],409)
+        self.assertEqual(self.request("/api/settings/models",t,{"key":"sk-synthetic-fixture-000002","replace":True})[0],200)
+        self.assertEqual(self.chat.store.usage(),[])
