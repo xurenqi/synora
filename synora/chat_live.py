@@ -6,7 +6,8 @@ import uuid
 import stat
 from pathlib import Path
 from .chat_activation import Activation, CONSUMER
-from .shared_model_gateway import grant_active
+from .shared_model_gateway import grant_active, probe
+from .events import EventConsumer
 from .store import Conflict
 
 TTL=8
@@ -22,10 +23,15 @@ class LiveChat:
         self.providers=config["providers"]
         if not self.bindings or any(self.providers[name].get("kind")!="shared" for name in self.bindings.values()):
             raise ValueError("live chat requires shared model bindings")
+        # Create only empty schema/cursor if missing; never initialize activation here.
+        Activation(store)
+        EventConsumer(store,CONSUMER)
         with store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS chat_live(
                 singleton INTEGER PRIMARY KEY CHECK(singleton=1), instance TEXT NOT NULL,
-                fingerprint TEXT NOT NULL, expires REAL NOT NULL)""")
+                fingerprint TEXT NOT NULL, expires REAL NOT NULL, ready TEXT NOT NULL)""")
+            if "ready" not in {r["name"] for r in db.execute("PRAGMA table_info(chat_live)")}:
+                db.execute("ALTER TABLE chat_live ADD COLUMN ready TEXT NOT NULL DEFAULT '[]'")
 
     def _activation(self,db):
         a=db.execute("SELECT fingerprint,baseline FROM chat_activation WHERE singleton=1 AND consumer=?",(CONSUMER,)).fetchone()
@@ -45,15 +51,22 @@ class LiveChat:
             return stat.S_ISSOCK(Path(self.providers[name]["socket"]).lstat().st_mode)
         except OSError:return False
 
-    def pulse(self):
+    def check_targets(self):
+        if not grant_active(self.grant):return []
+        ready={name:probe(p["socket"],p["model"]) for name,p in self.providers.items() if p.get("kind")=="shared"}
+        return [target for target,name in self.bindings.items() if ready.get(name)]
+
+    def pulse(self,targets):
+        if not isinstance(targets,list) or any(t not in self.bindings for t in targets):
+            raise ValueError("invalid ready targets")
         with self.store.transaction() as db:
             if not self._healthy(db):raise Conflict("worker activation or delivery unhealthy")
             current=db.execute("SELECT instance,expires FROM chat_live WHERE singleton=1").fetchone()
             now=time.time()
             if current and current["expires"]>now and current["instance"]!=self.instance:
                 raise Conflict("another live worker is registered")
-            db.execute("INSERT INTO chat_live VALUES(1,?,?,?) ON CONFLICT(singleton) DO UPDATE SET instance=excluded.instance,fingerprint=excluded.fingerprint,expires=excluded.expires",
-                       (self.instance,self.fingerprint,now+TTL))
+            db.execute("INSERT INTO chat_live(singleton,instance,fingerprint,expires,ready) VALUES(1,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET instance=excluded.instance,fingerprint=excluded.fingerprint,expires=excluded.expires,ready=excluded.ready",
+                       (self.instance,self.fingerprint,now+TTL,json.dumps(sorted(set(targets)))))
 
     def close(self):
         with self.store.transaction() as db:
@@ -62,8 +75,8 @@ class LiveChat:
     def ready(self,db,target):
         if not grant_active(self.grant) or not self._socket_ready(target):
             return False
-        row=db.execute("SELECT fingerprint,expires FROM chat_live WHERE singleton=1").fetchone()
-        return bool(row and row["fingerprint"]==self.fingerprint and row["expires"]>time.time() and self._healthy(db))
+        row=db.execute("SELECT fingerprint,expires,ready FROM chat_live WHERE singleton=1").fetchone()
+        return bool(row and row["fingerprint"]==self.fingerprint and row["expires"]>time.time() and target in json.loads(row["ready"]) and self._healthy(db))
 
     def member_ready(self,target):
         with self.store.transaction(write=False) as db:
