@@ -74,9 +74,31 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
             self.chat.send(self.room,self.human,"same","2")
         e=self.store.events()[-1]
         self.chat.remove_member(self.room,self.ai)
-        with self.assertRaises(PermissionError):
-            await self.router.handle(e)
+        self.assertEqual(await self.router.handle(e),{"skipped":"membership revoked"})
         self.assertEqual(len(self.provider.calls),0)
+        self.assertEqual(len(self.store.usage()),0)
+
+    async def test_requester_removed_during_call_cannot_publish_reply(self):
+        entered=asyncio.Event()
+        release=asyncio.Event()
+        class Slow(Fake):
+            async def complete(self,messages):
+                self.calls.append(messages)
+                entered.set()
+                await release.wait()
+                return Reply("synthetic delayed reply",{})
+        provider=Slow()
+        self.runtime.register_provider(provider)
+        self.chat.send(self.room,self.human,"question","midflight",target=self.ai)
+        task=asyncio.create_task(self.router.handle(self.store.events()[-1]))
+        await asyncio.wait_for(entered.wait(),timeout=2)
+        self.chat.remove_member(self.room,self.human)
+        release.set()
+        with self.assertRaises(PermissionError):
+            await task
+        self.assertEqual(len(provider.calls),1)
+        self.assertEqual(len(self.chat.history(self.room,self.ai)),1)
+        self.assertEqual(len(self.store.usage()),1)
 
     async def test_route_binding_change_does_not_repeat(self):
         class Bad(Fake):
