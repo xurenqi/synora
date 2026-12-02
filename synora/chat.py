@@ -261,7 +261,7 @@ class Chat:
             return [dict(r) for r in db.execute("""SELECT m.id,m.name,m.kind,coalesce(o.member=m.id,0) AS is_owner FROM chat_members m
                 JOIN chat_memberships x ON x.member=m.id LEFT JOIN chat_room_owners o ON o.room=x.room WHERE x.room=? ORDER BY m.name,m.id""",(room,))]
 
-    def send(self,room,sender,body,request,reply_to=None,*,target=None,required_member=None):
+    def send(self,room,sender,body,request,reply_to=None,*,target=None,required_member=None,admit=None):
         body=text(body,12000)
         request=text(request,128)
         if reply_to is not None and (type(reply_to) is not int or reply_to<1):
@@ -283,6 +283,8 @@ class Chat:
                 if old["body"]!=body or old["reply_to"]!=reply_to or old["target"]!=target:
                     raise Conflict("request reused with different message")
                 return dict(old)
+            if target is not None and admit is not None:
+                admit(db,target)
             if reply_to is not None and db.execute("SELECT 1 FROM chat_messages WHERE seq=? AND room=?",(reply_to,room)).fetchone() is None:
                 raise ValueError("reply must refer to this room")
             now=time.time()
