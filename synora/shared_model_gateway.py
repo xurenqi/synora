@@ -28,7 +28,16 @@ def _encode(value):
 
 def grant_active(path):
     try:
-        s=Path(path).lstat()
+        path=Path(path)
+        if not path.is_absolute():
+            return False
+        # A grant is revocable only if its entire parent chain cannot be
+        # renamed or rewritten by the unprivileged worker.
+        for parent in path.parents:
+            info=parent.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid!=0 or info.st_mode&0o022:
+                return False
+        s=path.lstat()
         return stat.S_ISREG(s.st_mode) and s.st_uid==0 and not s.st_mode&0o022 and s.st_nlink==1 and s.st_size==0
     except OSError:
         return False
@@ -154,7 +163,7 @@ def request(path,data):
 class SharedGatewayProvider:
     """Trusted worker adapter; the runtime's durable ticket identifies the request."""
     def __init__(self,name,model,path,*,max_tokens=512,structured=False):
-        if not isinstance(name,str) or not name or not isinstance(model,str) or not model:
+        if not isinstance(name,str) or not name or len(name)>128 or not isinstance(model,str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}",model):
             raise ValueError("explicit binding required")
         if type(max_tokens) is not int or not 1<=max_tokens<=1024 or type(structured) is not bool:
             raise ValueError("explicit output budget required")
