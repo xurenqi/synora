@@ -21,20 +21,24 @@ class Reply:
 
 class CompatibleProvider:
     """OpenAI-compatible endpoint configured by the operator, never by a model."""
-    def __init__(self, name, endpoint, model, key_env):
+    def __init__(self, name, endpoint, model, key_env, *, max_tokens=None):
         url = urlparse(endpoint)
         if url.scheme != "https" or not url.hostname or url.username or url.password or url.fragment:
             raise ValueError("provider requires an HTTPS endpoint")
+        if max_tokens is not None and (type(max_tokens) is not int or not 1 <= max_tokens <= 32768):
+            raise ValueError("invalid output token limit")
         self.name, self.endpoint, self.model, self.key_env = name, endpoint, model, key_env
+        self.max_tokens = max_tokens
 
     async def complete(self, messages):
         return await asyncio.to_thread(self._complete, messages)
 
     def _complete(self, messages):
         key = os.environ[self.key_env]
-        req = Request(self.endpoint, data=json.dumps(
-            {"model": self.model, "messages": messages, "stream": False}
-        ).encode(), headers={"Authorization": "Bearer " + key,
+        payload = {"model": self.model, "messages": messages, "stream": False}
+        if self.max_tokens is not None:
+            payload["max_tokens"] = self.max_tokens
+        req = Request(self.endpoint, data=json.dumps(payload).encode(), headers={"Authorization": "Bearer " + key,
                              "Content-Type": "application/json"}, method="POST")
         with build_opener(NoRedirect()).open(req, timeout=90) as response:
             raw = response.read(8_000_001)
