@@ -3,10 +3,11 @@ from __future__ import annotations
 from .store import Conflict
 
 class ChatRouter:
-    def __init__(self,chat,runtime,bindings):
+    def __init__(self,chat,runtime,bindings,*,private=None,live=None):
         if chat.store.path.resolve()!=runtime.store.path.resolve():
             raise ValueError("router and runtime must share a store")
         self.chat,self.runtime,self.bindings=chat,runtime,dict(bindings)
+        self.private,self.live=private,live
         with chat.store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS chat_routes(
                 event_seq INTEGER PRIMARY KEY REFERENCES events(seq),
@@ -24,7 +25,7 @@ class ChatRouter:
             return {"skipped":"not a chat event"}
         payload=records[0]["payload"]
         with self.chat.store.transaction() as db:
-            m=db.execute("""SELECT x.*,s.kind AS sender_kind,t.kind AS target_kind
+            m=db.execute("""SELECT x.*,s.kind AS sender_kind,t.kind AS target_kind,t.name AS target_name
                 FROM chat_messages x JOIN chat_members s ON s.id=x.sender
                 LEFT JOIN chat_members t ON t.id=x.target WHERE x.seq=?""",
                 (payload.get("message_seq"),)).fetchone()
@@ -53,6 +54,7 @@ class ChatRouter:
                 JOIN chat_members s ON s.id=x.sender WHERE x.room=? AND x.seq<=?
                 ORDER BY x.seq DESC LIMIT 20""",(m["room"],m["seq"])).fetchall()
             room,message_seq,requester=m["room"],m["seq"],m["sender"]
+            target_name=m["target_name"]
         messages=[]
         remaining=16000
         for row in rows:
@@ -66,7 +68,12 @@ class ChatRouter:
             if remaining<=0:
                 break
         messages.reverse()
-        reply=await self.runtime.respond(name,messages,event_seq=seq,slot="room-reply")
+        if self.live is not None and not self.live.active(target):
+            return {"skipped":"AI unavailable before inference"}
+        if self.private is not None:
+            reply=await self.private.respond(target,room,message_seq,seq,target_name,messages)
+        else:
+            reply=await self.runtime.respond(name,messages,event_seq=seq,slot="room-reply")
         # Posting is separately idempotent. No automatic target on an AI reply.
         posted=self.chat.send(room,target,reply.text,"ai-event-"+str(seq),message_seq,required_member=requester)
         with self.chat.store.transaction() as db:
