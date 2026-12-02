@@ -261,13 +261,15 @@ class Chat:
             return [dict(r) for r in db.execute("""SELECT m.id,m.name,m.kind,coalesce(o.member=m.id,0) AS is_owner FROM chat_members m
                 JOIN chat_memberships x ON x.member=m.id LEFT JOIN chat_room_owners o ON o.room=x.room WHERE x.room=? ORDER BY m.name,m.id""",(room,))]
 
-    def send(self,room,sender,body,request,reply_to=None,*,target=None):
+    def send(self,room,sender,body,request,reply_to=None,*,target=None,required_member=None):
         body=text(body,12000)
         request=text(request,128)
         if reply_to is not None and (type(reply_to) is not int or reply_to<1):
             raise ValueError("invalid reply")
         with self.store.transaction() as db:
             self._check(db,room,sender)
+            if required_member is not None:
+                self._check(db,room,required_member)
             if target is not None:
                 if not isinstance(target,str):
                     raise ValueError("invalid target")
