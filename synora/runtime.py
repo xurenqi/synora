@@ -7,6 +7,7 @@ import os
 import time
 from urllib.request import Request, build_opener, HTTPRedirectHandler
 from urllib.parse import urlparse
+from .calls import CallLedger
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -53,6 +54,7 @@ class MockProvider:
 class Runtime:
     def __init__(self, store):
         self.store = store
+        self.calls = CallLedger(store)
         self.providers = {}
         self.handlers = {}
         self.tools = {}
@@ -87,7 +89,7 @@ class Runtime:
             context.append({"role":item["role"],"content":item["content"]})
         return context
 
-    async def respond(self, name, messages, *, event_seq):
+    async def respond(self, name, messages, *, event_seq, slot="default"):
         if type(event_seq) is not int or event_seq <= 0 or not any(
             e["seq"] == event_seq for e in self.store.events(after=event_seq-1, limit=1)
         ):
@@ -95,11 +97,18 @@ class Runtime:
         if not messages or any(not isinstance(m, dict) or m.get("role") not in ("system","user","assistant") or not isinstance(m.get("content"), str) for m in messages):
             raise ValueError("valid messages required")
         provider = self.providers[name]
+        # Snapshot the request before any await; the caller cannot mutate it mid-flight.
+        messages = json.loads(json.dumps(messages, ensure_ascii=False, allow_nan=False))
+        ticket, cached = self.calls.begin(event_seq, provider, slot, messages)
+        if cached is not None:
+            return Reply(cached["text"], cached["usage"])
         start = time.monotonic()
         try:
             reply = await provider.complete(messages)
-        except Exception:
-            self.store.record_usage(provider.name, provider.model, {}, time.monotonic()-start, "error")
+            if not isinstance(reply, Reply) or not isinstance(reply.text, str) or not isinstance(reply.usage, dict):
+                raise ValueError("invalid provider reply")
+        except BaseException:
+            self.calls.finish(event_seq, provider, slot, ticket, elapsed=time.monotonic()-start)
             raise
-        self.store.record_usage(provider.name, provider.model, reply.usage, time.monotonic()-start, "ok")
+        self.calls.finish(event_seq, provider, slot, ticket, reply=reply, elapsed=time.monotonic()-start)
         return reply
