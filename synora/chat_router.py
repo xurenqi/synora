@@ -36,8 +36,10 @@ class ChatRouter:
             route=db.execute("SELECT * FROM chat_routes WHERE event_seq=?",(seq,)).fetchone()
             if route and route["reply_seq"] is not None:
                 return {"reply_seq":route["reply_seq"]}
-            self.chat._check(db,m["room"],m["sender"])
-            self.chat._check(db,m["room"],target)
+            # A removed member's queued request is no longer authorized. No inference.
+            if not all(db.execute("SELECT 1 FROM chat_memberships WHERE room=? AND member=?",
+                                  (m["room"],member)).fetchone() for member in (m["sender"],target)):
+                return {"skipped":"membership revoked"}
             name=self.bindings.get(target)
             if name is None:
                 return {"skipped":"AI not connected"}
@@ -50,7 +52,7 @@ class ChatRouter:
             rows=db.execute("""SELECT x.seq,x.body,x.sender,s.name FROM chat_messages x
                 JOIN chat_members s ON s.id=x.sender WHERE x.room=? AND x.seq<=?
                 ORDER BY x.seq DESC LIMIT 20""",(m["room"],m["seq"])).fetchall()
-            room,message_seq=m["room"],m["seq"]
+            room,message_seq,requester=m["room"],m["seq"],m["sender"]
         messages=[]
         remaining=16000
         for row in rows:
@@ -66,7 +68,7 @@ class ChatRouter:
         messages.reverse()
         reply=await self.runtime.respond(name,messages,event_seq=seq,slot="room-reply")
         # Posting is separately idempotent. No automatic target on an AI reply.
-        posted=self.chat.send(room,target,reply.text,"ai-event-"+str(seq),message_seq)
+        posted=self.chat.send(room,target,reply.text,"ai-event-"+str(seq),message_seq,required_member=requester)
         with self.chat.store.transaction() as db:
             db.execute("UPDATE chat_routes SET reply_seq=? WHERE event_seq=?",(posted["seq"],seq))
         return {"reply_seq":posted["seq"]}
