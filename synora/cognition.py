@@ -5,6 +5,7 @@ bound model principals. The room database never contains private blocks.
 The capability facade is an application boundary, not a Python sandbox.
 """
 from __future__ import annotations
+import json
 import os
 import re
 import stat
@@ -146,3 +147,32 @@ class Cognition:
         self._mutable(src)
         self._store.get(dst)
         return self._store.link(src,dst,relation,actor=self._actor)
+
+class CognitivePort:
+    """Explicit JSON tool adapter for one already-authorized cognitive capability.
+
+    Trusted code may register this callable with Runtime. Neither identity nor
+    principal nor filesystem paths are accepted from the model.
+    """
+    def __init__(self,capability):
+        if not isinstance(capability,Cognition):
+            raise TypeError("bound cognitive capability required")
+        self._capability=capability
+
+    async def __call__(self,request):
+        if not isinstance(request,dict) or set(request)!={"operation","arguments"}:
+            raise ValueError("invalid cognitive request")
+        operation,args=request["operation"],request["arguments"]
+        if not isinstance(operation,str) or not isinstance(args,dict):
+            raise ValueError("invalid cognitive operation")
+        if len(json.dumps(args,ensure_ascii=False,allow_nan=False).encode("utf-8"))>65536:
+            raise ValueError("cognitive request exceeds size bound")
+        cap=self._capability
+        operations={
+            "get":cap.get,"snapshot":cap.snapshot,"list":cap.list,"search":cap.search,
+            "history":cap.history,"links":cap.links,"events":cap.events,
+            "create":cap.create,"update":cap.update,"move":cap.move,"link":cap.link,
+        }
+        if operation not in operations:
+            raise PermissionError("cognitive operation not exposed")
+        return operations[operation](**args)
