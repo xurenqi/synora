@@ -88,3 +88,15 @@ class AccessTests(unittest.TestCase):
         fake=jwt.encode({"email":self.email},"bad-signature-secret-which-is-not-a-real-key",algorithm="HS256",headers={"kid":"test"})
         self.assertEqual(self.request("/api/me",fake)[0],401)
         self.assertEqual(self.request("/api/messages",self.token(),{},extra={"Origin":"https://wrong.invalid"})[0],403)
+
+    def test_profile_and_read_endpoints(self):
+        t=self.token()
+        m=self.chat.send(self.room,self.ai,"demo message","demo-read")
+        self.assertEqual(json.loads(self.request("/api/rooms",t)[1])[0]["unread"],1)
+        self.assertEqual(self.request("/api/read",t,{"room":self.room,"seq":m["seq"]})[0],200)
+        self.assertEqual(json.loads(self.request("/api/rooms",t)[1])[0]["unread"],0)
+        self.assertEqual(self.request("/api/profile",t,{"name":"My new name","member":self.ai})[0],400)
+        self.assertEqual(self.request("/api/profile",t,{"name":"My new name"})[0],200)
+        self.assertEqual(json.loads(self.request("/api/me",t)[1])["name"],"My new name")
+        self.assertEqual(self.request("/api/profile",body={"name":"Not allowed"})[0],401)
+        self.assertEqual(self.request("/api/read",t,{"room":"not-member","seq":m["seq"]})[0],403)
