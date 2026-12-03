@@ -65,76 +65,128 @@ def _bounded_text(x,n,*,empty=False):
         raise ValueError("bounded review text required")
     return x
 
+# Fixed, non-sensitive first-failure categories. Never copy exception
+# messages, model text, raw arguments, unknown identifiers or evidence.
+DIAGNOSTICS=frozenset({
+    "envelope_shape","envelope_finish","envelope_mixed_output",
+    "envelope_call_count","envelope_function","arguments_bound",
+    "arguments_json","arguments_fields","items_bound","item_fields",
+    "item_identifier","pair_mismatch","pair_duplicate","pair_missing",
+    "review_text_bound","uncertain_mapping","quote_mismatch",
+    "canonical_relation","mapping_conflict","invalid_kind",
+    "mapping_mismatch","invalid_other",
+})
+
+class DiscoveryInvalid(ValueError):
+    def __init__(self,code):
+        if code not in DIAGNOSTICS:raise ValueError("unknown diagnostic category")
+        self.code=code
+        super().__init__(code)
+
+def _checked_name(value):
+    try:return _name(value)
+    except (ValueError,TypeError):raise DiscoveryInvalid("item_identifier") from None
+
+def _checked_text(value,limit,*,empty=False):
+    try:return _bounded_text(value,limit,empty=empty)
+    except (ValueError,TypeError,UnicodeError):raise DiscoveryInvalid("review_text_bound") from None
+
 def _extend(data,items):
     if not isinstance(items,list) or not 1<=len(items)<=MAX_PAIRS:
-        raise ValueError("bounded items required")
+        raise DiscoveryInvalid("items_bound")
     known={(x["topic"],x["dimension"],x["value"]) for x in data["unknown"]}
     base=data["vocabulary"];spec=deepcopy(base);old=ScopeVocabulary(base)
     seen=set();uncertain=[]
     for x in items:
         if not isinstance(x,dict) or set(x)!={"topic","dimension","value","kind","canonical_dimension","canonical_value","quote","rationale"}:
-            raise ValueError("exact discovery fields required")
-        topic,dim,val=(_name(x[k]) for k in ("topic","dimension","value"))
+            raise DiscoveryInvalid("item_fields")
+        topic,dim,val=(_checked_name(x[k]) for k in ("topic","dimension","value"))
         key=(topic,dim,val)
-        if key not in known or key in seen:raise ValueError("only supplied unknown pairs once")
+        if key not in known:raise DiscoveryInvalid("pair_mismatch")
+        if key in seen:raise DiscoveryInvalid("pair_duplicate")
         seen.add(key)
         kind=x["kind"];cd=x["canonical_dimension"];cv=x["canonical_value"]
-        quote=_bounded_text(x["quote"],512,empty=True)
-        _bounded_text(x["rationale"],512)
+        quote=_checked_text(x["quote"],512,empty=True)
+        _checked_text(x["rationale"],512)
         if kind=="uncertain":
-            if cd!="" or cv!="" or quote!="":raise ValueError("uncertainty cannot declare mapping")
+            if cd!="" or cv!="" or quote!="":raise DiscoveryInvalid("uncertain_mapping")
             uncertain.append(list(key));continue
-        _name(cd);_name(cv)
+        _checked_name(cd);_checked_name(cv)
         if not quote.strip() or quote not in data["observation"]:
-            raise ValueError("verbatim observation quote required")
+            raise DiscoveryInvalid("quote_mismatch")
         original=base.get(topic,{})
         dims=spec.setdefault(topic,{})
         # Resolve the existing dimension independently of the unknown value.
         existing_dim=next((d for d,r in original.items() if dim==d or dim in r["aliases"]),None)
         if kind=="new_dimension":
-            if existing_dim is not None or (cd,cv)!=(dim,val):raise ValueError("new dimension must match unknown input")
-            if cd in dims and cd in original:raise ValueError("existing dimension")
+            if existing_dim is not None or (cd,cv)!=(dim,val):raise DiscoveryInvalid("canonical_relation")
+            if cd in dims and cd in original:raise DiscoveryInvalid("canonical_relation")
             rule=dims.setdefault(cd,{"aliases":[],"values":{}})
             rule["values"].setdefault(cv,[])
         elif kind=="dimension_alias":
             if existing_dim is not None or cd not in original or cv not in original[cd]["values"]:
-                raise ValueError("alias must reference known dimension and value")
-            if val!=cv and val not in original[cd]["values"][cv]:raise ValueError("dimension alias cannot invent value mapping")
+                raise DiscoveryInvalid("canonical_relation")
+            if val!=cv and val not in original[cd]["values"][cv]:raise DiscoveryInvalid("canonical_relation")
             if dim not in dims[cd]["aliases"]:dims[cd]["aliases"].append(dim)
         elif kind=="new_value":
-            if existing_dim!=cd or cv!=val or cv in original[cd]["values"]:raise ValueError("new value must match known dimension")
+            if existing_dim!=cd or cv!=val or cv in original[cd]["values"]:raise DiscoveryInvalid("canonical_relation")
             dims[cd]["values"].setdefault(cv,[])
         elif kind=="value_alias":
             if existing_dim!=cd or cv not in original[cd]["values"] or val==cv:
-                raise ValueError("value alias must reference known value")
+                raise DiscoveryInvalid("canonical_relation")
             if val not in dims[cd]["values"][cv]:dims[cd]["values"][cv].append(val)
-        else:raise ValueError("unknown discovery kind")
-    if seen!=known:raise ValueError("every supplied pair requires explicit disposition")
-    new=ScopeVocabulary(spec)
+        else:raise DiscoveryInvalid("invalid_kind")
+    if seen!=known:raise DiscoveryInvalid("pair_missing")
+    try:new=ScopeVocabulary(spec)
+    except ValueError:raise DiscoveryInvalid("mapping_conflict") from None
     for x in items:
         if x["kind"]!="uncertain":
-            if new.normalize(x["topic"],{x["dimension"]:x["value"]})!={x["canonical_dimension"]:x["canonical_value"]}:
-                raise ValueError("declared mapping differs")
+            try:normalized=new.normalize(x["topic"],{x["dimension"]:x["value"]})
+            except UnknownScope:raise DiscoveryInvalid("mapping_conflict") from None
+            if normalized!={x["canonical_dimension"]:x["canonical_value"]}:
+                raise DiscoveryInvalid("mapping_mismatch")
     return spec,uncertain
 
-def _decode(raw,data):
+def _decode_diagnostic(raw,data):
+    """Same acceptance path as v1; add only a fixed category on rejection.
+
+    First failure is not a complete explanation of model behavior.
+    The returned invalid value has no raw text or partially accepted data.
+    """
+    code="envelope_shape"
     try:
-        if not isinstance(raw,dict) or len(raw["choices"])!=1:raise ValueError()
+        if not isinstance(raw,dict) or len(raw["choices"])!=1:raise DiscoveryInvalid(code)
         c=raw["choices"][0];m=c["message"]
-        if c["finish_reason"]!="tool_calls" or m.get("function_call") is not None or m.get("content") not in (None,""):
-            raise ValueError()
+        code="envelope_finish"
+        if c["finish_reason"]!="tool_calls":raise DiscoveryInvalid(code)
+        code="envelope_mixed_output"
+        if m.get("function_call") is not None or m.get("content") not in (None,""):
+            raise DiscoveryInvalid(code)
+        code="envelope_call_count"
         calls=m["tool_calls"]
-        if not isinstance(calls,list) or len(calls)!=1:raise ValueError()
+        if not isinstance(calls,list) or len(calls)!=1:raise DiscoveryInvalid(code)
+        code="envelope_function"
         call=calls[0];fn=call["function"]
-        if call["type"]!="function" or not isinstance(call["id"],str) or not call["id"].strip() or len(call["id"])>256 or set(fn)!={"name","arguments"} or fn["name"]!=NAME:raise ValueError()
+        if call["type"]!="function" or not isinstance(call["id"],str) or not call["id"].strip() or len(call["id"])>256 or set(fn)!={"name","arguments"} or fn["name"]!=NAME:raise DiscoveryInvalid(code)
+        code="arguments_bound"
         args=fn["arguments"]
-        if not isinstance(args,str) or len(args.encode())>16384:raise ValueError()
+        if not isinstance(args,str) or len(args.encode())>16384:raise DiscoveryInvalid(code)
+        code="arguments_json"
         val=json.loads(args,object_pairs_hook=_unique)
-        if not isinstance(val,dict) or set(val)!={"items"}:raise ValueError()
+        code="arguments_fields"
+        if not isinstance(val,dict) or set(val)!={"items"}:raise DiscoveryInvalid(code)
+        code="invalid_other"
         spec,uncertain=_extend(data,val["items"])
-        return {"status":"uncertain" if uncertain else "candidate","items":val["items"],"uncertain":uncertain,"spec":spec}
+        return {"status":"uncertain" if uncertain else "candidate","items":val["items"],"uncertain":uncertain,"spec":spec},None
+    except DiscoveryInvalid as error:
+        code=error.code
     except (KeyError,IndexError,AttributeError,ValueError,TypeError,UnicodeError,RecursionError,Conflict):
-        return {"status":"invalid","items":[],"uncertain":[],"spec":None}
+        pass
+    return {"status":"invalid","items":[],"uncertain":[],"spec":None},code
+
+def _decode(raw,data):
+    """Keep the original detached decoder result contract for frozen probes."""
+    return _decode_diagnostic(raw,data)[0]
 
 class VocabularyDiscovery:
     def __init__(self,review):
@@ -186,10 +238,11 @@ class VocabularyDiscovery:
         except Exception:
             self.ledger.finish(event,self.binding,SLOT,ticket,elapsed=time.monotonic()-start)
             return {"status":"uncertain_transport","admission_event":event}
-        result=_decode(raw,data)
+        result,diagnostic=_decode_diagnostic(raw,data)
+        if diagnostic is not None:result={**result,"diagnostic":diagnostic}
         # Preserve reviewed candidate and usage, not unrestricted raw provider content.
         self.ledger.finish(event,self.binding,SLOT,ticket,reply=Reply(encode(result),_usage(raw) if isinstance(raw,dict) else {}),elapsed=time.monotonic()-start)
-        return {"status":result["status"],"admission_event":event}
+        return {"status":result["status"],"admission_event":event,**({"diagnostic":diagnostic} if diagnostic is not None else {})}
 
     def _candidate(self,db,seq):
         event,data,identity,base=self._request(db,seq)
