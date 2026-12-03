@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import signal
+import stat
 import time
 from pathlib import Path
 from .chat import Chat
@@ -97,11 +98,15 @@ async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=
             state=consumer.status()
             if state["delivery"] and state["delivery"]["status"]=="uncertain":
                 return {"processed":processed,"state":"uncertain","cursor":state["cursor"]}
+            queue=getattr(router,"chat_observations",None)
+            intake=queue.drain_one() if queue is not None and processed<max_events and not stop.is_set() else None
+            if intake is not None:
+                processed+=1
             feedback=getattr(router,"feedback",None)
             feedback_receipt=await feedback.poll() if feedback is not None and processed<max_events and not stop.is_set() else None
             if feedback_receipt is not None:
                 processed+=1
-            if receipt is not None or feedback_receipt is not None:
+            if receipt is not None or feedback_receipt is not None or intake is not None:
                 continue
             if not follow:
                 break
@@ -131,10 +136,17 @@ def main():
     commands.add_argument("--feedback-observation",type=int,metavar="EVENT_SEQ",
                           help="Trusted producer: admit one persisted observation, no inference")
     parser.add_argument("--observation-policy",help="Explicit trusted JSON admission policy")
+    commands.add_argument("--capture-chat-observation",type=int,metavar="CHAT_EVENT_SEQ",
+                          help="Persist one explicitly selected human message; no inference")
+    parser.add_argument("--chat-observation-policy",help="Opt-in trusted source policy; only drains explicitly captured events")
     args=parser.parse_args()
+    if args.capture_chat_observation is not None and not args.chat_observation_policy:
+        parser.error("chat observation capture requires explicit policy")
+    if args.chat_observation_policy and args.initialize:
+        parser.error("source policy requires existing activation")
     if (args.feedback_observation is None)!=(args.observation_policy is None):
         parser.error("observation event and policy are required together")
-    if (args.feedback_request or args.feedback_status is not None or args.feedback_observation is not None) and (args.initialize or args.follow):
+    if (args.feedback_request or args.feedback_status is not None or args.feedback_observation is not None or args.capture_chat_observation is not None) and (args.initialize or args.follow):
         parser.error("feedback administration cannot initialize or follow")
     if args.max_events<1:
         parser.error("max-events must be positive")
@@ -142,6 +154,27 @@ def main():
     # Offline migration needs exclusive access, including after a lease expires.
     with activation_lock(args.db):
         run_configured(args,parser)
+
+def read_source_policy(filename,*,protected):
+    path=Path(filename)
+    if protected:
+        if not path.is_absolute():
+            raise PermissionError("absolute operator source policy required")
+        for parent in path.parents:
+            info=parent.lstat()
+            if not stat.S_ISDIR(info.st_mode) or info.st_uid!=0 or info.st_mode&0o022:
+                raise PermissionError("root-controlled source policy directory required")
+    fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+    with os.fdopen(fd,"rb") as f:
+        info=os.fstat(f.fileno())
+        if not stat.S_ISREG(info.st_mode) or info.st_size>32768:
+            raise ValueError("bounded source policy file required")
+        if protected and (info.st_uid!=0 or info.st_mode&0o022 or info.st_nlink!=1):
+            raise PermissionError("root-controlled source policy required")
+        raw=f.read(32769)
+        if len(raw)>32768:
+            raise ValueError("source policy too large")
+    return json.loads(raw)
 
 def run_configured(args,parser):
     with Path(args.config).open(encoding="utf-8") as f:
@@ -163,6 +196,15 @@ def run_configured(args,parser):
         print(json.dumps(activation.initialize(consumer,config)),flush=True)
         return
     activation.require(consumer,config)
+    if args.chat_observation_policy:
+        from .chat_observation import ChatObservationQueue
+        if getattr(router,"feedback",None) is None:
+            parser.error("chat observation requires activated feedback")
+        router.chat_observations=ChatObservationQueue(router.chat,router.feedback,
+            read_source_policy(args.chat_observation_policy,protected=shared))
+    if args.capture_chat_observation is not None:
+        print(json.dumps(router.chat_observations.capture(args.capture_chat_observation)),flush=True)
+        return
     if args.feedback_request or args.feedback_status is not None or args.feedback_observation is not None:
         feedback=getattr(router,"feedback",None)
         if feedback is None:
