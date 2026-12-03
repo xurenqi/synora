@@ -140,6 +140,21 @@ class Autonomy:
         db.execute("INSERT INTO chat_autonomy_choices VALUES(?,?,?)",
                    (event_seq,self.policy,req["generation"]))
 
+    def revoke_unselected(self,db,message):
+        # An explicit refusal before the model's decision is a tombstone, not
+        # permission to select that same source later.
+        event=db.execute("""SELECT seq FROM events WHERE topic='chat.message' AND actor=?
+            AND json_extract(payload,'$.message_seq')=? ORDER BY seq LIMIT 1""",
+            (message["sender"],message["seq"])).fetchone()
+        if event is None or event[0]<=self.choices.after:return False
+        g=self._grant(db)
+        req=db.execute("SELECT 1 FROM chat_autonomy_requests WHERE event_seq=? AND policy_hash=?",
+                       (event[0],self.policy)).fetchone()
+        if not req and not (g and g["enabled"] and event[0]>g["after_event"]):return False
+        db.execute("INSERT INTO chat_cognition_choices VALUES(?,?,?,'revoked')",
+                   (message["seq"],event[0],self.policy))
+        return True
+
     def source_allowed(self,event_seq):
         # A completed historical choice remains evidence; disabling stops pending
         # or in-flight automatic inference, not already-applied state or manual grants.
