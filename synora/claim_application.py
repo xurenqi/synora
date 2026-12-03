@@ -175,23 +175,28 @@ class ClaimApplication:
         """
         if approved is not True:raise PermissionError("explicit review required")
         with self.store.transaction() as db:
-            if authorize() is not True:raise PermissionError("apply denied")
-            r=self._row(db,seq)
-            # Bind retry to the actual text as well as the review digest.
-            exact=_digest({"text":text,"review_digest":review_digest})
-            if r["receipt"] is not None:
-                if r["review_digest"]!=exact:raise Conflict("terminal request differs")
-                return json.loads(r["receipt"])
-            p=self._preview(db,r,text)
-            if p["review_digest"]!=review_digest:raise Conflict("exact approved preview required")
-            if authorize() is not True:raise PermissionError("apply revoked")
-            if p["revision"]==r["base_revision"]:
-                return self._finish(db,r,exact,{"status":"no_change","revision":p["revision"],"state_sha256":r["base_hash"]})
-            db.execute("UPDATE blocks SET attrs=?,revision=revision+1,updated=? WHERE id=? AND revision=?",
-                       (encode(p["after"]),time.time(),self.target,r["base_revision"]))
-            b=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(self.target,)).fetchone())
-            self.store._revision(db,b,ACTOR)
-            return self._finish(db,r,exact,{"status":"applied","revision":b["revision"],"state_sha256":_digest(b)})
+            return self._apply(db,seq,text,review_digest,authorize=authorize)
+
+    def _apply(self,db,seq,text,review_digest,*,authorize,native_call=None):
+        """Trusted transaction-bound application; no model-supplied call binding."""
+        if authorize() is not True:raise PermissionError("apply denied")
+        r=self._row(db,seq)
+        binding={"native_call":native_call} if native_call is not None else {}
+        # Bind retry to the actual text as well as the review digest.
+        exact=_digest({"text":text,"review_digest":review_digest,**({"native_call":native_call} if native_call is not None else {})})
+        if r["receipt"] is not None:
+            if r["review_digest"]!=exact:raise Conflict("terminal request differs")
+            return json.loads(r["receipt"])
+        p=self._preview(db,r,text)
+        if p["review_digest"]!=review_digest:raise Conflict("exact approved preview required")
+        if authorize() is not True:raise PermissionError("apply revoked")
+        if p["revision"]==r["base_revision"]:
+            return self._finish(db,r,exact,{"status":"no_change","revision":p["revision"],"state_sha256":r["base_hash"],**binding})
+        db.execute("UPDATE blocks SET attrs=?,revision=revision+1,updated=? WHERE id=? AND revision=?",
+                   (encode(p["after"]),time.time(),self.target,r["base_revision"]))
+        b=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(self.target,)).fetchone())
+        self.store._revision(db,b,ACTOR)
+        return self._finish(db,r,exact,{"status":"applied","revision":b["revision"],"state_sha256":_digest(b),**binding})
 
     def revoke(self,seq,*,authorize):
         with self.store.transaction() as db:
