@@ -23,6 +23,7 @@ class LiveChat:
         self.fingerprint=Activation.fingerprint(config)
         self.instance=uuid.uuid4().hex
         self.source_policy=None
+        self.autonomy_capable=False
         self.bindings=dict(config["bindings"])
         self.providers=config["providers"]
         if not 1<=len(self.providers)<=4 or not self.bindings or any(self.providers[name].get("kind")!="shared" for name in self.bindings.values()):
@@ -38,6 +39,8 @@ class LiveChat:
                 db.execute("ALTER TABLE chat_live ADD COLUMN ready TEXT NOT NULL DEFAULT '[]'")
             if "source_policy" not in {r["name"] for r in db.execute("PRAGMA table_info(chat_live)")}:
                 db.execute("ALTER TABLE chat_live ADD COLUMN source_policy TEXT")
+            if "autonomy_instance" not in {r["name"] for r in db.execute("PRAGMA table_info(chat_live)")}:
+                db.execute("ALTER TABLE chat_live ADD COLUMN autonomy_instance TEXT")
 
     def _activation(self,db):
         a=db.execute("SELECT fingerprint,baseline FROM chat_activation WHERE singleton=1 AND consumer=?",(CONSUMER,)).fetchone()
@@ -71,8 +74,8 @@ class LiveChat:
             now=time.time()
             if current and current["expires"]>now and current["instance"]!=self.instance:
                 raise Conflict("another live worker is registered")
-            db.execute("INSERT INTO chat_live(singleton,instance,fingerprint,expires,ready,source_policy) VALUES(1,?,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET instance=excluded.instance,fingerprint=excluded.fingerprint,expires=excluded.expires,ready=excluded.ready,source_policy=excluded.source_policy",
-                       (self.instance,self.fingerprint,now+TTL,json.dumps(sorted(set(targets))),self.source_policy))
+            db.execute("INSERT INTO chat_live(singleton,instance,fingerprint,expires,ready,source_policy,autonomy_instance) VALUES(1,?,?,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET instance=excluded.instance,fingerprint=excluded.fingerprint,expires=excluded.expires,ready=excluded.ready,source_policy=excluded.source_policy,autonomy_instance=excluded.autonomy_instance",
+                       (self.instance,self.fingerprint,now+TTL,json.dumps(sorted(set(targets))),self.source_policy,self.instance if self.autonomy_capable else None))
 
     def close(self):
         with self.store.transaction() as db:
@@ -89,6 +92,11 @@ class LiveChat:
             return False
         row=db.execute("SELECT source_policy FROM chat_live WHERE singleton=1").fetchone()
         return row is not None and row[0]==policy_hash
+
+    def autonomy_ready(self,db,target,policy_hash):
+        if not self.cognition_ready(db,target,policy_hash):return False
+        row=db.execute("SELECT instance,autonomy_instance FROM chat_live WHERE singleton=1").fetchone()
+        return bool(row and row["autonomy_instance"]==row["instance"])
 
     def member_ready(self,target):
         with self.store.transaction(write=False) as db:
