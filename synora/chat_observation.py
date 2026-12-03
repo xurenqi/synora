@@ -1,0 +1,193 @@
+"""Explicit human-message observation intake for one authorized room and AI.
+
+No scans, no automatic capture, no model-facing tool. The persisted message is
+evidence that the speaker said something, never proof of the speaker's claims.
+"""
+from __future__ import annotations
+import hashlib
+import json
+import re
+import time
+import uuid
+
+from .observation_admission import ObservationAdmission
+from .store import Conflict, encode
+
+_SOURCE="synora.chat.human-statement"
+_PREFIX="Human statement (not independently verified): "
+_ID=re.compile(r"[0-9a-f]{32}")
+
+class ChatObservationQueue:
+    def __init__(self,chat,worker,policy):
+        keys={"after_chat_event","room","human","target","principals","max_input_bytes",
+              "max_output_tokens","ttl_seconds","max_pending","max_message_bytes"}
+        if not isinstance(policy,dict) or set(policy)!=keys:
+            raise ValueError("explicit chat observation policy required")
+        self.chat=chat
+        self.worker=worker
+        self.store=worker.experiment.store
+        self.room,self.human=policy["room"],policy["human"]
+        self.identity=worker.identity
+        if any(not isinstance(x,str) or not _ID.fullmatch(x) for x in (self.room,self.human,self.identity)):
+            raise ValueError("exact room and speaker IDs required")
+        for key,lo,hi in (("after_chat_event",0,2**63-1),("ttl_seconds",1,86400),
+                          ("max_pending",1,64),("max_message_bytes",1,8192)):
+            if type(policy[key]) is not int or not lo<=policy[key]<=hi:
+                raise ValueError("invalid observation queue bound")
+        self.after=policy["after_chat_event"]
+        self.ttl=policy["ttl_seconds"]
+        self.max_pending=policy["max_pending"]
+        self.max_message_bytes=policy["max_message_bytes"]
+        self.admission=ObservationAdmission(worker,{"after_event":0,"sources":[_SOURCE],
+            **{k:policy[k] for k in ("target","principals","max_input_bytes","max_output_tokens")}})
+        self.policy_hash=hashlib.sha256(json.dumps({**policy,"identity":self.identity,
+            "principals":sorted(policy["principals"])},sort_keys=True,ensure_ascii=False,
+            allow_nan=False,separators=(",",":")).encode()).hexdigest()
+        with self.store.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_observation_intake(
+                message_seq INTEGER PRIMARY KEY, chat_event INTEGER UNIQUE NOT NULL,
+                evidence_id TEXT UNIQUE NOT NULL REFERENCES blocks(id),
+                evidence_event INTEGER UNIQUE NOT NULL REFERENCES events(seq),
+                policy_hash TEXT NOT NULL, digest TEXT NOT NULL, expires REAL NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('pending','admitted','expired','revoked','rejected')),
+                feedback_seq INTEGER UNIQUE REFERENCES events(seq), principal TEXT,
+                reason TEXT)""")
+        worker.dynamic_authorize=self.authorize
+
+    def _source(self,seq):
+        if type(seq) is not int or seq<=self.after:
+            return None,"historical_event"
+        with self.chat.store.transaction(write=False) as db:
+            event=db.execute("SELECT * FROM events WHERE seq=?",(seq,)).fetchone()
+            if event is None or event["topic"]!="chat.message" or event["actor"]!=self.human:
+                return None,"not_approved_human_message"
+            data=json.loads(event["payload"])
+            if (not isinstance(data,dict) or set(data)!={"room","message_seq","sender","target"}
+                or data["room"]!=self.room or data["sender"]!=self.human or data["target"]!=self.identity
+                or type(data["message_seq"]) is not int):
+                return None,"outside_source_scope"
+            msg=db.execute("""SELECT m.*,s.kind AS sender_kind,t.kind AS target_kind
+                FROM chat_messages m JOIN chat_members s ON s.id=m.sender
+                JOIN chat_members t ON t.id=m.target WHERE m.seq=?""",(data["message_seq"],)).fetchone()
+            if (msg is None or msg["room"]!=self.room or msg["sender"]!=self.human
+                or msg["target"]!=self.identity or msg["sender_kind"]!="human" or msg["target_kind"]!="ai"):
+                return None,"source_mismatch"
+            original=db.execute("""SELECT seq FROM events WHERE topic='chat.message'
+                AND actor=? AND json_extract(payload,'$.message_seq')=? ORDER BY seq LIMIT 1""",
+                (self.human,msg["seq"])).fetchone()
+            if original is None or original["seq"]!=seq:
+                return None,"not_original_chat_event"
+            if not all(db.execute("SELECT 1 FROM chat_memberships WHERE room=? AND member=?",
+                       (self.room,m)).fetchone() for m in (self.human,self.identity)):
+                return None,"membership_revoked"
+            now=time.time()
+            if msg["created"]>now+5 or now>=msg["created"]+self.ttl:
+                return None,"expired_source"
+            if len(msg["body"].encode("utf-8"))>self.max_message_bytes:
+                return None,"message_too_large"
+            return dict(msg),None
+
+    @staticmethod
+    def _digest(msg):
+        return hashlib.sha256(encode([msg[k] for k in
+            ("seq","room","sender","target","body","created")]).encode()).hexdigest()
+
+    @staticmethod
+    def _receipt(row):
+        return {"status":row["status"],"chat_event":row["chat_event"],
+                "evidence_event":row["evidence_event"],"feedback_event":row["feedback_seq"],
+                "principal":row["principal"],"reason":row["reason"]}
+
+    def capture(self,seq):
+        """Trusted caller explicitly selects one actual persisted human message."""
+        if type(seq) is not int or seq<1:
+            raise ValueError("positive chat event sequence required")
+        with self.store.transaction() as db:
+            old=db.execute("SELECT * FROM chat_observation_intake WHERE chat_event=?",(seq,)).fetchone()
+            if old:
+                if old["policy_hash"]!=self.policy_hash:
+                    raise Conflict("intake policy changed")
+                return self._receipt(old)
+            msg,reason=self._source(seq)
+            if msg is None:
+                return {"status":"ignored","reason":reason}
+            # Do not replay late older events after a newer event was accepted.
+            tail=db.execute("SELECT coalesce(max(chat_event),0) FROM chat_observation_intake").fetchone()[0]
+            if seq<=tail:
+                return {"status":"ignored","reason":"out_of_order_source"}
+            if db.execute("SELECT count(*) FROM chat_observation_intake WHERE status='pending'").fetchone()[0]>=self.max_pending:
+                return {"status":"deferred","reason":"intake_capacity"}
+            key=uuid.uuid4().hex
+            now=time.time()
+            attrs={"source":_SOURCE,"evidence_type":"human_statement","chat_event":seq,
+                   "message_seq":msg["seq"],"source_created":msg["created"]}
+            db.execute("INSERT INTO blocks VALUES(?,?,?,?,?,?,?,?)",
+                       (key,"evidence.observation",_PREFIX+msg["body"],encode(attrs),None,1,now,now))
+            block=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(key,)).fetchone())
+            self.store._revision(db,block,"external:"+_SOURCE)
+            ev=db.execute("SELECT last_insert_rowid()").fetchone()[0]
+            db.execute("""INSERT INTO chat_observation_intake(message_seq,chat_event,evidence_id,evidence_event,
+                policy_hash,digest,expires,status) VALUES(?,?,?,?,?,?,?,'pending')""",
+                (msg["seq"],seq,key,ev,self.policy_hash,self._digest(msg),msg["created"]+self.ttl))
+            return self._receipt(db.execute("SELECT * FROM chat_observation_intake WHERE chat_event=?",(seq,)).fetchone())
+
+    def drain_one(self):
+        """Persist one admission or terminal refusal; deferred work stays queued."""
+        with self.store.transaction() as db:
+            row=db.execute("SELECT * FROM chat_observation_intake WHERE status='pending' ORDER BY chat_event LIMIT 1").fetchone()
+            if row is None:
+                return None
+            seq=row["chat_event"]
+            reason=None
+            if row["policy_hash"]!=self.policy_hash:
+                status,reason="revoked","policy_changed"
+            elif time.time()>=row["expires"]:
+                status,reason="expired","expired_source"
+            else:
+                msg,reason=self._source(seq)
+                if msg is None or self._digest(msg)!=row["digest"]:
+                    status="expired" if reason=="expired_source" else "revoked"
+                    reason=reason or "source_changed"
+                else:
+                    db.execute("SAVEPOINT observation_admit")
+                    try:
+                        result=self.admission._admit(db,row["evidence_event"],dynamic_key=row["evidence_id"])
+                    except ValueError:
+                        db.execute("ROLLBACK TO observation_admit")
+                        db.execute("RELEASE observation_admit")
+                        status,reason="rejected","snapshot_budget"
+                    else:
+                        db.execute("RELEASE observation_admit")
+                        if result["status"]=="deferred":
+                            return None
+                        if result["status"]=="admitted":
+                            db.execute("""UPDATE chat_observation_intake SET status='admitted',
+                                feedback_seq=?,principal=? WHERE chat_event=?""",
+                                (result["feedback_event"],result["principal"],seq))
+                            return self._receipt(db.execute("SELECT * FROM chat_observation_intake WHERE chat_event=?",(seq,)).fetchone())
+                        status,reason="rejected",result.get("reason","admission_refused")
+            db.execute("UPDATE chat_observation_intake SET status=?,reason=? WHERE chat_event=?",(status,reason,seq))
+            return self._receipt(db.execute("SELECT * FROM chat_observation_intake WHERE chat_event=?",(seq,)).fetchone())
+
+    def authorize(self,event):
+        """Recheck the exact dynamically authorized read immediately before inference."""
+        with self.store.transaction(write=False) as db:
+            row=db.execute("SELECT * FROM chat_observation_intake WHERE feedback_seq=?",(event["seq"],)).fetchone()
+            if (row is None or row["status"]!="admitted" or row["policy_hash"]!=self.policy_hash
+                or time.time()>=row["expires"]):
+                return False
+            spec=event["payload"]["spec"]
+            if (spec["principal"]!=row["principal"] or spec["principal"] not in self.admission.principals
+                or spec["target"]!=self.admission.target or spec["keys"]!=[self.admission.target,row["evidence_id"]]):
+                return False
+            admission=db.execute("SELECT * FROM observation_admissions WHERE feedback_seq=?",(event["seq"],)).fetchone()
+            if (admission is None or admission["evidence_id"]!=row["evidence_id"]
+                or admission["source_seq"]!=row["evidence_event"] or admission["policy_hash"]!=self.admission.policy_hash
+                or admission["principal"]!=row["principal"]):
+                return False
+            msg,_=self._source(row["chat_event"])
+            if msg is None or self._digest(msg)!=row["digest"]:
+                return False
+            block=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(row["evidence_id"],)).fetchone())
+            return (block["revision"]==1 and block["kind"]=="evidence.observation"
+                    and block["body"]==_PREFIX+msg["body"] and block["attrs"].get("source")==_SOURCE)
