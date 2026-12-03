@@ -185,7 +185,7 @@ class LiveRoutingTests(unittest.IsolatedAsyncioTestCase):
         calls=[]
         def complete(payload):
             calls.append(payload)
-            body=json.dumps({"reply":"natural reply","remember":True}) if payload["structured"] else "ordinary reply"
+            body=json.dumps({"reply":"natural reply","remember":True}) if payload.get("response_format")=={"type":"json_object"} else "ordinary reply"
             return {"choices":[{"finish_reason":"stop","message":{"content":body}}],"usage":{"prompt_tokens":12,"completion_tokens":8,"total_tokens":20}}
         with patch("synora.shared_model_gateway.grant_active",return_value=True):
             stop,thread=start(self.gwroot,"synthetic",complete,self.grant,peer=lambda *args:True)
@@ -199,7 +199,7 @@ class LiveRoutingTests(unittest.IsolatedAsyncioTestCase):
                 event=self.chat.store.events()[-1]
                 result=await router.handle(event)
                 self.assertEqual(len(calls),1)
-                self.assertTrue(calls[0]["structured"])
+                self.assertEqual(calls[0]["response_format"],{"type":"json_object"})
                 self.assertEqual(calls[0]["max_tokens"],128)
                 self.assertTrue(any(m["content"]==DECISION_PROMPT for m in calls[0]["messages"]))
                 self.assertEqual(self.chat.history(self.other,self.human)[-1]["body"],"natural reply")
@@ -210,7 +210,7 @@ class LiveRoutingTests(unittest.IsolatedAsyncioTestCase):
                 self.chat.send(self.other,self.human,"ordinary","plain",target=self.a)
                 await router.handle(self.chat.store.events()[-1])
                 self.assertEqual(len(calls),2)
-                self.assertFalse(calls[1]["structured"])
+                self.assertNotIn("response_format",calls[1])
                 self.assertEqual(self.chat.history(self.other,self.human)[-1]["body"],"ordinary reply")
                 self.assertEqual(len(router.private.runtimes[self.a].store.usage()),2)
             finally:
