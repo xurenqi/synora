@@ -2253,3 +2253,70 @@ existing model-call slots and current conversation boundary; avoid
 another vocabulary/approval subsystem. Production 5b5983bd/v1 default
 frozen, no deployment, migration, permission expansion or old paid
 case replay. Server-side documentation remains unsynchronized.
+
+
+## Realistic on-demand retrieval trial: transport boundary — 2026-12-03
+
+Added evals/context_request_trial.py fd59ab9dd5a7af1cf03f399df9edc3e0789d2b2a,
+original blob b3a79be0e5228e0afe5a02b640e1208fb41454b7, SHA256
+68897228e025ed02a689a575696c57c4b301e062dd2d98c3a4ade2d67c378f30.
+Six new developer-authored synthetic messages: unrelated chat, explicit
+printed scope, ambiguous scope, durable correction proposal, temporary
+override, unrelated topic retrieval. Separate reviewed synthetic private
+claim/vocabulary DB with corrected default, printed exception, historical
+value, same-topic irrelevant key and separate learning topic. First
+request frozen before inference; answer request derived only from valid
+lookup using existing ContextRequest; no real user content. Existing
+Runtime/CallLedger, first and answer slots, max 12 calls and requested
+512 output tokens per call, qwen3.7-flash JSON mode. Reference markers
+separate, not transmitted; lexical markers alone do not establish
+semantic quality. Correction is only a retention proposal, not a write.
+
+Preflight b405e1fd-6917-4c80-bb93-7869102d40b8 exit0,
+workspace /home/ubuntu/synora-context-trial.WxP8b6.
+Plan a5064974c5d0a2586d6cf77433ab7bd54389d2a22e72fadaa79176a5cbc47a6d,
+reference c7a25baa36d0e130cc3dd7c41cb2eab90c0000b0879ac7f4fcb6132165b95cea.
+Six frozen cases, reference projections verified for explicit/ambiguous
+and distinct-topic lookups, missing scope withheld, historical value
+excluded, no claim body markers in first request. Existing role-client
+capability check passed, missing independent grant rejected, zero calls.
+
+Actual bounded authorized task 3e9d2f2c-edd7-49f5-a96f-8961823a4f4f
+exit0 as a safely stopped batch, NOT successful inference. First client
+invocation C01 uncertain; RuntimeWarning coroutine native_request was
+never awaited, consistent with synchronous role client owning an
+asyncio event loop while invoked inside Runtime's loop. Remaining five
+unattempted, zero provider results, no answer calls. Isolated cognition
+state unchanged, temporary grant removed, CLEANUP_CHECK=0, five formal
+services active. Original score digest
+173369fb513161121fdd82a0fdd5a400a1d6fe91f2d918501a5b3cab623d4815
+incorrectly flagged usage complete with zero observed counts for an
+uncertain invocation. Do not infer zero cost, upstream receipt absent.
+No automatic retry or overwrite of original evidence.
+
+Driver-only fix 6c5ef697a9953a9045d0c33a7db1a5fd83642015, blob
+f4c7fa3f6c0f8452371abadef6c35588eb16f3b5: asyncio.to_thread for existing
+synchronous role client, uncertain usage marked incomplete.
+Regression tests 810999dd5eb25434fd434bb5a05798d99a488fcc, blob
+a33210f8791ac3d8f84b9fa68d5a80f113da245d.
+Actual task bb5266d1-a032-4e8f-b5c4-c0823462ca68 exit0,
+workspace /home/ubuntu/synora-context-trial-fix.HobyXG, 3/3 synthetic
+tests in 0.017s: client-owned loop runs once, no-grant refusal and
+transport exception without retry, uncertain usage incomplete.
+Read-only original receipt verification: one uncertain first call,
+no second slot, five unattempted, SQLite quick_check OK, grant absent.
+No new provider calls. Existing cognition/request core unchanged.
+No production data/config/service/permission change. Consulted operation
+experience database; correction recorded here as project-specific
+evidence.
+
+Next: use repaired driver for separately frozen, authorized fresh
+retrieval experiment, only after checking transport boundary and
+accounting. Do not resend C01 or restart original stopped batch.
+Unattempted cases may be used in a separately bounded new plan, with
+clear provenance; never treat first batch as completed or report known
+token cost. Assess autonomous scope choice, response markers, retention
+proposal and same-topic irrelevant projection, then decide whether
+further integration is justified. No new gateway or vocabulary/reviewer
+subsystems. Production 5b5983bd/v1 frozen; no deployment, migration or
+permission expansion; server-side project documentation unsynchronized.
