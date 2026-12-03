@@ -1401,3 +1401,64 @@ commit transaction, test mapping-induced conflicts and stale state;
 then design bounded AI-proposed vocabulary candidates and semantic
 review using existing permissions, without adding calls to each chat.
 Keep v1 default and production 5b5983bd frozen. No deployment or migration.
+
+
+## Vocabulary extension impact review — 2026-12-03
+
+Detached impact review adapter synora/scope_vocabulary_impact.py
+at dfc86cbe600bf6063e3bc02adaa2e7725c5f9b16; report bound
+bf787a36561ebb95080bb400397791b7626c22b2; tests
+4239c873d44f7a20d1ef830dcf9be543f30c982a; fixture-only naming fix
+ae8f5e292f84ca92516e91be0d1a7c978e2087fd.
+Reuses existing private Store, vocabulary history, exact normalization
+and claim provenance conventions. Scan all experimental claim targets
+in one consistent per-AI store snapshot (including historical intervals),
+verify current revisions and applied receipts; bind exact target
+inventory, revisions/state hashes, old vocabulary head, reviewed
+extension, changed mappings and overlapping temporal scope relations.
+New equal normalized-scope overlaps are hard blocks. Newly mapped
+incomparable scopes are surfaced, not automatically resolved. Nonoverlapping
+intervals do not trigger overlap blocks. Recompute exact report in
+same write transaction as vocabulary append, head update and impact
+audit event; stale target or vocabulary state rejected. Authorization
+and separately supplied approval digest required; no partial/truncated
+scan allowed (32 targets, 2048 records, 1 MiB report limit).
+No claim rewrite or model calls. This is conservative structural analysis,
+not exhaustive semantic or natural language retrieval validation.
+Historical overlap is conservatively blocked, even for expired intervals.
+Unmapped-to-unmapped changes are not distinguished by cause.
+Existing trusted direct VocabularyStore.commit remains available;
+not a mandatory production gate. Existing state/commit validation logic
+is locally mirrored in this prototype; consolidate shared transaction
+helpers before production adoption to avoid divergence.
+
+Actual first run 0c7452cc-1715-4543-8062-1cf1be9b20ca exit1,
+workspace /home/ubuntu/synora-vocab-impact.Ay6R2I; 7 tests passed,
+2 fixture errors (helper target() shadowed by existing string target id).
+No failed core assertion. Renamed helper new_target, no assertions or
+core module changed; supplemental job
+04953c70-9303-4726-8738-b217b1add102 exit0, 2/2 remaining passed
+in 0.176s, workspace /home/ubuntu/synora-vocab-impact-fix.fR45e1.
+Same source blob cf83aed44880f99b28a8025c2b9002a9494f09dc;
+initial test blob c04de6a439d011d5428803725529bd7bcaddd916,
+fixed test blob e1ff70820f9e18fe7121ef4f93094310b89d085a.
+Combined nine distinct new tests accepted, previously passing seven
+not repeated: mapping unblocks retrieval without rewriting claim;
+collision in second target blocks entire extension; disjoint time
+intervals; incomparable conflict; stale claim revision/new target;
+stale vocabulary/tampered approval; authorization/revocation;
+audit-write failure atomic rollback; untracked state and budget denial.
+Five formal services active at supplemental readback. Zero external API,
+no production writes/deployment/migration.
+
+Next: prioritize bounded AI-proposed vocabulary discovery and semantic
+review, not further isolated bookkeeping layers. Study existing model
+proposal contracts, available evidence and existing review permissions;
+design a detached exact candidate format with source linkage, unknown
+dimension/value versus alias distinction, and explicit uncertainty.
+Only propose on unmapped cases, never call a model for every chat,
+never expose commit/authorization to model arguments. Reuse the
+impact-aware review and vocabulary-bound claim adapter, retain original
+model result and historical receipts. Offline tests first, then new
+held-out bounded real inference only if separately justified and
+authorized. Keep production 5b5983bd/v1 frozen; no deployment.
