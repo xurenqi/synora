@@ -105,29 +105,67 @@ def decode(raw,data,candidate,*,expected_request_sha256,expected_candidate_sha25
         if call["type"]!="function" or not isinstance(call["id"],str) or not call["id"].strip() or len(call["id"])>256 or set(fn)!={"name","arguments"} or fn["name"]!=NAME:raise ValueError()
         args=fn["arguments"]
         if not isinstance(args,str) or len(args.encode("utf-8"))>16384:raise ValueError()
-        value=json.loads(args,object_pairs_hook=_unique)
-        if not isinstance(value,dict) or set(value)!={"judgements"}:raise ValueError()
-        rows=value["judgements"]
-        if not isinstance(rows,list) or len(rows)!=len(ids):raise ValueError()
-        seen=set()
-        for x in rows:
-            if not isinstance(x,dict) or x.get("verdict") not in VERDICTS:raise ValueError()
-            verdict=x["verdict"]
-            if set(x)!=( {"target","verdict","rationale"} if verdict=="uncertain" else {"target","verdict","quote","rationale"}):raise ValueError()
-            target=x["target"]
-            if target not in ids or target in seen:raise ValueError()
-            seen.add(target)
-            _bounded_text(x["rationale"],512)
-            if verdict!="uncertain":
-                quote=_bounded_text(x["quote"],512)
-                if quote not in data["observation"]:raise ValueError()
-        if seen!=ids:raise ValueError()
-        verdicts={x["verdict"] for x in rows}
-        if p["structural_blocks"] or "reject" in verdicts:outcome="reject"
-        elif p["candidate_uncertain"] or "uncertain" in verdicts:outcome="uncertain"
-        else:outcome="agree"
-        return {**bound,"status":"reviewed","outcome":outcome,"judgements":deepcopy(rows),
+        return _judgements(json.loads(args,object_pairs_hook=_unique),data,p,bound,ids)
+    except (ValueError,TypeError,KeyError,IndexError,AttributeError,UnicodeError,RecursionError):
+        return {**bound,"status":"invalid","outcome":"uncertain","judgements":[],
                 "applied":False,"authority":"none"}
+
+def _judgements(value,data,p,bound,ids):
+    """Shared local validation, independent of transport wire encoding."""
+    if not isinstance(value,dict) or set(value)!={"judgements"}:raise ValueError()
+    rows=value["judgements"]
+    if not isinstance(rows,list) or len(rows)!=len(ids):raise ValueError()
+    seen=set()
+    for x in rows:
+        if not isinstance(x,dict) or x.get("verdict") not in VERDICTS:raise ValueError()
+        verdict=x["verdict"]
+        if set(x)!=( {"target","verdict","rationale"} if verdict=="uncertain" else {"target","verdict","quote","rationale"}):raise ValueError()
+        target=x["target"]
+        if target not in ids or target in seen:raise ValueError()
+        seen.add(target)
+        _bounded_text(x["rationale"],512)
+        if verdict!="uncertain":
+            quote=_bounded_text(x["quote"],512)
+            if quote not in data["observation"]:raise ValueError()
+    if seen!=ids:raise ValueError()
+    verdicts={x["verdict"] for x in rows}
+    if p["structural_blocks"] or "reject" in verdicts:outcome="reject"
+    elif p["candidate_uncertain"] or "uncertain" in verdicts:outcome="uncertain"
+    else:outcome="agree"
+    return {**bound,"status":"reviewed","outcome":outcome,"judgements":deepcopy(rows),
+            "applied":False,"authority":"none"}
+
+def prepare_json(data,candidate):
+    """Explicit JSON-mode alternative for the existing Qwen role client.
+
+    Not a native strict tool request; the same local validation is mandatory.
+    """
+    p=prepare(data,candidate)
+    request={"messages":[
+        {"role":"system","content":PROMPT+
+            ' Return exactly one JSON object with key "judgements" and an array of objects. '
+            'Each object has target, verdict, rationale, and quote only for agree or reject. '
+            'Do not use Markdown or a tool call.'},
+        deepcopy(p["request"]["messages"][1])],
+        "max_tokens":512,"thinking":False,"temperature":0.1,
+        "response_format":{"type":"json_object"}}
+    if len(encode(request).encode("utf-8"))>32768:raise ValueError("review input budget exceeded")
+    return {**p,"contract":NAME+":json","request":request,"request_sha256":_digest(request)}
+
+def decode_json(raw,data,candidate,*,expected_request_sha256,expected_candidate_sha256):
+    p=prepare_json(data,candidate)
+    if p["request_sha256"]!=expected_request_sha256 or p["candidate_sha256"]!=expected_candidate_sha256:
+        raise Conflict("review input or candidate changed")
+    body=json.loads(p["request"]["messages"][1]["content"])
+    ids={t["id"] for t in body["targets"]}
+    bound={k:p[k] for k in ("contract","input_sha256","candidate_sha256","request_sha256","structural_blocks","candidate_uncertain")}
+    try:
+        if not isinstance(raw,dict) or not isinstance(raw["choices"],list) or len(raw["choices"])!=1:raise ValueError()
+        choice=raw["choices"][0];m=choice["message"]
+        if choice["finish_reason"]!="stop" or m.get("tool_calls") or m.get("function_call") is not None:raise ValueError()
+        args=m["content"]
+        if not isinstance(args,str) or len(args.encode("utf-8"))>16384:raise ValueError()
+        return _judgements(json.loads(args,object_pairs_hook=_unique),data,p,bound,ids)
     except (ValueError,TypeError,KeyError,IndexError,AttributeError,UnicodeError,RecursionError):
         return {**bound,"status":"invalid","outcome":"uncertain","judgements":[],
                 "applied":False,"authority":"none"}
