@@ -718,3 +718,84 @@ Only then consider a small bounded semantic comparison and actual cognitive
 application integration. Do not equate strict format with correct cognition.
 Production stays frozen at 5b5983bd. Legacy global Mio Core documentation
 paths remain unresolved; no guessed global documents created.
+
+
+## Native strict V5 one-shot provider acceptance — 2026-12-03
+
+Candidate b232f9e6797774882e5eb254ce241a9c508bb453 adds
+synora/claim_native_probe.py and tests/test_claim_native_probe.py.
+Fixed new synthetic N01 (inspection form: default digital, handwritten
+signature paper exception, one-off paper sample). One request only, 512
+output cap, existing reviewed credential owner's api function and fixed
+beta endpoint; no arbitrary messages, tools, socket or new gateway route.
+Separate root-managed empty grant; durable exclusive started receipt
+before transport; grant recheck, no resend on uncertain effects, no raw
+HTTP error body, headers or credentials recorded. Detached preview only,
+no fabricated observation event (None for this transport-only probe).
+Reviewed source transformation requires exact host hash, replaces only
+main in a maintenance copy, skips gateway and ordinary serving startup;
+non-main AST unchanged. No new permanent service or permission.
+
+Read-only preflights 10d128f0-0380-4f2a-a9b7-c03c5544833a,
+09fd2ffb-b7fe-4f7d-98bf-9a14e51ca02d,
+96b46517-959b-485b-aabd-6c72ab30ed74 and
+7f1ef22b-83b3-4931-8f4c-85e2c67b430f verified original host hash,
+reviewed strict call shape, existing API single HTTP invocation and
+service constraints. No credentials retrieved. Offline stage
+6a913875-d910-4e91-9052-96b1e3561842 succeeded exit0, 7/7 new
+authorization/one-shot/error/host-copy tests. Workspace
+/home/ubuntu/synora-native-probe.6OWZXg, original host SHA256
+78ad4043549fd8e6b81b270f8eacb65e94e5466517637e0d3582e74b79f83f55,
+maintenance copy SHA256
+de4443c0c7027369159f028d72a336e3499549dd03522a2c2e6884f2e774978c.
+N01 request 5065 serialized bytes, not tokens. Prior contract tests
+already passed and were not repeated.
+
+First maintenance job 62250bcf-994a-405c-b0ca-4f5f87a99f59 failed
+exit1 before any stop/backup/admission. Independent diagnosis
+fa9ecbed-0521-4599-a590-1c810ad6fb81 found missing original
+/etc/systemd/system/yuexi-core.service.d directory; all five services
+active, original and staged hashes unchanged, neither started nor result
+receipt exists, no temporary permission/override exists. Corrected only
+creation and cleanup of the temporary drop-in directory; same not-yet-sent
+N01, not a retry of an uncertain inference.
+
+Owner-authorized maintenance 6192b0de-5597-49b5-91c7-0b9f31deea62
+succeeded exit0. Production drained and backed up at
+/home/ubuntu/synora-chat/data/native-claim-probe-before.TqJKeC,
+cursor45/revision2/20 existing calls. Brief maintenance of Synora
+entry/worker and Yuexi credential owner, exact source swap and restore,
+separate temporary root grant, Restart=no, RuntimeMaxSec=35s,
+no expansion to live gateway. Original state and grant preserved,
+strict readiness and original host/production restored.
+Independent readback 78094e2a-ec4b-4394-af99-3c5b23adbe46 exit0
+verified fixed request SHA256
+2fa49677511aac82713bdae7f3d842c53c455820926985044f9562ec79911779,
+result receipt SHA256
+9a989d291ab9aa021d434bb085af0935ba8d43d4a1a2a53b807de2f095a7a88d,
+provider_returned, preview, applied false. Exactly one admitted
+deepseek-flash native strict request, input1431/output247/total1678,
+cache hit0. Valid replace/add: old paper default closed at observation,
+new digital default p.2, same-key paper handwritten signature override
+p.3, condition requires_handwritten_signature=true. Nonpersistent
+current_turn; no one-off sample persisted in proposal. Developer
+semantic review matches this single fixed case, not a general accuracy
+score, natural-language retrieval or actual application proof. Real API
+acceptance of complete fixed strict schema established for this sample.
+Readback verified original host hash, absent temporary override directory
+and permission, all five services active. Formal release remains
+5b5983bd; no new permanent gateway capabilities, real state changes or
+automatic resends.
+
+Next: avoid another prompt-only cycle. Implement a narrow isolated
+durable application contract binding a verified observation, exact
+pre-state revision and accepted V5 edit proposal to one atomic receipt;
+use genuine admitted observation lineage, idempotency, stale-base
+rejection, revocation, and restart/readback tests. Preserve closed
+historical records, original evidence and unrelated state. Synthetic
+N01 preview may be reused only as a reviewed fixture, not as a real
+applied receipt; use fresh isolated observations for actual integration.
+Evaluate a bounded new semantic sample if needed, with exact provider
+authorization and no extra classifier. No production deployment until
+actual durable application and retrieval are verified. Legacy global
+Mio Core documentation location still unresolved.
