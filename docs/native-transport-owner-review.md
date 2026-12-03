@@ -139,3 +139,37 @@ must not be repeated or circumvented. Preserve existing authorized
 boundaries and do not enable a new route solely to perform that operation.
 If no supported independently approved capability is available, leave
 the experimental candidate undeployed and keep production operational.
+
+
+## Model-owner source inventory and expired trial closure — 2026-12-04
+
+The owner source is not present in the inspected public Yuexi Core main or
+release-readiness trees, nor Mio Core main, integration/source-sync,
+integration/yuexi-memory-contract, release-readiness or
+snapshot/tencent-yuexi-20261201. The latter's source-only service.py
+(blob 55d7225ad62f42407697aca6942b24dbf92e0aba) is a historical overlay,
+not the current Synora gateway host.
+
+Read-only source structure inventory d3cd5a5f-fb35-45ea-822d-ed9dde7317bf
+succeeded/exit0. Current host server.py: 15104 bytes, 13 functions,
+SHA256 78ad4043549fd8e6b81b270f8eacb65e94e5466517637e0d3582e74b79f83f55,
+imports existing shared_model_gateway, known api and
+_synora_envelope_complete symbols. Original launch.py: 984 bytes,
+SHA256 934e1eba2d7de267a2104da69b165d814022828a6902bd75dadd90330317f485.
+Both parse successfully, fingerprints match prior records, five services
+active. This is source inventory only, not a completed disclosure/security
+review. No raw host source, private configuration or credential values
+exported; no upload of owner source. A reviewed source-only owner release
+remains required. The public repository choice does not authorize publishing
+production configuration or secrets.
+
+Actual original isolated trial closure
+1a03af6d-ed05-4674-a9d7-73f664892940 succeeded/exit0:
+before admitted and expired, exactly one completed room-reply ledger,
+no native-started marker. Existing drain_one terminated the original
+expired intake; after expired, terminal true, revision 1, SQLite quick_check
+ok, original call counts unchanged, no native attempt. No TTL extension,
+reply replay or cognition write. This experimental task is finished
+as expired, not a successful end-to-end native experiment. Future
+authorized acceptance must use a fresh synthetic case; not revive this
+task. No real API calls, production deployment or service changes.
