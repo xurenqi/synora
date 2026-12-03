@@ -85,7 +85,7 @@ class Autonomy:
 
     def plan(self,db,event_seq,message,*,new_route):
         old=db.execute("SELECT * FROM chat_autonomy_requests WHERE event_seq=?",(event_seq,)).fetchone()
-        if old:return old["policy_hash"]==self.policy
+        if old:return True
         if not new_route:return False
         try:self.choices._scope(db,message["room"],message["sender"],message["target"])
         except PermissionError:return False
