@@ -29,7 +29,7 @@ class HandleTests(unittest.TestCase):
         return self.request.prepare(message or self.message,self.at,authorize=yes)
     def key(self,p,name):
         return next(x for x in p["catalog"] if x["key"]==name)
-    def choice(self,p,name,value=None):
+    def lookup_choice(self,p,name,value=None):
         k=self.key(p,name)
         return {"key":k["id"],"scope":[x["id"] for x in k["scopes"] if x["value"]==value]}
     def resolve(self,p,raw,message=None,authorize=yes):
@@ -48,31 +48,31 @@ class HandleTests(unittest.TestCase):
     def test_exact_key_and_scope_matches_original_filtered_selection(self):
         p=self.prepare()
         for value,expected in [("audit","审计报告使用CSV。"),("ordinary","报告默认使用XLSX。")]:
-            r=self.resolve(p,{"lookup":[self.choice(p,"format",value)]})
+            r=self.resolve(p,{"lookup":[self.lookup_choice(p,"format",value)]})
             q=r["projection"][0]["projection"]
             reference=self.context.read(topics=["reports"],at=self.at,contexts={"reports":{"audience":value}},keys=["format"],authorize=yes)
             self.assertEqual(q,reference)
             self.assertEqual([x["text"] for x in q["claims"]],[expected])
             self.assertNotIn("retention",encode(r["messages"]))
     def test_missing_scope_withholds_only_selected_key(self):
-        p=self.prepare();r=self.resolve(p,{"lookup":[self.choice(p,"format")]})
+        p=self.prepare();r=self.resolve(p,{"lookup":[self.lookup_choice(p,"format")]})
         q=r["projection"][0]["projection"]
         self.assertEqual(q["claims"],[])
         self.assertEqual(q["blocked"],[{"topic":"reports","key":"format","reason":"incomplete_context"}])
         self.assertNotIn("retention",encode(r["messages"]))
     def test_two_keys_same_topic_independent_scope(self):
-        p=self.prepare();r=self.resolve(p,{"lookup":[self.choice(p,"retention"),self.choice(p,"format","audit")]})
+        p=self.prepare();r=self.resolve(p,{"lookup":[self.lookup_choice(p,"retention"),self.lookup_choice(p,"format","audit")]})
         self.assertEqual([x["key"] for x in r["projection"]],["format","retention"])
         self.assertEqual([x["projection"]["claims"][0]["key"] for x in r["projection"]],["format","retention"])
     def test_unknown_cross_key_duplicate_and_contradictory_handles_invalid(self):
-        p=self.prepare();a=self.choice(p,"format","audit");b=self.choice(p,"retention")
+        p=self.prepare();a=self.lookup_choice(p,"format","audit");b=self.lookup_choice(p,"retention")
         for raw in [
             {"lookup":[{"key":"unknown","scope":[]}]},
             {"lookup":[{"key":a["key"],"scope":["audit"]}]},
             {"lookup":[{"key":b["key"],"scope":a["scope"]}]},
             {"lookup":[a,a]},
             {"lookup":[{"key":a["key"],"scope":a["scope"]*2}]},
-            {"lookup":[{"key":a["key"],"scope":a["scope"]+self.choice(p,"format","ordinary")["scope"]}]},
+            {"lookup":[{"key":a["key"],"scope":a["scope"]+self.lookup_choice(p,"format","ordinary")["scope"]}]},
             {"lookup":[{"key":a["key"],"scope":[],"approved":True}]},
             {"lookup":[]},
             {"kind":"lookup","queries":[{"topic":"reports","conditions":{"audience":"audit"}}]},
@@ -89,13 +89,13 @@ class HandleTests(unittest.TestCase):
             self.assertFalse(r["applied"])
         self.assertEqual(self.cap.get(self.target),before)
     def test_finish_only_reply_and_snapshot_revocation(self):
-        p=self.prepare();raw=encode({"lookup":[self.choice(p,"format","audit")]})
+        p=self.prepare();raw=encode({"lookup":[self.lookup_choice(p,"format","audit")]})
         r=self.resolve(p,raw)
         def finish(answer,auth=yes):
             return self.request.finish(encode(answer),raw,self.message,self.at,
                 expected_request_sha256=p["request_sha256"],expected_answer_sha256=r["answer_request_sha256"],authorize=auth)
         self.assertEqual(finish({"reply":"CSV","remember":False})["status"],"reply")
-        self.assertEqual(finish({"lookup":[self.choice(p,"format")]}),{"status":"invalid","applied":False})
+        self.assertEqual(finish({"lookup":[self.lookup_choice(p,"format")]}),{"status":"invalid","applied":False})
         with self.assertRaises(PermissionError):finish({"reply":"CSV","remember":False},lambda:False)
         self.extend()
         with self.assertRaises(Conflict):finish({"reply":"CSV","remember":False})
