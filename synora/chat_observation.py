@@ -18,12 +18,13 @@ _PREFIX="Human statement (not independently verified): "
 _ID=re.compile(r"[0-9a-f]{32}")
 
 class ChatObservationQueue:
-    def __init__(self,chat,worker,policy):
+    def __init__(self,chat,worker,policy,*,choices=None):
         keys={"after_chat_event","room","human","target","principals","max_input_bytes",
               "max_output_tokens","ttl_seconds","max_pending","max_message_bytes"}
         if not isinstance(policy,dict) or set(policy)!=keys:
             raise ValueError("explicit chat observation policy required")
         self.chat=chat
+        self.choices=choices
         self.worker=worker
         self.store=worker.experiment.store
         self.room,self.human=policy["room"],policy["human"]
@@ -57,6 +58,8 @@ class ChatObservationQueue:
     def _source(self,seq):
         if type(seq) is not int or seq<=self.after:
             return None,"historical_event"
+        if self.choices is not None and not self.choices.selected(seq):
+            return None,"selection_revoked_or_missing"
         with self.chat.store.transaction(write=False) as db:
             event=db.execute("SELECT * FROM events WHERE seq=?",(seq,)).fetchone()
             if event is None or event["topic"]!="chat.message" or event["actor"]!=self.human:
@@ -191,3 +194,43 @@ class ChatObservationQueue:
             block=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(row["evidence_id"],)).fetchone())
             return (block["revision"]==1 and block["kind"]=="evidence.observation"
                     and block["body"]==_PREFIX+msg["body"] and block["attrs"].get("source")==_SOURCE)
+
+    def capture_selected(self):
+        if self.choices is None:return None
+        row=self.choices.next_selection()
+        if row is None:return None
+        receipt=self.capture(row["event_seq"])
+        if receipt["status"]=="deferred":return None
+        self.choices.mark(row["event_seq"],"captured" if receipt["status"] in ("pending","admitted") else "rejected")
+        return receipt
+
+    def chat_context(self,db,room,human,target,message_seq):
+        """Only the current state derived entirely from this approved room's selections."""
+        if self.choices is None or not self.choices.context_allowed(room,human,target,message_seq):
+            return None
+        key=self.admission.target
+        block=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(key,)).fetchone())
+        initial=db.execute("SELECT snapshot FROM revisions WHERE block_id=? AND revision=1",(key,)).fetchone()
+        if initial is None:return None
+        first=json.loads(initial["snapshot"])
+        if first["kind"]!="state" or first["body"] or first["attrs"]:
+            return None
+        if block["revision"]==1:return None
+        rows=db.execute("""SELECT i.chat_event,i.policy_hash,x.receipt FROM chat_observation_intake i
+            JOIN cognitive_experiments x ON x.event_seq=i.feedback_seq
+            WHERE json_extract(x.receipt,'$.status')='applied'
+              AND json_extract(x.receipt,'$.block')=?""",(key,)).fetchall()
+        revisions=set()
+        for row in rows:
+            revision=json.loads(row["receipt"])["revision"]
+            if (row["policy_hash"]!=self.policy_hash or not self.choices.selected(row["chat_event"])
+                or revision in revisions):
+                return None
+            revisions.add(revision)
+        # Never inject a manual or unrelated policy's update, even if a later model overwrote it.
+        if revisions!=set(range(2,block["revision"]+1)):
+            return None
+        result={k:block[k] for k in ("id","kind","body","revision")}
+        if len(encode(result).encode("utf-8"))>4096:
+            return None
+        return result
