@@ -90,13 +90,16 @@ class VocabularyHistory:
         return {"snapshot":prepared,"review_digest":_digest(prepared),
                 "applied":False,"semantic_quality":"not_evaluated"}
 
-    def commit(self,review,*,approved,authorize):
+    def commit(self,review,review_digest,*,approved,authorize):
         if approved is not True or not callable(authorize) or authorize() is not True:
             raise PermissionError("explicit trusted vocabulary approval required")
         if not isinstance(review,dict) or set(review)!={"snapshot","review_digest","applied","semantic_quality"}:
             raise ValueError("exact preview required")
         if review["applied"] is not False or review["semantic_quality"]!="not_evaluated":
             raise ValueError("detached preview required")
+        if review_digest!=review["review_digest"]:
+            raise Conflict("approval digest mismatch")
+        if len(self._history)>=1024:raise Conflict("bounded history exhausted")
         supplied=review["snapshot"]
         if not isinstance(supplied,dict) or supplied.get("parent_sha256")!=self.head():
             raise Conflict("stale or foreign vocabulary preview")
