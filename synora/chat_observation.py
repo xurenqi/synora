@@ -117,7 +117,7 @@ class ChatObservationQueue:
     def _source(self,seq):
         if type(seq) is not int or seq<=self.after:
             return None,"historical_event"
-        if self.choices is not None and not self.choices.selected(seq):
+        if self.choices is not None and not self.choices.source_allowed(seq):
             return None,"selection_revoked_or_missing"
         with self.chat.store.transaction(write=False) as db:
             event=db.execute("SELECT * FROM events WHERE seq=?",(seq,)).fetchone()
