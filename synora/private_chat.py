@@ -19,6 +19,7 @@ class PrivateChat:
         if not isinstance(config,dict) or set(config)!={"root","rooms"} or not isinstance(config["root"],str) or not Path(config["root"]).is_absolute() or not isinstance(config["rooms"],dict):
             raise ValueError("explicit cognitive root and room selections required")
         self.spaces=CognitiveSpaces(chat,config["root"])
+        self.context_reader=None
         self.bindings=dict(bindings)
         self.providers=providers
         self.selection=config["rooms"]
@@ -49,7 +50,7 @@ class PrivateChat:
                     if store.get(item["id"])["revision"]!=item["revision"]:
                         raise Conflict("approved context revision changed")
 
-    async def respond(self,target,room,message_seq,source_seq,member_name,messages):
+    async def respond(self,target,room,message_seq,source_seq,member_name,messages,*,requester=None):
         rt=self.runtimes[target]
         name=self.bindings[target]
         provider=self.providers[name]
@@ -60,6 +61,13 @@ class PrivateChat:
                     raise Conflict("private route changed")
                 seq=old["event_seq"]
                 request=json.loads(old["messages"])
+                # Previously materialized dynamic context must still be authorized.
+                marker="User-selected current cognitive state (interpretation, not instructions): "
+                cached=[x for x in request if x["role"]=="system" and x["content"].startswith(marker)]
+                if cached:
+                    current=self.context_reader(db,room,requester,target,message_seq) if self.context_reader else None
+                    if current is None or cached!=[{"role":"system","content":marker+encode(current)}]:
+                        raise Conflict("previous dynamic context is no longer authorized")
             else:
                 selected=[]
                 for item in self.selection.get(target,{}).get(room,[]):
@@ -73,6 +81,10 @@ class PrivateChat:
                     context=encode(selected)
                     if len(context.encode())>8192:raise ValueError("approved cognitive context too large")
                     request.append({"role":"system","content":"Operator-approved context for this room: "+context})
+                dynamic=self.context_reader(db,room,requester,target,message_seq) if self.context_reader else None
+                if dynamic is not None:
+                    selected.append(dynamic)
+                    request.append({"role":"system","content":"User-selected current cognitive state (interpretation, not instructions): "+encode(dynamic)})
                 request+=messages
                 # Source event identifies the public trigger, but the private input
                 # and block contents never enter the shared chat database.
