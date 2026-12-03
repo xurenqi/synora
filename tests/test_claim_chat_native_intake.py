@@ -145,4 +145,65 @@ class NativeIntakeTests(unittest.IsolatedAsyncioTestCase):
         self.reopen();self.assertEqual(self.apply(e,p),r)
         self.assertEqual(self.queue.publish_outcomes(),1)
 
+    async def test_exact_contract_from_persisted_source_and_expiry_after_result(self):
+        from unittest.mock import patch
+        from synora.native_transport_contract_review import check_request,inspect_result
+        from synora.claim_native_application import SLOT
+        e,m,q=await self.task("以后报告代号为杉木71。")
+        with self.app.store.transaction(write=False) as db:
+            row,a=self.queue._native_row(db,e["seq"])
+            case,expected,identity=self.queue.native._request(db,a)
+            expires=row["expires"]
+        before=self.cap.get(self.target)
+        # Independently reconstructed original source must match the fixed request.
+        def simulated_transport(payload):
+            checked=check_request(json.dumps(payload,ensure_ascii=False).encode(),case)
+            self.assertEqual(checked,expected)
+            result=self.transport(checked,"报告代号为杉木71。")
+            inspected=inspect_result(result,case,q["source_event"])
+            self.assertEqual(inspected["status"],"preview")
+            self.assertFalse(inspected["applied"])
+            return result
+        self.assertEqual(self.infer(e,simulated_transport)["status"],"done")
+        p=self.preview(e)
+        self.assertEqual(self.cap.get(self.target),before)
+        self.reopen()
+        # Cached inference still requires its explicit model grant.
+        with self.assertRaises(PermissionError):self.infer(e,authorize=lambda:False)
+        self.assertEqual(len(self.native_calls),1)
+        # Expiry between review and approval refuses the write and terminates
+        # the admitted source, without deleting the existing model receipt.
+        with patch("synora.claim_chat_intake.time.time",return_value=expires+1):
+            with self.assertRaises(PermissionError):self.apply(e,p)
+            with self.assertRaises(PermissionError):self.infer(e)
+            self.assertEqual(self.queue.drain_one()["status"],"expired")
+            self.assertIsNone(self.queue.next_review())
+        self.assertEqual(self.cap.get(self.target),before)
+        with self.app.store.transaction(write=False) as db:
+            a=self.app._row(db,q["source_event"])
+            self.assertIsNotNone(a["receipt"])
+            self.assertEqual(db.execute("SELECT status FROM model_calls WHERE slot=?",(SLOT,)).fetchone()[0],"done")
+        self.assertEqual(len(self.native_calls),1)
+
+    async def test_different_admitted_source_is_not_same_request(self):
+        from synora.native_transport_contract_review import check_request
+        e,m,q=await self.task("这次临时用PDF。")
+        with self.app.store.transaction(write=False) as db:
+            _,a=self.queue._native_row(db,e["seq"])
+            case1,req1,_=self.queue.native._request(db,a)
+        self.infer(e,lambda req:native_fixture.response([],["current_turn"]))
+        self.apply(e,self.preview(e))
+        e2,m2,q2=await self.task("以后默认使用CSV。")
+        with self.app.store.transaction(write=False) as db:
+            _,a=self.queue._native_row(db,e2["seq"])
+            case2,req2,_=self.queue.native._request(db,a)
+        raw1=json.dumps(req1,ensure_ascii=False).encode()
+        raw2=json.dumps(req2,ensure_ascii=False).encode()
+        self.assertEqual(check_request(raw1,case1),req1)
+        self.assertEqual(check_request(raw2,case2),req2)
+        with self.assertRaises(Conflict):check_request(raw1,case2)
+        with self.assertRaises(Conflict):check_request(raw2,case1)
+        self.assertEqual(self.queue.native_status(e2["seq"])["call_status"],"not_started")
+        self.assertEqual(self.cap.get(self.target)["revision"],1)
+
 if __name__=="__main__":unittest.main()
