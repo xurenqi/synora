@@ -133,6 +133,34 @@ class NativeIntegrationTests(unittest.TestCase):
         with self.app.store.transaction() as db:
             db.execute("update model_calls set fingerprint=? where slot=?",("bad",SLOT))
         with self.assertRaises(Conflict):self.native.preview(s,authorize=yes)
+    def test_changed_result_invalidates_existing_approval(self):
+        s,b=self.admit();self.infer(s)
+        approved=self.native.preview(s,authorize=yes)
+        before=self.cap.get(self.target)
+        with self.app.store.transaction() as db:
+            row=db.execute("select result from model_calls where slot=?",(SLOT,)).fetchone()
+            original=row["result"]
+            changed=json.loads(original)
+            value=json.loads(changed["text"])
+            value["proposal"]["edits"][0]["claim"]["text"]="报告改用其他格式"
+            changed["text"]=encode(value)
+            db.execute("update model_calls set result=? where slot=?",(encode(changed),SLOT))
+        with self.assertRaises(Conflict):
+            self.native.apply(s,approved["native_review_digest"],approved=True,authorize=yes)
+        self.assertEqual(self.cap.get(self.target),before)
+        with self.app.store.transaction() as db:
+            db.execute("update model_calls set result=? where slot=?",(original,SLOT))
+        # Restore only the deliberately modified synthetic fixture, then use
+        # the original approval. There must be no additional inference.
+        self.assertEqual(self.native.apply(s,approved["native_review_digest"],approved=True,authorize=yes)["revision"],2)
+        with self.app.store.transaction() as db:
+            row=db.execute("select result from model_calls where slot=?",(SLOT,)).fetchone()
+            changed=json.loads(row["result"])
+            changed["usage"]={"total_tokens":999}
+            db.execute("update model_calls set result=? where slot=?",(encode(changed),SLOT))
+        with self.assertRaises(Conflict):
+            self.native.apply(s,approved["native_review_digest"],approved=True,authorize=yes)
+        self.assertEqual(self.cap.get(self.target)["revision"],2)
     def test_no_change_actual_receipt_without_revision(self):
         s,b=self.admit("今天好")
         self.infer(s,lambda p:response([],["current_turn"]))
