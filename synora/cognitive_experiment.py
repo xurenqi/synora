@@ -71,7 +71,7 @@ class SharedStateExperiment:
         self.store._event(db,self.finished_topic,{"request_event":seq,**receipt},"operator")
         return receipt
 
-    async def step(self,seq):
+    async def step(self,seq,*,authorize_after=None):
         if type(seq) is not int or seq<1:
             raise ValueError("invalid event")
         with self.store.transaction() as db:
@@ -118,6 +118,8 @@ class SharedStateExperiment:
             existing=db.execute("SELECT receipt FROM cognitive_experiments WHERE event_seq=?",(seq,)).fetchone()["receipt"]
             if existing is not None:
                 return json.loads(existing)
+            if authorize_after is not None and not authorize_after():
+                return self._finish(db,seq,{"status":"outside_scope_after_call"})
             if proposal is None:
                 return self._finish(db,seq,{"status":"invalid_proposal"})
             if not self._current(db,snapshot):
