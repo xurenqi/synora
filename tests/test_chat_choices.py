@@ -38,7 +38,7 @@ class Provider:
         if self.on_chat:self.on_chat()
         from synora.chat_autonomy import DECISION_PROMPT
         if any(m["content"]==DECISION_PROMPT for m in messages):
-            return Reply(self.raw_decision if self.raw_decision is not None else json.dumps({"reply":"chat reply","remember":self.remember}),{})
+            return Reply(self.raw_decision if self.raw_decision is not None else "chat reply\nSYNORA_REMEMBER="+("YES" if self.remember else "NO"),{})
         return Reply("chat reply",{})
 
 class ChoiceTests(unittest.IsolatedAsyncioTestCase):
@@ -383,7 +383,7 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
         self.a.raw_decision='{"reply":"x","remember":true,"remember":true}'
         self.message("invalid");await self.process()
         self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
-        self.assertEqual(self.chat.history(self.room,self.human)[-1]["body"],"这次回复格式异常，请重新发送消息。")
+        self.assertEqual(self.chat.history(self.room,self.human)[-1]["body"],"这次模型没有返回可用的回复。")
         self.assertEqual(len(self.a.requests),2)
 
 
@@ -398,10 +398,15 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
         system=[m["content"] for m in self.a.requests[0] if m["role"]=="system"]
         self.assertIn(DECISION_PROMPT,system)
         self.assertFalse(any("Return only your message body" in x for x in system))
-        self.assertEqual(parse_decision('{"reply":"valid","remember":true}'),("valid",True))
+        self.assertEqual(parse_decision("valid\nSYNORA_REMEMBER=YES"),("valid",True))
+        self.assertEqual(parse_decision("hello\nSYNORA_REMEMBER=NO"),("hello",False))
+        self.assertEqual(parse_decision(" "*36),("这次模型没有返回可用的回复。",False))
+        self.assertEqual(parse_decision("hello"),("hello",False))
+        for bad_marker in ("SYNORA_REMEMBER=YES", "hello\nSYNORA_REMEMBER=YES\nSYNORA_REMEMBER=NO", "hello\nSYNORA_REMEMBER=yes", "hello\nSYNORA_REMEMBER=YES\nextra"):
+            self.assertFalse(parse_decision(bad_marker)[1])
         for bad in ('{"reply":"x","remember":"true"}','{"reply":"x","remember":true,"remember":false}',
                     '{"reply":"x","remember":true','```json\n{"reply":"x","remember":true}\n```','["x",true]'):
-            self.assertEqual(parse_decision(bad),("这次回复格式异常，请重新发送消息。",False))
+            self.assertEqual(parse_decision(bad),("这次模型没有返回可用的回复。",False))
         a.set_enabled(self.room,self.human,False)
         self.message("ordinary");await self.process()
         self.assertTrue(any("Return only your message body" in m["content"] for m in self.a.requests[-1] if m["role"]=="system"))
