@@ -16,7 +16,7 @@ from .store import Store
 from .worker import EventRunner
 
 def configure(chat, config, *, allow_network=False, live=None):
-    if not isinstance(config,dict) or set(config) not in ({"providers","bindings"},{"providers","bindings","cognition"}):
+    if not isinstance(config,dict) or set(config) not in ({"providers","bindings"},{"providers","bindings","cognition"},{"providers","bindings","cognition","feedback"}):
         raise ValueError("invalid worker configuration")
     providers,bindings=config["providers"],config["bindings"]
     if not isinstance(providers,dict) or not isinstance(bindings,dict) or not bindings:
@@ -58,7 +58,17 @@ def configure(chat, config, *, allow_network=False, live=None):
         private=PrivateChat(chat,bindings,runtime.providers,config["cognition"])
     if live is not None and private is None:
         raise ValueError("live worker requires private cognitive spaces")
-    return ChatRouter(chat,runtime,bindings,private=private,live=live)
+    router=ChatRouter(chat,runtime,bindings,private=private,live=live)
+    if "feedback" in config:
+        from .feedback import FeedbackWorker
+        ready=None
+        if live is not None:
+            from .shared_model_gateway import grant_active, probe
+            async def ready(name):
+                provider=runtime.providers[name]
+                return grant_active(live.grant) and await asyncio.to_thread(probe,provider.path,provider.model)
+        router.feedback=FeedbackWorker(private,config["feedback"],ready=ready)
+    return router
 
 async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=1.0,live=None):
     """Process bounded work, stop on uncertain delivery; idle never invokes a model."""
@@ -79,10 +89,15 @@ async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=
             receipt=await runner.step()
             if receipt is not None:
                 processed+=1
-                continue
             state=consumer.status()
             if state["delivery"] and state["delivery"]["status"]=="uncertain":
                 return {"processed":processed,"state":"uncertain","cursor":state["cursor"]}
+            feedback=getattr(router,"feedback",None)
+            feedback_receipt=await feedback.poll() if feedback is not None and processed<max_events else None
+            if feedback_receipt is not None:
+                processed+=1
+            if receipt is not None or feedback_receipt is not None:
+                continue
             if not follow:
                 break
             try:
@@ -105,7 +120,12 @@ def main():
     parser.add_argument("--max-events",type=int,default=20)
     parser.add_argument("--allow-network",action="store_true")
     parser.add_argument("--live-grant",help="Root-controlled shared API authorization marker")
+    commands=parser.add_mutually_exclusive_group()
+    commands.add_argument("--feedback-request",help="Trusted JSON file: persist one approved feedback event, no inference")
+    commands.add_argument("--feedback-status",action="store_true",help="Report private feedback delivery status, no inference")
     args=parser.parse_args()
+    if (args.feedback_request or args.feedback_status) and (args.initialize or args.follow):
+        parser.error("feedback administration cannot initialize or follow")
     if args.max_events<1:
         parser.error("max-events must be positive")
     with Path(args.config).open(encoding="utf-8") as f:
@@ -127,6 +147,17 @@ def main():
         print(json.dumps(activation.initialize(consumer,config)),flush=True)
         return
     activation.require(consumer,config)
+    if args.feedback_request or args.feedback_status:
+        feedback=getattr(router,"feedback",None)
+        if feedback is None:
+            parser.error("feedback is not explicitly configured")
+        if args.feedback_status:
+            print(json.dumps(feedback.consumer.status()),flush=True)
+        else:
+            with Path(args.feedback_request).open(encoding="utf-8") as f:
+                request=json.load(f)
+            print(json.dumps({"event_seq":feedback.schedule(request)}),flush=True)
+        return
     async def run():
         stop=asyncio.Event()
         loop=asyncio.get_running_loop()
