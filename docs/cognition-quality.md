@@ -2980,3 +2980,44 @@ actual native proposal before any isolated apply, then validate
 subsequent reply and persistent receipts. No automatic approval,
 no raw credential access, no unapproved production maintenance,
 no retry of completed or uncertain paid calls.
+
+
+## Exact original native continuation staged — 2026-12-04
+
+Original isolated E2E source rechecked in task
+0ccf7b0f-9f39-4d32-adbe-f1d0eba3ea52 exit0: admitted, remaining
+TTL 3238 seconds at check, original authorization valid, nonterminal,
+one done room reply only, original reply grant absent, frozen native
+request and fingerprint exact, five formal services active.
+Operation experience entry 424449fe-6124-81fd-88f3-e87f51f152e9
+and prior native maintenance evidence checked. No independently
+verified DeepSeek strict transport that leaves formal services
+uninterrupted established; previous verified path requires a
+separately approved maintenance window. No credential inspection,
+gateway bypass, or service stop.
+
+Prepared fixed continuation evals/e2e_native_resume.py commit
+dbf2a8af429ca88cd816eca382de22f3385172ba,
+blob cc5ef8d98a661b60d54d86a1928d1040dc5770d8, SHA256
+3daa62931c24d18b6583f5e07613b5742a1690bfa074b48c7756c17401d7a155.
+Reopens exact original isolated task, checks original plan/reply
+and native request digest, original observation, source/admission,
+revision1, current authorization/expiry and sole completed reply
+ledger. Only fixed DeepSeek model, original request and independent
+grant accepted, exclusive attempt marker, one transport invocation
+maximum, existing native ledger, no application or automatic approval.
+No production registration or new transport introduced.
+
+Actual preflight f890c71b-0781-461e-976f-7be596fea3ae exit0,
+workspace /home/ubuntu/synora-e2e-native-stage.tDitiV:
+original source valid, frozen native plan digest
+501ebe929ec204d9946255dc2d9b6bbbbc19ab039b971387304ea2b6144cec1d,
+no-grant refusal, native not_started, zero new API, five formal
+services active. This is a readiness check, not an exercised real
+native inference or proof of safe independent transport.
+Original TTL unchanged; recheck at any subsequent execution.
+Do not repeat original paid Qwen reply. Next step needs an
+explicitly approved existing maintenance path or verified
+noninterrupting native transport. If neither is authorized, stop
+rather than repeat preflight or add protocol layers. No production
+changes or deployment. Server-side project documentation unsynchronized.
