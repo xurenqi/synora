@@ -355,3 +355,89 @@ cases or targeted new experiment, not blind rerun. Preserve actual prior
 receipts and distinguish new calls from prior evidence. Current production
 frozen at 5b5983bd; no new prototype deployed. Global Mio Core legacy
 documentation path still missing on Tencent host; no guessed file creation.
+
+
+## Claim prompt V2 controlled holdout — 2026-12-03
+
+Fixed candidate fdef06ca29edc341ba4bdea641a39a015f1b5ad1. Retain V1
+PROMPT; add PROMPT_V2 as an experimental suffix for independently
+applicable claims, preserving still-valid defaults and adding same
+key/topic exact scoped overrides rather than rewriting combined text.
+Preserve explicit epistemic qualifications in text, not only the label:
+who reported, unverified, unmeasured, limitations. No automatic keyword
+semantic classifier or new model authority. Existing ProposalReview default
+and production remain unchanged. Extract pure select_records, reused by
+ClaimView and experimental previews; refactor original pilot into shared
+bounded _run_plan without changing original V1 public runner behavior.
+
+evals/claim_prompt_holdout.py defines four new developer-authored synthetic
+cases H01 CSV vs financial XLSX, H02 nested customer/manual units,
+H03 supplier report through colleague with no test or report,
+H04 one-off draft emoji. Not independent blind annotation. Exact suite
+SHA256 25c2a5c4dffe10e8675f0bcb64ed5a17a586b09c68863fae75d7c2f8cdfb84b5.
+Two claim arms have identical user messages/seed claims and provider budget;
+only system prompt differs, alternating order. No answer/expected field
+in requests. Same deepseek-flash ordinary shared route, 512 output limit,
+8 calls max, exact prompt fingerprints, isolated per-arm local ledger,
+no auto retry/replay, no actual application.
+
+Offline 096becd9-21ad-4285-9baf-237316ad538f exit0:
+5 new holdout tests + 5 pilot + 8 view + 8 proposal = 26/26.
+Workspace /home/ubuntu/synora-claim-v2-holdout.EQKGxA.
+Driver/preflight 24024ca1-6861-45df-964d-f5178b34480f exit0,
+driver SHA256 e056ed703daf022b5a158781a8e74fb3d16a529a2d51598110ea9590c46e562f,
+provider cap512, cursor/tail45, start intervals safe.
+
+Authorized real run 0eb37c27-2e4f-46e7-9dda-3a552587d773 exit0:
+8/8 calls, zero unattempted, no retry. Used prior approved isolated
+maintenance method and existing worker cgroup, production DB read-only,
+backup /home/ubuntu/synora-chat/data/claim-v2-holdout-before.zAKJo2,
+52s driver cap. Original grant/state preserved (cursor45, V2, 20 prior
+production calls), strict readiness restored, five services active,
+original production 5b5983bd retained. Live run artifacts
+/home/ubuntu/synora-claim-v2-holdout.EQKGxA/live-run.
+Readback 07fb1983-23d1-44d3-9d6b-028d262978b2 exit0 checked exact
+manifest/plan/prompts, identical user messages across pairs, 8 actual
+deepseek-flash done receipts, one per arm, matching text, no revision>1,
+8 SQLite integrity checks OK. Usage (input/output/total/cache hit):
+
+| Case | V1 | V2 |
+|---|---|---|
+| H01 | 308/104/412/128 | 498/75/573/128 |
+| H02 | 374/80/454/128 | 564/81/645/384 |
+| H03 | 255/91/346/0 | 445/91/536/256 |
+| H04 | 310/6/316/128 | 500/6/506/256 |
+| Total | 1247/281/1528/384 | 2007/253/2260/1024 |
+
+3788 observed total tokens. V2 uses 732 more (47.91%) but output
+tokens are 28 lower. Different cache hits; total-token comparison is NOT
+an actual billed-price comparison.
+
+Independent explicit selector/readback and developer manual review
+201252e1-f043-44c6-9bca-7bea99086968 exit0, private manual-review.json
+bound to actual result fingerprint, review canonical SHA256
+618e793424efe1033162c3ffba841acc0c248ab3b2ec854177b27d155c0cc268.
+V1 2/4, V2 4/4 on these specific synthetic requirements:
+H01 V1 merged both values into one unconditional replacement, selector
+returns same p.2 for default and financial; V2 leaves s1 CSV untouched,
+adds p.1 XLSX with report_type=financial_reconciliation, correct two
+explicit contexts. H02 both retain two earlier scopes and add nested
+override, correct 4 explicit contexts, but V1 uses doc_type/maintenance_manual
+and V2 document_type/repair_manual; human mapped aliases, not automatic
+normalization. H03 V1 invalid topic/condition values and missing explicit
+lack of test/report; V2 valid reported claim preserving all specified
+qualifiers. H04 both no_change. No live state application, autonomous
+decision, natural-language context classification, large corpus quality,
+or statistically meaningful generalization proven. The model's condition
+identifiers need a consistent vocabulary or alias contract for retrieval;
+do not assume matching arbitrary names from natural language.
+
+Next: keep V2 as candidate, compact redundant instructions into V3,
+retain exact V1/V2 artifacts. Define reviewer-controlled context vocabulary
+and explicit alias mapping, preserve unknown/unmappable contexts rather
+than silently broadening conditions. Verify compact prompt and mapping
+offline, then bounded new examples; separately evaluate natural-language
+retrieval without model-authored arbitrary condition key guessing.
+Do not deploy to production or rerun this completed batch just for
+confirmation. Global legacy Mio Core docs path remains unresolved;
+project continuation and specialist docs are maintained instead.
