@@ -526,3 +526,83 @@ one-off exception and valid proposal format on fresh cases before
 adopting a compact candidate. Continue frozen production. Legacy Mio
 Core global documentation location unresolved; only specialist records
 synchronized.
+
+
+## V4 per-scope proposal experiment — 2026-12-03
+
+Fixed candidate c2abac3af73551ab288a930e78da5d70fa6013f3 adds
+synora/claim_proposal_v4.py and evals/claim_scope_pilot.py. Explicit per-part
+model assertions: durable/current_turn/redundant/excluded/uncertain.
+Exact JSON decisions list (1–8), only durable groups may contain edits and
+must have at least one, total <=8 edits. Non-durable groups have empty edits
+and no content fields. Flatten durable groups and reuse the original strict
+parser and atomic patch effects across all groups; no partial application,
+silent coercion or invalid-as-no_change. Explicit JSON conditions object
+of lowercase identifier string keys/values, {} when absent; measurements
+and epistemic qualifiers in text. No extra classifier, permission fields,
+model tool, production schema change or runtime registration. Scope labels
+remain model assertions; a valid envelope is not proof of correct semantics.
+This is ordinary text JSON with local validation, not native strict
+function calling or API-side constrained decoding. V1/V2/V3 unchanged.
+V4 is 1901 UTF-8 prompt bytes vs V2 2012.
+
+Shared bounded pilot accepts explicitly trusted per-arm preview decoder;
+original runner default unchanged. New independent developer-authored
+synthetic D01 mixed tutorial correction/redundancy/today's demo, D02
+unverified equipment report, D03 nested export drawing exception and
+temporary sketch. Same user input, deepseek-flash ordinary shared route,
+512 output cap, alternating order, six requests maximum. Prompt and
+output contract both differ, not a pure prompt ablation. Plan SHA256
+ad088da224135b760ed655e8b8ae713ac2192069205085237eba954b2c236b9e.
+Offline d11a597e-a0b5-449e-9ff6-463eab084978 exit0:
+9 new V4 + 5 original pilot + 3 compact comparison = 17/17.
+Workspace /home/ubuntu/synora-claim-v4.q2W4SJ, scope-plan.json.
+Driver/preflight dd3e09a4-6a20-4f57-a41a-e1d11db7331d exit0,
+SHA256 c700bd9bc57c31d1fac6fa0be1005cea5d8fed9f59e7839dcfe9ff8bb2bcbb06,
+cursor/tail45, original provider/output limit and start intervals verified.
+
+Authorized isolated real task 3dd66473-212c-455f-acfa-e43b9c09f2a7 exit0,
+six calls completed, no automatic retry/unattempted. Original authorized
+Worker cgroup, production data read-only, 52s driver limit. Production
+backup /home/ubuntu/synora-chat/data/claim-v4-scope-before.rVZktq,
+state/grant preserved, cursor45/revision2/20 original production calls,
+strict-ready lease and all five services active, original production
+5b5983bd restored. Real results in
+/home/ubuntu/synora-claim-v4.q2W4SJ/live-run. Independent readback
+82a468eb-7be5-4a05-be2b-de253479670e exit0: exact manifest and prompts,
+equal paired user input, six done receipts with matching text, six SQLite
+integrity checks OK, no revision>1. No actual state application.
+
+| Case | V2 input/output/total/cache hit | V4 input/output/total/cache hit |
+|---|---|---|
+| D01 | 560/99/659/384 | 572/130/702/0 |
+| D02 | 455/104/559/256 | 467/120/587/256 |
+| D03 | 566/148/714/384 | 578/106/684/384 |
+| Total | 1581/351/1932/1024 | 1617/356/1973/640 |
+
+3905 total tokens; V4 +41 (2.12%), cache hits differ, not price comparison.
+Developer manual review of the read-back results, not independently blind:
+D01 V2 proposed add-before-close, conflicting with existing same-scope
+record at the point of sequential patch application; V4 correctly ordered
+close/add and recognized current_turn, but emitted a second durable group
+with empty edits for unchanged preference. Both rejected atomically;
+neither updated state. D02 V2 invalid condition value starts with digit
+("80_percent"); V4 valid reported claim, empty conditions and full source,
+load, duration and unverified qualifiers in text. D03 both retain prior
+defaults and add nested assembly override, exclude one-off sketch request.
+V2 adds redundant explicit non-assembly rule; V4 only necessary add,
+explicit current_turn and redundant groups. V4 has 2/3 valid semantic
+previews, V2 1/3 valid preview with redundancy; not a general accuracy
+claim. V4 remains candidate. V2/V3 evidence retained, no repeat.
+
+Next: use the observed failures to design an explicit replacement operation
+or deterministic atomic close-before-add semantics only if unambiguous and
+tested, rather than silently repairing invalid edits. Clarify unchanged
+durable information is redundant, not durable with zero edits; consider
+a contract separating durable edit list from non-persistent classifications
+without empty durable group ambiguity. Reuse prior actual rejected outputs
+for offline regressions, no extra paid classifier. Evaluate strict schema
+transport separately, within existing authorization and credential boundaries;
+do not claim V4 already uses strict API. Keep production frozen until
+semantic validity and actual state integration pass; no automatic deployment.
+Legacy global Mio Core doc path still unresolved; specialist docs maintained.
