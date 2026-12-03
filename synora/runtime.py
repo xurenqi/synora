@@ -18,6 +18,7 @@ class NoRedirect(HTTPRedirectHandler):
 class Reply:
     text: str
     usage: dict
+    remember: bool = False
 
 class CompatibleProvider:
     """OpenAI-compatible endpoint configured by the operator, never by a model."""
@@ -93,7 +94,7 @@ class Runtime:
             context.append({"role":item["role"],"content":item["content"]})
         return context
 
-    async def respond(self, name, messages, *, event_seq, slot="default"):
+    async def respond(self, name, messages, *, event_seq, slot="default", structured=False):
         if type(event_seq) is not int or event_seq <= 0 or not any(
             e["seq"] == event_seq for e in self.store.events(after=event_seq-1, limit=1)
         ):
@@ -101,6 +102,11 @@ class Runtime:
         if not messages or any(not isinstance(m, dict) or m.get("role") not in ("system","user","assistant") or not isinstance(m.get("content"), str) for m in messages):
             raise ValueError("valid messages required")
         provider = self.providers[name]
+        if structured:
+            from .shared_model_gateway import SharedGatewayProvider
+            if isinstance(provider,SharedGatewayProvider):
+                provider=SharedGatewayProvider(provider.name,provider.model,provider.path,
+                    max_tokens=provider.max_tokens,structured=True)
         # Snapshot the request before any await; the caller cannot mutate it mid-flight.
         messages = json.loads(json.dumps(messages, ensure_ascii=False, allow_nan=False))
         ticket, cached = self.calls.begin(event_seq, provider, slot, messages)
