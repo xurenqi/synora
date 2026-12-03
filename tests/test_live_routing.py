@@ -179,13 +179,13 @@ class LiveRoutingTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(calls,[])
 
 
-    async def test_autonomy_structured_reply_real_shared_socket(self):
+    async def test_autonomy_text_decision_real_shared_socket(self):
         from synora.chat_choices import ChatChoices
         from synora.chat_autonomy import Autonomy, DECISION_PROMPT
         calls=[]
         def complete(payload):
             calls.append(payload)
-            body=json.dumps({"reply":"natural reply","remember":True}) if payload.get("response_format")=={"type":"json_object"} else "ordinary reply"
+            body="natural reply\nSYNORA_REMEMBER=YES" if any(m["content"]==DECISION_PROMPT for m in payload["messages"]) else "ordinary reply"
             return {"choices":[{"finish_reason":"stop","message":{"content":body}}],"usage":{"prompt_tokens":12,"completion_tokens":8,"total_tokens":20}}
         with patch("synora.shared_model_gateway.grant_active",return_value=True):
             stop,thread=start(self.gwroot,"synthetic",complete,self.grant,peer=lambda *args:True)
@@ -199,7 +199,7 @@ class LiveRoutingTests(unittest.IsolatedAsyncioTestCase):
                 event=self.chat.store.events()[-1]
                 result=await router.handle(event)
                 self.assertEqual(len(calls),1)
-                self.assertEqual(calls[0]["response_format"],{"type":"json_object"})
+                self.assertNotIn("response_format",calls[0])
                 self.assertEqual(calls[0]["max_tokens"],128)
                 self.assertTrue(any(m["content"]==DECISION_PROMPT for m in calls[0]["messages"]))
                 self.assertEqual(self.chat.history(self.other,self.human)[-1]["body"],"natural reply")
