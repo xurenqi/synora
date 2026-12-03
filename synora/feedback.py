@@ -4,9 +4,11 @@ Trusted operator code schedules each bounded step. The ordinary chat route
 never schedules feedback, and a completed model step never schedules another.
 """
 from __future__ import annotations
+import json
 import re
 from .cognitive_experiment import SharedStateExperiment
 from .events import EventConsumer
+from .store import Conflict
 from .shared_model_gateway import SharedGatewayProvider
 from .worker import EventRunner
 
@@ -16,6 +18,21 @@ _CONSUMER = "cognitive-feedback-v1"
 class FeedbackExperiment(SharedStateExperiment):
     request_topic = "cognition.feedback.requested"
     finished_topic = "cognition.feedback.finished"
+
+    def stop_before_call(self, seq, status):
+        """Record a terminal admission refusal without claiming a model effect."""
+        if status not in {"unavailable_before_call","outside_scope_before_call"}:
+            raise ValueError("invalid feedback admission status")
+        with self.store.transaction() as db:
+            row=db.execute("""SELECT x.receipt,e.topic FROM cognitive_experiments x
+                JOIN events e ON e.seq=x.event_seq WHERE x.event_seq=?""",(seq,)).fetchone()
+            if row is None or row["topic"]!=self.request_topic:
+                raise Conflict("feedback event missing")
+            if row["receipt"] is not None:
+                return json.loads(row["receipt"])
+            if db.execute("SELECT 1 FROM model_calls WHERE event_seq=? LIMIT 1",(seq,)).fetchone():
+                raise Conflict("model call exists; cannot claim no inference")
+            return self._finish(db,seq,{"status":status})
 
 
 class FeedbackWorker:
@@ -77,11 +94,30 @@ class FeedbackWorker:
     async def _handle(self,event):
         spec=event["payload"]["spec"]
         # The event is loaded from the private durable queue, not chat text.
-        self._scope(spec["principal"],spec["target"],spec["keys"][1:])
+        try:
+            self._scope(spec["principal"],spec["target"],spec["keys"][1:])
+        except PermissionError:
+            return self.experiment.stop_before_call(event["seq"],"outside_scope_before_call")
         if self.ready is not None and not await self.ready(self.principals[spec["principal"]]):
             # No call was sent. A new explicit request is required to try again.
-            return {"status":"unavailable_before_call"}
+            return self.experiment.stop_before_call(event["seq"],"unavailable_before_call")
         return await self.experiment.step(event["seq"])
+
+    def status(self,seq):
+        """Trusted caller: query a particular private event, not just the queue tail."""
+        if type(seq) is not int or seq<1:
+            raise ValueError("invalid feedback event")
+        self.consumer.status()  # Reconcile expired leases using the existing consumer.
+        with self.experiment.store.transaction(write=False) as db:
+            row=db.execute("""SELECT x.receipt,d.status,d.receipt AS delivery_receipt
+                FROM cognitive_experiments x JOIN events e ON e.seq=x.event_seq
+                LEFT JOIN event_deliveries d ON d.seq=e.seq AND d.consumer=?
+                WHERE e.seq=? AND e.topic=?""",(_CONSUMER,seq,FeedbackExperiment.request_topic)).fetchone()
+            if row is None:
+                raise KeyError("feedback event not found")
+            return {"event_seq":seq,"delivery":row["status"] or "queued",
+                    "receipt":json.loads(row["receipt"]) if row["receipt"] else None,
+                    "delivery_receipt":json.loads(row["delivery_receipt"]) if row["delivery_receipt"] else None}
 
     async def poll(self):
         """At most one private event; uncertain feedback does not retry itself."""
