@@ -206,3 +206,18 @@ not implemented or authorized for real calls. No further repeated
 inventory or synthetic contract checks needed. The previous experiment
 is terminal expired; future authorized tests require a new synthetic case.
 No API calls or production modifications in this audit.
+
+## Local baseline verification and owner source access — 2026-12-04
+
+At integration/cognitive-feedback commit ea9dce83a303ddadbb3b60898b17f5d7003f1346,
+`python -m unittest discover -s tests` ran 438 tests in 32.898 seconds and
+reported OK in Codex Cloud with local sockets available. The suite uses
+synthetic inputs and provider fixtures. It made no paid model calls.
+
+The public Yuexi Core main and release-readiness checkouts contain the Site
+worker and neither current Python host file. The owner-side source review
+requires an authorized private development checkout or source-only review
+copy of the current server.py and launch.py. Compare against the inventory
+above before preparing a reviewed public source change. Production settings,
+credentials and databases stay with the owner. No host source, runtime code,
+permissions or production release changed during this verification.
