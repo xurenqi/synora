@@ -1251,3 +1251,56 @@ application; require authorized vocabulary revisions and preserve old
 receipts. No automatic commit, repair, production integration or additional
 paid calls on frozen cases. Existing v1 default and production 5b5983bd
 unchanged. The replay measures detection on known failures, not generalization.
+
+
+## Review boundaries and detached vocabulary version history — 2026-12-03
+
+Boundary characterization at 1d31d0ef0fd9c4744678d41ba86cfcf2ee49802d,
+tests/test_claim_change_review_boundaries.py. Job c3e4702a-ade4-4cbd-90eb-300eab484b58
+exit0, 9/9 tests, source blob 58639a8f82e1cf8120f95c317b50105a9d01f36b,
+workspace /home/ubuntu/synora-review-boundary.g4DuZI. These tests characterize
+behavior, not nine semantic successes. Legitimate retirement of a broad
+rule while adding a narrower rule triggers review, not rejection.
+Same-scope correction has no signal. Known missed risks: close at the
+observation time with delayed narrower addition, and unjustified close
+without an addition. Structural analysis cannot establish the intent of
+a close operation. Contradictory aliases and unknown contexts remain
+blocked; ambiguous aliases rejected; equivalent-scope active records
+remain conflicting rather than arbitrarily selecting a winner.
+The original detector is unchanged. Do not treat absence of a signal as
+approval or hide these documented limitations.
+
+Detached additive VocabularyHistory prototype at
+889805d16d68d04c9277afe87bea18bd6bc9102d, separate exact approval digest
+f7fa302dce32e60b907a41dddc04afe5bedae45d, tests
+f0173e22c317eba3a20adcdff98e8e33de22585c.
+Reuses ScopeVocabulary, only permits reviewed additions of topics,
+dimensions, values and aliases. Exact scope, parent hash, revision,
+reviewer, evidence and additions included in snapshot. Preview does not
+change history; commit requires explicit approval, authorize callback,
+and separate matching review digest; stale/foreign previews rejected.
+Previous mappings remain available by revision. Deletion, remap and
+no-op rejected; alias collisions and duplicate aliases rejected.
+Export and reopen verify lineage against independently trusted genesis
+and head pins and expected scope, not a self-asserted digest in the file.
+Hashes are not authentication; this is an in-memory, detached data
+prototype. Caller owns authorization and trusted pins. No persistent
+production vocabulary storage, concurrent commit protection or native
+claim application integration yet; canonical removal/merging requires
+separately designed migration and impact review.
+
+Actual isolated test b2a111a7-69b0-4f04-9ece-cb5c580e2733 exit0, nine new
+tests passed; workspace /home/ubuntu/synora-vocabulary-history.LWmOvF,
+source blob f8f32a4d44fa18f3ec0ac5bd5f7df45b1715f013,
+tests blob 4eebde029537061d738faf518fb7d28785eaf866.
+Combined 18 newly executed tests, no new inference, five formal services
+active; original tests not repeated. No production application or
+deployment. Next: design an isolated persisted vocabulary history using
+existing per-identity store/transactions and a trustworthy head pin,
+bind native claim review to exact vocabulary revision and preview,
+recheck authorization and revisions at commit. Preserve original claim
+and vocabulary receipts; distinguish unresolved mappings from semantic
+review; test concurrent stale approval and alias-induced conflicts.
+Also consider time-aware coverage diagnostics and explicit closure
+justification with semantic review, rather than automatically rejecting
+every close. No model-generated authorization or production migration.
