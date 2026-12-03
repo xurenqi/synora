@@ -142,20 +142,22 @@ def main():
     commands.add_argument("--capture-chat-observation",type=int,metavar="CHAT_EVENT_SEQ",
                           help="Persist one explicitly selected human message; no inference")
     parser.add_argument("--chat-observation-policy",help="Opt-in trusted source policy; only drains explicitly captured events")
+    commands.add_argument("--reset-chat-cognition",metavar="REQUEST_KEY",
+                          help="Offline trusted reset; retain audit history, start from new messages")
     args=parser.parse_args()
-    if args.capture_chat_observation is not None and not args.chat_observation_policy:
+    if (args.capture_chat_observation is not None or args.reset_chat_cognition is not None) and not args.chat_observation_policy:
         parser.error("chat observation capture requires explicit policy")
     if args.chat_observation_policy and args.initialize:
         parser.error("source policy requires existing activation")
     if (args.feedback_observation is None)!=(args.observation_policy is None):
         parser.error("observation event and policy are required together")
-    if (args.feedback_request or args.feedback_status is not None or args.feedback_observation is not None or args.capture_chat_observation is not None) and (args.initialize or args.follow):
+    if (args.feedback_request or args.feedback_status is not None or args.feedback_observation is not None or args.capture_chat_observation is not None or args.reset_chat_cognition is not None) and (args.initialize or args.follow):
         parser.error("feedback administration cannot initialize or follow")
     if args.max_events<1:
         parser.error("max-events must be positive")
     # Hold a shared process fence before loading the config, through shutdown.
     # Offline migration needs exclusive access, including after a lease expires.
-    with activation_lock(args.db):
+    with activation_lock(args.db,exclusive=args.reset_chat_cognition is not None):
         run_configured(args,parser)
 
 def read_source_policy(filename,*,protected):
@@ -211,6 +213,9 @@ def run_configured(args,parser):
         choices=ChatChoices(router.chat,policy,router.feedback.identity)
         router.chat_observations=ChatObservationQueue(router.chat,router.feedback,policy,choices=choices)
         router.private.context_reader=router.chat_observations.chat_context
+    if args.reset_chat_cognition is not None:
+        print(json.dumps(router.chat_observations.reset(args.reset_chat_cognition)),flush=True)
+        return
     if args.capture_chat_observation is not None:
         print(json.dumps(router.chat_observations.capture(args.capture_chat_observation)),flush=True)
         return
