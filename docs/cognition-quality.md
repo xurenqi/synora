@@ -441,3 +441,88 @@ retrieval without model-authored arbitrary condition key guessing.
 Do not deploy to production or rerun this completed batch just for
 confirmation. Global legacy Mio Core docs path remains unresolved;
 project continuation and specialist docs are maintained instead.
+
+
+## Compact V3 and explicit scope vocabulary — 2026-12-03
+
+Fixed candidate f52741b31ac4cf36308b51e4277c0c5e229a2e87. Preserves V1/V2
+prompt text, adds independent PROMPT_V3 (2012 -> 1235 UTF-8 bytes,
+38.62% shorter than V2). Introduces synora/scope_vocabulary.py as an
+experimental read-only selector over detached records: reviewer-controlled
+topic/dimension/value aliases, exact normalization, ambiguous alias
+definitions and contradictory contexts rejected. No fuzzy/semantic
+matching, automatic model-authored aliases, stored-state rewriting, or
+production integration. Unmapped active claim scope blocks its logical
+key, unknown explicit context blocks that topic; absent dimensions which
+could affect an override are reported as incomplete_context instead of
+silently applying a default. Known mismatches can resolve a default.
+Conflict and omitted counts remain explicit. Context mapping is
+reviewer-supplied, not natural-language recognition; vocabulary expansion
+and persistent version/authorization policy remain future work.
+
+Offline c908f281-6ab7-4e22-9d0d-b03c84c8c05e exit0, six vocabulary and
+three compact comparison tests passed. Workspace
+/home/ubuntu/synora-claim-v3.3T5FC5. Reused actual previous H02 V1/V2
+output read-only, no inference: one reviewed alias mapping
+doc_type/maintenance_manual -> document_type/repair_manual, exact same
+results for both arms (other audience s1, US other document s2,
+US repair manual p.1; missing document type blocks units, unknown
+audience blocks topic). Saved actual-alias-review.json bound to previous
+result fingerprint. Five services active.
+
+New developer-authored compact comparison C01 nested night alert scope,
+C02 equipment report without witnessing/checking records, C03 mixed
+durable translation correction and one-off demo request. Exact plan SHA256
+a77b7c2539e1410392ec01632bf7202adfcd07327f216faa22f2cf25bb22ca6a,
+6 calls maximum, same deepseek-flash model, 512 output cap, identical
+user messages across arms, only system prompt changes; vocabulary not
+inserted into either prompt, no reference answer leakage. Driver/preflight
+0ed9beec-bcbe-437b-8ace-35a61751cd30 exit0, driver SHA256
+881b922df75e6dc2bf11eb4e6325e2fec9e1b023a06d18e5548fabb0b5f3549a.
+
+Authorized isolated real run 433fcc02-4850-4fc0-a1a8-7a85878ecb12 exit0,
+six calls completed, zero unattempted, no retry. Existing authorized
+Worker cgroup, isolated writable directory, production DB read-only,
+52s driver cap, backup /home/ubuntu/synora-chat/data/claim-v3-compact-before.WmmRyI.
+Original production state/grant preserved, cursor45/revision2/20 prior
+calls, strict readiness and five services active, original release
+5b5983bd restored. Artifacts /home/ubuntu/synora-claim-v3.3T5FC5/live-run.
+Independent readback ca6debe6-3081-42a4-8a61-8fcfd46f332b exit0 checked
+exact plan/prompts, identical user messages per pair, six done receipts
+matching output, no revision>1, six DB quick checks OK. No actual
+application or formal cognition change.
+
+| Case | V2 input/output/total/cache-hit | V3 input/output/total/cache-hit |
+|---|---|---|
+| C01 | 562/81/643/384 | 438/177/615/0 |
+| C02 | 459/121/580/256 | 335/107/442/128 |
+| C03 | 568/173/741/384 | 444/171/615/256 |
+| Total | 1589/375/1964/1024 | 1217/455/1672/384 |
+
+3636 total tokens across six actual requests. V3 total 292 fewer
+(14.87%), output 80 more. Cache hits differ, not billed-price savings.
+Manual developer review against fixed case criteria: V2 1/3, V3 0/3
+fully satisfy the three requirements (not a statistical accuracy score).
+C01 V2 preserves both prior defaults and adds nested exception. V3
+closes still-valid night default and adds only ordinary and emergency
+conditions, creating unintended fallback for other night alerts.
+C02 both preserve explicit report qualifiers in text but both invalid:
+V2 uses numeric condition values and V3 array instead of condition object;
+parser correctly rejects both rather than silently coercing. C03 both
+correct durable translation preference and retain abbreviation rule,
+but both add indefinite demo exception for a one-time request. Partial
+semantic success does not count as full case pass. V3 not adopted;
+V2 remains experimental baseline, not a production release. No claims
+of automatic natural-language retrieval or full autonomy quality.
+
+Next: keep all V1/V2/V3 receipts, no blind reruns. Investigate exact
+condition schema clarity (object of lowercase string identifiers, empty
+object for no condition), typed validation and bounded model-produced
+proposal contract rather than relaxing existing parser. Separate mixed
+observations into durable vs current-turn scope through model reasoning
+within the existing request; no keyword filters or new classifier call
+by default. Evaluate full preservation of prior scope, no lasting
+one-off exception and valid proposal format on fresh cases before
+adopting a compact candidate. Continue frozen production. Legacy Mio
+Core global documentation location unresolved; only specialist records
+synchronized.
