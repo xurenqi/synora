@@ -126,9 +126,9 @@ def main():
     parser.add_argument("--live-grant",help="Root-controlled shared API authorization marker")
     commands=parser.add_mutually_exclusive_group()
     commands.add_argument("--feedback-request",help="Trusted JSON file: persist one approved feedback event, no inference")
-    commands.add_argument("--feedback-status",action="store_true",help="Report private feedback delivery status, no inference")
+    commands.add_argument("--feedback-status",type=int,metavar="EVENT_SEQ",help="Report specific private feedback delivery status, no inference")
     args=parser.parse_args()
-    if (args.feedback_request or args.feedback_status) and (args.initialize or args.follow):
+    if (args.feedback_request or args.feedback_status is not None) and (args.initialize or args.follow):
         parser.error("feedback administration cannot initialize or follow")
     if args.max_events<1:
         parser.error("max-events must be positive")
@@ -151,12 +151,12 @@ def main():
         print(json.dumps(activation.initialize(consumer,config)),flush=True)
         return
     activation.require(consumer,config)
-    if args.feedback_request or args.feedback_status:
+    if args.feedback_request or args.feedback_status is not None:
         feedback=getattr(router,"feedback",None)
         if feedback is None:
             parser.error("feedback is not explicitly configured")
-        if args.feedback_status:
-            print(json.dumps(feedback.consumer.status()),flush=True)
+        if args.feedback_status is not None:
+            print(json.dumps(feedback.status(args.feedback_status)),flush=True)
         else:
             with Path(args.feedback_request).open(encoding="utf-8") as f:
                 request=json.load(f)
