@@ -36,8 +36,10 @@ class NativeApplication:
 
     def _request(self,db,row):
         if row["receipt"] is not None:raise Conflict("admission already terminal")
-        _,_,data=self.app._input(db,row)
-        case=_case(data)
+        _,visible,data=self.app._input(db,row)
+        # Local preview needs the real historical closure metadata. The fixed
+        # request builder still exports only the seven claim fields and record ID.
+        case={**_case(data),"claims":visible}
         payload=request_payload(case)
         # The entire fixed payload (including schema) enters the existing
         # fingerprint as data. Nothing beyond payload is sent to transport.
