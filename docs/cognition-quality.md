@@ -1759,3 +1759,63 @@ as general model accuracy. Existing successful real cases' isolated
 persistent application remains pending. Production 5b5983bd/v1 default
 frozen, no deployment, migration, permission expansion or per-chat calls.
 Server documentation remains unsynchronized.
+
+
+## Fresh paired discovery wire evaluation — 2026-12-03
+
+Frozen suite evals/vocabulary_discovery_wire_pairs.py at
+c8fea970c88a439a2a9751a0c58584299fc6cb31, blob
+411616a0fe0cffa30c9fd7a423ed6975fe979e34. Five new developer-authored
+synthetic single-pair cases; same underlying observations, fixed upstream
+claims, vocabulary; alternating arm order; one call per arm per case.
+Both deepseek-flash, temperature 0.1, thinking disabled, max 512 output.
+Only wire protocol/prompt and derived handle catalog differ. No references
+in transmitted request. Offline preflight and staging
+4b24b3e7-f02e-4f72-a7f1-51d1753c9786 exit0, ten reference responses
+expressible with equal normalized results. No paid calls in preflight.
+Workspace /home/ubuntu/synora-discovery-pairs.kY4r0o.
+execution-plan.json SHA256 f4ddaf77f1c557589f904d87a1a73b9b4a99708a253c9ebbb5aae9fcd3baf3c8,
+review-reference.json 9bd96b826e0f0368c16e91cb83c75562bc09ecc9b6a7c5cee80d0358bdeb8096,
+offline-preflight.json 4c5ebdaa224f1eb50de0fd46a4d3735bd7c07dbb100c66c23a967451b0aeccc2.
+Driver SHA256 649c3f041ad5e1bae9092a12aa6e92d8ecf86d8cb403df335606c48e54dc1bc8,
+host-once.py 189c0400c6623f19d85526466ce7515d37e8786224d7296cb266eaade6412d92,
+manifest bb57a63749106f65f5b3c09b366be9c6bcb2de19d5429da97b0d8688d92c0fd9;
+missing grant denied, zero calls. Live bounded maintenance
+f7723807-ee83-45bb-a7ed-e94cb8790c93 exit0, 10/10 provider responses,
+no retries, production metadata compare passed cursor59/private calls27,
+original host restored, temporary grant/override removed, five services
+active, RESTORE_CHECK=0, backup
+/home/ubuntu/synora-chat/data/discovery-pairs-before.t1zIP1.
+Review readback 99ba3b59-48ce-458d-9725-7ab0b2f02e8d exit0,
+real-pairs/paired-review.json SHA256
+f9c4731311e96c082f0c2f12fc5ec312db8fee2be44729e059cce2badbe26c26.
+
+| Case | Expected | v1 | compact-v1 | v1 input/output | compact input/output |
+|---|---|---|---|---:|---:|
+| P01 | dimension_alias | match | match | 826/158 | 939/125 |
+| P02 | new_value | invalid:item_identifier | match | 817/158 | 961/118 |
+| P03 | uncertain | invalid:uncertain_mapping | match | 826/166 | 970/107 |
+| P04 | value_alias | match | match | 829/161 | 969/135 |
+| P05 | new_dimension | match | match | 822/161 | 805/127 |
+
+v1 valid/exact disposition+canonical match 3/5; compact 5/5.
+All valid outcomes satisfy quote membership/uncertain empty-quote and
+nonempty rationale; full rationale semantics not independently scored.
+Two paired wins, three ties, no losses. Compact dynamic strict schema
+accepted on these five single-pair requests. v1 4120 input +804 output
+=4924, compact 4644+612=5256, total 10180 actual tokens, 10 calls.
+Compact input +12.72%, output -23.88%, total +6.74%.
+Observed tokens per matching result 1641.33 vs 1051.2, not a monetary
+cost estimate, and not generalizable. Small developer-authored set, one
+sample per arm, no inference of broad accuracy or statistical significance.
+No actual vocabulary/claim application or production deployment.
+Next: prioritize isolated persistent review/application of the four
+successful non-uncertain compact results and one correct abstention,
+reusing exact retained result receipts without more paid calls, verifying
+source/result binding and restart retrieval. Keep real response evidence
+separate from synthetic upstream claim lineage; do not relabel replay as
+a new live end-to-end call. Study unresolved multi-pair cases, exact
+source binding at impact commit, and independent semantic review before
+any production switch. No rerun of frozen cases. Production 5b5983bd
+and v1 default frozen; no deployment, migration, expansion of permissions
+or new per-chat calls. Server-side documentation remains unsynchronized.
