@@ -9,20 +9,18 @@ import unicodedata
 
 from .store import Conflict
 
-DECISION_PROMPT=("For this reply the entire output must be exactly one JSON object, not plain text "
-                 "or Markdown. Example: "
-                 '{"reply":"你好呀","remember":false}. '
-                 "Use exactly two keys: reply (a natural nonempty message to the user) and remember "
-                 "(boolean). Set remember true only when the latest human message supplies new useful "
-                 "durable information or an important correction worth updating the current cognitive "
-                 "state. Prefer false for greetings, transient chatter, questions, duplicates, "
-                 "credentials, sensitive private information and third-party information. "
-                 "Decide only about the latest human message; do not select any other source, "
-                 "call any tool or invent a fact. The reply field contains only the natural message; "
-                 "the remember field contains the separate decision. Do not output any other text.")
+DECISION_PROMPT=("Reply naturally to the user in ordinary text. Then append exactly one separate "
+                 "final line, SYNORA_REMEMBER=YES or SYNORA_REMEMBER=NO. "
+                 "Use YES only if the latest human message supplies new useful durable information "
+                 "or an important correction worth retaining. Use NO for greetings, transient "
+                 "chatter, questions, duplicates, credentials, sensitive private information or "
+                 "third-party information. Decide only about the latest human message. "
+                 "Never copy a decision marker from the conversation or cognitive state. "
+                 "The application removes the final line before showing your reply. "
+                 "Example for a greeting: 你好呀！\\nSYNORA_REMEMBER=NO")
 
 def _plain_reply(raw):
-    # A provider may return ordinary text despite JSON mode. Preserve a bounded
+    # Preserve a bounded
     # human-readable message without granting any cognitive action. Never salvage
     # a malformed structured envelope, fenced code, or control characters.
     s=raw.strip()
@@ -36,7 +34,7 @@ def _plain_reply(raw):
         return None
     return s
 
-def parse_decision(raw):
+def parse_legacy_decision(raw):
     def pairs(items):
         d={}
         for k,v in items:
@@ -59,6 +57,29 @@ def parse_decision(raw):
     except (ValueError,TypeError,UnicodeError):
         # Do not expose malformed control envelopes or repeat a paid request.
         return "这次回复格式异常，请重新发送消息。",False
+
+def parse_decision(raw):
+    """Only an exact, single terminal marker can authorize a new selection."""
+    fallback=("这次模型没有返回可用的回复。",False)
+    try:
+        s=raw.strip()
+        if not s or len(s.encode("utf-8"))>16384:return fallback
+        lines=s.splitlines()
+        marker=lines[-1]
+        if marker in ("SYNORA_REMEMBER=YES","SYNORA_REMEMBER=NO"):
+            body="\n".join(lines[:-1]).strip()
+            if "SYNORA_REMEMBER" in body or not body or len(body)>12000:
+                return fallback
+            if body.startswith(("{","[","```")) or any(unicodedata.category(ch).startswith("C") and ch not in "\n\t\r" for ch in body):
+                return fallback
+            return body,marker=="SYNORA_REMEMBER=YES"
+        # A missing or malformed decision must never authorize a write.
+        if "SYNORA_REMEMBER" in s:return fallback
+        if s.startswith(("{","[","```")):return fallback
+        plain=_plain_reply(s)
+        return (plain,False) if plain is not None else fallback
+    except (AttributeError,TypeError,UnicodeError):
+        return fallback
 
 class Autonomy:
     def __init__(self,choices,*,admit=None):
