@@ -20,6 +20,7 @@ import test_claim_application as fixture
 
 class DurableIntakeTests(unittest.IsolatedAsyncioTestCase):
     build=chat_fixture.ChatOnePassTests.build
+    open=fixture.ApplicationTests.open
     send=chat_fixture.ChatOnePassTests.send
     claim=fixture.ApplicationTests.claim
     proposal=fixture.ApplicationTests.proposal
