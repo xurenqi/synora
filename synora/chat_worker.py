@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from .chat import Chat
 from .chat_activation import Activation, CONSUMER
+from .activation_migration import activation_lock
 from .chat_router import ChatRouter
 from .events import EventConsumer
 from .runtime import Runtime, CompatibleProvider, MockProvider
@@ -97,7 +98,7 @@ async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=
             if state["delivery"] and state["delivery"]["status"]=="uncertain":
                 return {"processed":processed,"state":"uncertain","cursor":state["cursor"]}
             feedback=getattr(router,"feedback",None)
-            feedback_receipt=await feedback.poll() if feedback is not None and processed<max_events else None
+            feedback_receipt=await feedback.poll() if feedback is not None and processed<max_events and not stop.is_set() else None
             if feedback_receipt is not None:
                 processed+=1
             if receipt is not None or feedback_receipt is not None:
@@ -132,6 +133,12 @@ def main():
         parser.error("feedback administration cannot initialize or follow")
     if args.max_events<1:
         parser.error("max-events must be positive")
+    # Hold a shared process fence before loading the config, through shutdown.
+    # Offline migration needs exclusive access, including after a lease expires.
+    with activation_lock(args.db):
+        run_configured(args,parser)
+
+def run_configured(args,parser):
     with Path(args.config).open(encoding="utf-8") as f:
         config=json.load(f)
     store=Store(args.db)
