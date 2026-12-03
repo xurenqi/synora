@@ -95,7 +95,7 @@ class Runtime:
             context.append({"role":item["role"],"content":item["content"]})
         return context
 
-    async def respond(self, name, messages, *, event_seq, slot="default", structured=False):
+    async def respond(self, name, messages, *, event_seq, slot="default", structured=False, envelope=None):
         if type(event_seq) is not int or event_seq <= 0 or not any(
             e["seq"] == event_seq for e in self.store.events(after=event_seq-1, limit=1)
         ):
@@ -103,6 +103,11 @@ class Runtime:
         if not messages or any(not isinstance(m, dict) or m.get("role") not in ("system","user","assistant") or not isinstance(m.get("content"), str) for m in messages):
             raise ValueError("valid messages required")
         provider = self.providers[name]
+        if envelope is not None:
+            from .shared_model_gateway import SharedGatewayProvider
+            if structured or slot!="room-reply" or not isinstance(provider,SharedGatewayProvider):
+                raise PermissionError("native decision only for configured room reply")
+            provider=provider.for_envelope(envelope)
         if structured:
             from .shared_model_gateway import SharedGatewayProvider
             if isinstance(provider,SharedGatewayProvider):
