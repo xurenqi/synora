@@ -54,3 +54,37 @@ class ReleaseTests(unittest.TestCase):
                         lambda db,seq,replay:choices.record_context(db,room,human,ai,seq,replay))
                 self.assertEqual(len(chat.history(room,human)),1)
                 self.assertEqual(store.usage(),[])
+
+    def test_autonomy_requires_current_capable_worker_not_stale_marker(self):
+        from synora.chat_autonomy import Autonomy
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            store=Store(root/"chat.db");chat=Chat(store)
+            human=chat.member("Human");ai=chat.member("AI","ai")
+            room=chat.room("private",[human,ai])
+            sock=socket.socket(socket.AF_UNIX)
+            self.addCleanup(sock.close)
+            path=root/"provider.sock";sock.bind(str(path))
+            cfg={"providers":{"a":{"kind":"shared","model":"fixture","socket":str(path),"max_tokens":128}},"bindings":{ai:"a"}}
+            Activation(store).initialize(EventConsumer(store,CONSUMER),cfg)
+            web=LiveChat(store,cfg,root/"grant")
+            worker=LiveChat(store,cfg,root/"grant")
+            choices=ChatChoices(chat,{"room":room,"human":human,"after_chat_event":0,"principals":["a"]},ai)
+            def guard(db,target,digest):
+                if not web.autonomy_ready(db,target,digest):raise AIUnavailable("worker lacks autonomy")
+            auto=Autonomy(choices,admit=guard)
+            with patch("synora.chat_live.grant_active",return_value=True):
+                worker.source_policy=choices.policy_hash
+                worker.pulse([ai])
+                with self.assertRaises(AIUnavailable):auto.set_enabled(room,human,True)
+                worker.autonomy_capable=True
+                worker.pulse([ai])
+                self.assertTrue(auto.set_enabled(room,human,True)["enabled"])
+                # Simulate an older worker takeover which doesn't know the new column.
+                with store.transaction() as db:
+                    db.execute("UPDATE chat_live SET instance='legacy-worker' WHERE singleton=1")
+                    self.assertTrue(web.cognition_ready(db,ai,choices.policy_hash))
+                    self.assertFalse(web.autonomy_ready(db,ai,choices.policy_hash))
+                self.assertFalse(auto.set_enabled(room,human,False)["enabled"])
+                with self.assertRaises(AIUnavailable):auto.set_enabled(room,human,True)
+                self.assertEqual(store.usage(),[])
