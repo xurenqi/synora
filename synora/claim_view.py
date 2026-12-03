@@ -54,6 +54,8 @@ class ClaimView:
         rows=audit["revisions"]
         if [r["revision"] for r in rows]!=list(range(1,audit["current_revision"]+1)):
             raise ValueError("complete ordered revision sequence required")
+        if rows[0]["body_bytes"]!=0 or rows[0]["attrs_bytes"]!=2 or rows[0]["review_signals"]:
+            raise Conflict("empty audited initial state required; review migration separately")
         self._sources=deepcopy(rows)
         self._revision=1
         self._items=[]
@@ -88,7 +90,9 @@ class ClaimView:
                 # Exact duplicates / overlapping same-key same-scope intervals
                 # are not resolved by recency or an arbitrary winner.
                 for old in items:
-                    if old["key"]!=c["key"] or old["conditions"]!=c["conditions"]:continue
+                    if old["key"]!=c["key"]:continue
+                    if old["topic"]!=c["topic"]:raise Conflict("logical key topic must remain stable")
+                    if old["conditions"]!=c["conditions"]:continue
                     a,b=_date(old["from"]),_date(old["until"]) if old["until"] else None
                     x,y=_date(c["from"]),_date(c["until"]) if c["until"] else None
                     if (b is None or x<b) and (y is None or a<y):
