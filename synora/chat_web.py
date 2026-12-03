@@ -182,6 +182,9 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                                 if live.cognition_ready(db,choices.identity,choices.policy_hash):
                                     result["cognition_room"]=choices.room
                                     result["cognition_target"]=choices.identity
+                            if choices.autonomy is not None:
+                                result["autonomy_room"]=choices.room
+                                result["autonomy"]=choices.autonomy.status(choices.room,member)
                     elif url.path=="/api/rooms":
                         result=chat.rooms(member)
                     elif url.path=="/api/invitations":
@@ -216,6 +219,14 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                         result=chat.kick_member(body["room"],member,body["target"])
                     else:
                         result=chat.leave_room(body["room"],member)
+                elif method=="POST" and url.path=="/api/cognition/autonomy":
+                    if choices is None or choices.autonomy is None:
+                        self.reply(404,{"error":"not found"})
+                        return
+                    body=self.read_json()
+                    if set(body)!={"room","enabled"}:
+                        raise ValueError("invalid autonomy setting")
+                    result=choices.autonomy.set_enabled(body["room"],member,body["enabled"])
                 elif method=="POST" and url.path=="/api/cognition/choice":
                     if choices is None:
                         self.reply(404,{"error":"not found"})
@@ -340,6 +351,8 @@ def main():
                 if not live.cognition_ready(db,target,policy_hash):
                     raise AIUnavailable("cognition policy unavailable")
             choices=ChatChoices(chat,policy,config["feedback"]["identity"],admit=admit_cognition)
+            from .chat_autonomy import Autonomy
+            choices.autonomy=Autonomy(choices)
         with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup,live=live,choices=choices)) as server:
             server.serve_forever()
 
