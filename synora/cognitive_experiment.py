@@ -25,6 +25,13 @@ class SharedStateExperiment:
                 spec TEXT NOT NULL, receipt TEXT)""")
 
     def schedule(self,principal,goal,target,reads,request_key):
+        with self.store.transaction() as db:
+            return self._schedule(db,principal,goal,target,reads,request_key)
+
+    def _schedule(self,db,principal,goal,target,reads,request_key,*,input_bytes=32768):
+        """Trusted transaction-bound admission; snapshot and receipt commit together."""
+        if type(input_bytes) is not int or not 1<=input_bytes<=32768:
+            raise ValueError("invalid input byte budget")
         if principal not in self.bindings:
             raise PermissionError("unbound principal")
         if not isinstance(request_key,str) or not re.fullmatch(r"[0-9a-f]{32}",request_key):
@@ -38,24 +45,23 @@ class SharedStateExperiment:
         spec={"principal":principal,"provider":provider.name,"model":provider.model,
               "endpoint":getattr(provider,"endpoint",None),"max_tokens":getattr(provider,"max_tokens",None),
               "goal":goal,"target":target,"keys":keys}
-        with self.store.transaction() as db:
-            old=db.execute("SELECT * FROM cognitive_experiments WHERE request_key=?",(request_key,)).fetchone()
-            if old:
-                topic=db.execute("SELECT topic FROM events WHERE seq=?",(old["event_seq"],)).fetchone()
-                if topic is None or topic["topic"]!=self.request_topic or json.loads(old["spec"])!=spec:
-                    raise Conflict("experiment request changed")
-                return old["event_seq"]
-            blocks=[self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(key,)).fetchone()) for key in keys]
-            if blocks[0]["kind"].startswith("evidence."):
-                raise PermissionError("external evidence is immutable")
-            # Explicit, bounded snapshot; exclude file paths, credentials and unselected blocks.
-            snapshot=[{k:b[k] for k in ("id","kind","body","attrs","revision")} for b in blocks]
-            payload={"spec":spec,"snapshot":snapshot}
-            if len(encode(payload).encode("utf-8"))>32768:
-                raise ValueError("experiment input exceeds byte budget")
-            seq=self.store._event(db,self.request_topic,payload,"operator")
-            db.execute("INSERT INTO cognitive_experiments VALUES(?,?,?,NULL)",(request_key,seq,encode(spec)))
-            return seq
+        old=db.execute("SELECT * FROM cognitive_experiments WHERE request_key=?",(request_key,)).fetchone()
+        if old:
+            topic=db.execute("SELECT topic FROM events WHERE seq=?",(old["event_seq"],)).fetchone()
+            if topic is None or topic["topic"]!=self.request_topic or json.loads(old["spec"])!=spec:
+                raise Conflict("experiment request changed")
+            return old["event_seq"]
+        blocks=[self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(key,)).fetchone()) for key in keys]
+        if blocks[0]["kind"].startswith("evidence."):
+            raise PermissionError("external evidence is immutable")
+        # Explicit, bounded snapshot; exclude file paths, credentials and unselected blocks.
+        snapshot=[{k:b[k] for k in ("id","kind","body","attrs","revision")} for b in blocks]
+        payload={"spec":spec,"snapshot":snapshot}
+        if len(encode(payload).encode("utf-8"))>input_bytes:
+            raise ValueError("experiment input exceeds byte budget")
+        seq=self.store._event(db,self.request_topic,payload,"operator")
+        db.execute("INSERT INTO cognitive_experiments VALUES(?,?,?,NULL)",(request_key,seq,encode(spec)))
+        return seq
 
     def _current(self,db,snapshot):
         return all(db.execute("SELECT 1 FROM blocks WHERE id=? AND revision=?",(b["id"],b["revision"])).fetchone() for b in snapshot)
