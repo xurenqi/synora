@@ -35,14 +35,8 @@ class ClaimChatIntake(ChatObservationQueue):
                                               "application":self.app.policy})
         self._initialize_tables()
         with self.store.transaction(write=False) as db:
-            self._check_policy(db)
+            self._check_intake_mode(db)
             self._state(db)
-
-    def _check_policy(self,db):
-        self._check_intake_mode(db)
-        if db.execute("SELECT 1 FROM chat_observation_intake WHERE policy_hash!=? LIMIT 1",
-                      (self.policy_hash,)).fetchone():
-            raise Conflict("structured intake policy changed; explicit migration required")
 
     def _check_intake_mode(self,db):
         super()._check_intake_mode(db)
@@ -54,28 +48,32 @@ class ClaimChatIntake(ChatObservationQueue):
         msg,reason=super()._source(seq)
         if msg is None:return msg,reason
         # Automatic selection must correspond to the published original reply
-        # decision, not to an arbitrary message or a model supplied event ID.
-        if self.choices.autonomy is not None:
-            with self.chat.store.transaction(write=False) as db:
-                auto=db.execute("SELECT * FROM chat_autonomy_choices WHERE event_seq=?",(seq,)).fetchone()
-                if auto is not None:
-                    bound=db.execute("""SELECT a.message_seq,a.policy_hash,a.generation,a.decision,
-                          d.detail,d.message_seq AS decided_message,d.policy_hash AS decision_policy,
-                          r.reply_seq,m.reply_to,m.sender,m.room,r.target
-                        FROM chat_autonomy_requests a
-                        JOIN chat_cognition_decisions d ON d.event_seq=a.event_seq
-                        JOIN chat_routes r ON r.event_seq=a.event_seq
-                        JOIN chat_messages m ON m.seq=r.reply_seq
-                        WHERE a.event_seq=?""",(seq,)).fetchone()
-                    if (bound is None or auto["policy_hash"]!=self.choices.policy_hash
-                        or bound["policy_hash"]!=auto["policy_hash"]
-                        or bound["decision_policy"]!=auto["policy_hash"]
-                        or bound["generation"]!=auto["generation"] or bound["decision"]!=1
-                        or bound["detail"]!="yes" or bound["message_seq"]!=msg["seq"]
-                        or bound["decided_message"]!=msg["seq"] or bound["reply_to"]!=msg["seq"]
-                        or bound["sender"]!=self.identity or bound["target"]!=self.identity
-                        or bound["room"]!=self.room):
-                        return None,"reply_decision_mismatch"
+        # decision. Reopening without the configured autonomy object cannot
+        # turn an automatic selection into a manual grant.
+        with self.chat.store.transaction(write=False) as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_autonomy_choices'").fetchone() is None:
+                return msg,None
+            auto=db.execute("SELECT * FROM chat_autonomy_choices WHERE event_seq=?",(seq,)).fetchone()
+            if auto is not None:
+                if self.choices.autonomy is None or not self.choices.autonomy._allowed(db,seq):
+                    return None,"autonomy_authorization_missing"
+                bound=db.execute("""SELECT a.message_seq,a.policy_hash,a.generation,a.decision,
+                      d.detail,d.message_seq AS decided_message,d.policy_hash AS decision_policy,
+                      r.reply_seq,m.reply_to,m.sender,m.room,r.target
+                    FROM chat_autonomy_requests a
+                    JOIN chat_cognition_decisions d ON d.event_seq=a.event_seq
+                    JOIN chat_routes r ON r.event_seq=a.event_seq
+                    JOIN chat_messages m ON m.seq=r.reply_seq
+                    WHERE a.event_seq=?""",(seq,)).fetchone()
+                if (bound is None or auto["policy_hash"]!=self.choices.policy_hash
+                    or bound["policy_hash"]!=auto["policy_hash"]
+                    or bound["decision_policy"]!=auto["policy_hash"]
+                    or bound["generation"]!=auto["generation"] or bound["decision"]!=1
+                    or bound["detail"]!="yes" or bound["message_seq"]!=msg["seq"]
+                    or bound["decided_message"]!=msg["seq"] or bound["reply_to"]!=msg["seq"]
+                    or bound["sender"]!=self.identity or bound["target"]!=self.identity
+                    or bound["room"]!=self.room):
+                    return None,"reply_decision_mismatch"
         return msg,None
 
     def _state(self,db):
@@ -136,7 +134,7 @@ class ClaimChatIntake(ChatObservationQueue):
     def drain_one(self):
         """Admit at most one source in order; wait for explicit terminal review."""
         with self.store.transaction() as db:
-            self._check_policy(db)
+            self._check_intake_mode(db)
             row=self._active(db)
             if row is not None:
                 status,reason=self._valid(db,row)
@@ -166,7 +164,7 @@ class ClaimChatIntake(ChatObservationQueue):
                                                 (row["chat_event"],)).fetchone())
 
     def _review_row(self,db,chat_event):
-        self._check_policy(db)
+        self._check_intake_mode(db)
         row=db.execute("SELECT * FROM chat_observation_intake WHERE chat_event=?",(chat_event,)).fetchone()
         if row is None or row["status"]!="admitted" or self._valid(db,row)!=(None,None):
             raise PermissionError("authorized admitted original source required")
@@ -176,7 +174,7 @@ class ClaimChatIntake(ChatObservationQueue):
 
     def next_review(self):
         with self.store.transaction(write=False) as db:
-            self._check_policy(db)
+            self._check_intake_mode(db)
             row=self._active(db)
             if row is None:return None
             row,a=self._review_row(db,row["chat_event"])
@@ -199,7 +197,7 @@ class ClaimChatIntake(ChatObservationQueue):
     def publish_outcomes(self):
         pending=self.choices.pending_outcomes();out=[]
         with self.store.transaction(write=False) as db:
-            self._check_policy(db)
+            self._check_intake_mode(db)
             for seq in pending:
                 row=db.execute("""SELECT i.status,a.receipt FROM chat_observation_intake i
                     LEFT JOIN claim_applications_v1 a ON a.source_seq=i.evidence_event
