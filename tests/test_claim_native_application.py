@@ -66,6 +66,33 @@ class NativeIntegrationTests(unittest.TestCase):
             self.assertEqual(db.execute("select count(*) from model_calls").fetchone()[0],1)
             self.assertEqual(db.execute("select count(*) from usage").fetchone()[0],1)
             self.assertEqual(db.execute("pragma quick_check").fetchone()[0],"ok")
+    def test_existing_claim_replacement_uses_private_metadata(self):
+        first,original=self.admit()
+        self.infer(first);self.commit(first)
+        old=deepcopy(self.cap.get(self.target)["attrs"]["records"][0])
+        seq,evidence=self.admit("以后报告改用XLSX")
+        def complete(payload):
+            data=json.loads(payload["messages"][1]["content"])
+            record=data["claims"][0]
+            # The provider receives no source or internal closure metadata.
+            self.assertEqual(set(record),{"record","key","topic","text","epistemic","conditions","from","until"})
+            self.assertEqual(record["record"],old["record"])
+            claim={k:record[k] for k in ("key","topic","text","epistemic","conditions","from","until")}
+            claim.update(text="报告使用XLSX",conditions=[],until="")
+            claim["from"]=data["at"]
+            return response([{"op":"replace","record":record["record"],"claim":claim}])
+        result=self.infer(seq,complete)
+        self.assertEqual(result["proposal_status"],"preview")
+        receipt=self.commit(seq)
+        self.assertEqual(receipt["revision"],3)
+        records=self.cap.get(self.target)["attrs"]["records"]
+        self.assertEqual(len(records),2)
+        self.assertEqual(records[0]["text"],old["text"])
+        self.assertEqual(records[0]["closed_by"]["source_event"],seq)
+        self.assertEqual(records[1]["text"],"报告使用XLSX")
+        self.assertEqual(records[1]["evidence_id"],evidence["id"])
+        self.assertEqual(self.cap.get(original["id"]),original)
+        self.assertEqual(self.cap.get(evidence["id"]),evidence)
     def test_malformed_return_terminal_not_no_change(self):
         s,b=self.admit();r=self.infer(s,lambda p:{"choices":[]})
         self.assertEqual(r["proposal_status"],"invalid_envelope")
