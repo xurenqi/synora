@@ -73,6 +73,8 @@ class FeedbackWorker:
             providers.append(provider)
         self.experiment=FeedbackExperiment(private.spaces,identity,providers,principals)
         self.principals=dict(principals)
+        self.identity=identity
+        self.dynamic_authorize=None
         self.ready=ready
         self.consumer=EventConsumer(self.experiment.store,_CONSUMER)
         self.runner=EventRunner(self.consumer,{FeedbackExperiment.request_topic:self._handle})
@@ -95,7 +97,16 @@ class FeedbackWorker:
         spec=event["payload"]["spec"]
         # The event is loaded from the private durable queue, not chat text.
         try:
-            self._scope(spec["principal"],spec["target"],spec["keys"][1:])
+            with self.experiment.store.transaction(write=False) as db:
+                table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_observation_intake'").fetchone()
+                dynamic=table is not None and db.execute(
+                    "SELECT 1 FROM chat_observation_intake WHERE feedback_seq=?",(event["seq"],)).fetchone() is not None
+            if dynamic:
+                self._scope(spec["principal"],spec["target"],[])
+                if self.dynamic_authorize is None or not self.dynamic_authorize(event):
+                    raise PermissionError("dynamic observation authorization unavailable")
+            else:
+                self._scope(spec["principal"],spec["target"],spec["keys"][1:])
         except PermissionError:
             return self.experiment.stop_before_call(event["seq"],"outside_scope_before_call")
         if self.ready is not None and not await self.ready(self.principals[spec["principal"]]):
