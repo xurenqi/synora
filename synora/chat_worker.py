@@ -31,11 +31,15 @@ def configure(chat, config, *, allow_network=False, live=None):
         if kind=="mock" and set(entry)=={"kind"}:
             provider=MockProvider()
             provider.name=name
-        elif kind=="shared" and set(entry)=={"kind","socket","model","max_tokens"}:
+        elif kind=="shared" and set(entry) in ({"kind","socket","model","max_tokens"},
+                                                   {"kind","socket","model","max_tokens","decision_envelope"}):
             if not allow_network:
                 raise PermissionError("shared model calls require explicit activation")
             from .shared_model_gateway import SharedGatewayProvider
-            provider=SharedGatewayProvider(name,entry["model"],entry["socket"],max_tokens=entry["max_tokens"])
+            if "decision_envelope" in entry and entry["decision_envelope"] is None:
+                raise ValueError("explicit envelope mode required")
+            provider=SharedGatewayProvider(name,entry["model"],entry["socket"],max_tokens=entry["max_tokens"],
+                                           decision_envelope=entry.get("decision_envelope"))
         elif kind=="compatible" and set(entry)=={"kind","endpoint","model","key_env","max_tokens"}:
             if not allow_network:
                 raise PermissionError("network providers require explicit activation")
