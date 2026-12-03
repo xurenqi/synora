@@ -82,6 +82,9 @@ class FeedbackTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(reopened.schedule(self.request("b","b"*32,[self.evidence["id"]])),second)
         await self.drain(reopened)
         self.assertEqual((len(self.one.requests),len(self.two.requests)),(1,1))
+        self.assertEqual(reopened.status(first)["receipt"]["revision"],2)
+        self.assertEqual(reopened.status(second)["receipt"]["revision"],3)
+        self.assertEqual(reopened.status(first)["delivery"],"done")
         self.assertEqual(len(reopened.experiment.store.usage()),2)
         self.assertEqual(self.chat.store.usage(),[])
         self.assertEqual([r["actor"] for r in self.cap.history(self.state["id"])],
@@ -113,10 +116,12 @@ class FeedbackTests(unittest.IsolatedAsyncioTestCase):
         async def unavailable(name):
             return False
         worker=FeedbackWorker(self.private,self.config,ready=unavailable)
-        worker.schedule(self.request())
+        seq=worker.schedule(self.request())
+        self.assertEqual(worker.status(seq)["delivery"],"queued")
         await self.drain(worker)
         self.assertEqual(self.one.requests,[])
-        self.assertEqual(worker.consumer.status()["delivery"]["receipt"],{"status":"unavailable_before_call"})
+        self.assertEqual(worker.status(seq)["receipt"],{"status":"unavailable_before_call"})
+        self.assertEqual(await worker.experiment.step(seq),{"status":"unavailable_before_call"})
         await self.drain(FeedbackWorker(self.private,self.config))
         self.assertEqual(self.one.requests,[])
 
@@ -145,9 +150,10 @@ class FeedbackTests(unittest.IsolatedAsyncioTestCase):
         private=PrivateChat(self.chat,{self.identity:"one"},{"one":failed,"two":self.two},
                             {"root":str(self.root/"private"),"rooms":{}})
         worker=FeedbackWorker(private,self.config)
-        worker.schedule(self.request())
+        seq=worker.schedule(self.request())
         await self.drain(worker)
-        self.assertEqual(worker.consumer.status()["delivery"]["status"],"uncertain")
+        self.assertEqual(worker.status(seq)["delivery"],"uncertain")
+        self.assertIsNone(worker.status(seq)["receipt"])
         await self.drain(FeedbackWorker(private,self.config))
         self.assertEqual(len(failed.requests),1)
         self.assertEqual(self.cap.get(self.state["id"]),self.state)
