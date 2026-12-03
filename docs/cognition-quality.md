@@ -2657,3 +2657,63 @@ because 7/7 lexical markers pass. Preserve previous results;
 do not rerun S01–S07 or old cases by default. No new gateway or
 subsystem, production 5b5983bd/v1 frozen, no deployment/migration/
 permission expansion. Server-side project documentation unsynchronized.
+
+
+## One-pass context scale and retention boundary — 2026-12-04
+
+Characterization only, no production implementation change.
+New tests/test_one_pass_context_boundaries.py at
+a323f700a2d00b14a12b26b7b55d900d7abc07d9, initial job
+59aab0a9-040b-42ef-bc6b-f87030bf1e4f exit1: eight tests passed,
+one byte-budget fixture failed during evidence admission because its
+single observation exceeded the existing 8192-byte source limit.
+Consulted operation experience database; split the synthetic observation
+into two valid source admissions, leaving candidate byte budget and
+assertions unchanged. Final test commit
+a7950962d409a78f80b7091edd3e9d7af0d2a5ef, blob
+3f932755e598e652cc391afe2560659d40ff7b39.
+Actual isolated job 146e25ac-a75f-40e6-a963-605c1f211e20
+succeeded/exit0, workspace /home/ubuntu/synora-one-pass-boundary.aiRPJL,
+9/9 tests in 0.770s. Existing evals/one_pass_context.py blob
+e13b976fc9457e29e6e23dde2743a9401654866d unchanged.
+Five formal services active; zero new model/API calls.
+
+Using the real isolated ClaimApplication and VocabularyStore, tests
+verify unmapped condition blocks entire logical key while preserving
+unrelated key, normalized-equal and potentially overlapping incomparable
+scope groups withheld without exposing blocked claim bodies, disjoint
+and nested conditions preserved, explicit authorized topic isolation.
+24 active keys produce 4985-byte encoded projection; 1024-byte
+budget fails closed, 33 keys fails closed, oversized combined
+alternatives fail closed. This is an offline size/behavior measurement,
+not actual token usage or model accuracy at scale. No automatic relevance
+selection, no claim that all larger contexts fit.
+
+Existing source-bound review boundary: synthetic wrong remember=true
+is advisory, does not change state. The corresponding structurally
+valid permanent replacement from a temporary observation reaches preview
+with semantic_quality=not_evaluated; approved=false refuses apply,
+using a reply request digest instead of exact approved review digest
+also refuses. Trusted fixture explicitly chooses nonpersistent
+current_turn/no edits and obtains no_change terminal receipt; exact
+replay after reopening is idempotent. Mixed lasting XLSX correction and
+temporary PDF request applies only the fixture-reviewed durable change,
+retains no PDF candidate, omits expired CSV from current projection.
+Snapshot/authorization changes refuse stale finish. These tests do
+NOT establish automatic transient classification or a new source-bound
+chat consent integration. A wrong semantic proposal could still be
+applied if a trusted reviewer incorrectly approves it. Do not turn
+remember=true into approval or assume deterministic semantic correctness.
+
+Next: favor one-pass cognition use, characterize a genuinely new matched
+small-versus-larger authorized candidate set at the same questions and
+state, including ambiguity and temporary requests, only if bounded
+live comparison is useful. Separate measured bytes from actual token
+usage and lexical markers from semantic accuracy. Reuse existing
+source/consent/admission and review boundary; prioritize binding a
+reply's advisory retention intent to the original authorized human
+observation in isolated chat orchestration before any integration.
+Do not add a mandatory extra reviewer, repeat previous paid S01-S07,
+C01-C06 or H01-H06, or introduce new protocol layers. Formal
+5b5983bd/v1 frozen, no deployment/migration/permission expansion,
+server-side project documentation unsynchronized.
