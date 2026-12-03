@@ -10,6 +10,7 @@ class ChatRouter:
             raise ValueError("router and runtime must share a store")
         self.chat,self.runtime,self.bindings=chat,runtime,dict(bindings)
         self.private,self.live=private,live
+        self.autonomy=None
         with chat.store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS chat_routes(
                 event_seq INTEGER PRIMARY KEY REFERENCES events(seq),
@@ -67,7 +68,8 @@ class ChatRouter:
             room,message_seq,requester=m["room"],m["seq"],m["sender"]
             target_name=m["target_name"]
             table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_cognition_context'").fetchone()
-            scoped_reply=bool(table and db.execute("SELECT 1 FROM chat_cognition_context WHERE message_seq=?",(message_seq,)).fetchone())
+            autonomous=bool(self.autonomy and self.autonomy.plan(db,seq,m,new_route=route is None))
+            scoped_reply=autonomous or bool(table and db.execute("SELECT 1 FROM chat_cognition_context WHERE message_seq=?",(message_seq,)).fetchone())
         messages=[]
         remaining=16000
         for row in rows:
@@ -85,7 +87,7 @@ class ChatRouter:
             return {"skipped":"AI unavailable before inference"}
         if self.private is not None:
             try:
-                reply=await self.private.respond(target,room,message_seq,seq,target_name,messages,requester=requester)
+                reply=await self.private.respond(target,room,message_seq,seq,target_name,messages,requester=requester,autonomous=autonomous)
             except ContextRevoked:
                 with self.chat.store.transaction() as db:
                     db.execute("INSERT OR IGNORE INTO chat_context_denials VALUES(?)",(seq,))
@@ -93,7 +95,16 @@ class ChatRouter:
         else:
             reply=await self.runtime.respond(name,messages,event_seq=seq,slot="room-reply")
         # Posting is separately idempotent. No automatic target on an AI reply.
-        posted=self.chat.send(room,target,reply_body(reply.text,target_name),"ai-event-"+str(seq),message_seq,required_member=requester,exact_members=(requester,target) if scoped_reply else None)
+        try:
+            posted=self.chat.send(room,target,reply_body(reply.text,target_name),"ai-event-"+str(seq),message_seq,
+                required_member=requester,exact_members=(requester,target) if scoped_reply else None,
+                publish_check=(lambda db:self.autonomy.publish_check(db,seq)) if autonomous else None)
+        except PermissionError:
+            if not autonomous:raise
+            with self.chat.store.transaction() as db:
+                db.execute("INSERT OR IGNORE INTO chat_context_denials VALUES(?)",(seq,))
+            return {"skipped":"cognitive context revoked"}
         with self.chat.store.transaction() as db:
             db.execute("UPDATE chat_routes SET reply_seq=? WHERE event_seq=?",(posted["seq"],seq))
+            if autonomous:self.autonomy.complete(db,seq,reply.remember)
         return {"reply_seq":posted["seq"]}
