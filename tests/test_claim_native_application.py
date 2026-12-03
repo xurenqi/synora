@@ -9,7 +9,8 @@ from synora.cognition import CognitiveSpaces
 from synora.store import Store,Conflict,encode
 from synora.claim_application import ClaimApplication,KIND,EMPTY
 from synora.claim_native_application import NativeApplication,SLOT
-from synora.claim_native_contract import FUNCTION_NAME
+from synora.claim_native_contract import FUNCTION_NAME, request_payload, PROMPT_NATIVE, PROMPT_NATIVE_SCOPE_V2
+from synora.scope_vocabulary import ScopeVocabulary
 
 def yes():return True
 def no():return False
@@ -176,3 +177,63 @@ class NativeIntegrationTests(unittest.TestCase):
             with self.assertRaises(RuntimeError):self.native.apply(s,v["native_review_digest"],approved=True,authorize=yes)
         self.assertEqual(self.cap.get(self.target)["revision"],1)
         self.assertEqual(self.commit(s)["revision"],2)
+
+    def test_scope_candidate_does_not_change_default_request(self):
+        case={"at":"2026-12-03T10:00:00+00:00","message":"测试","claims":[]}
+        original=request_payload(case)
+        candidate=request_payload(case,prompt_variant="scope-v2")
+        self.assertEqual(original,request_payload(case,prompt_variant="v1"))
+        self.assertEqual(original["messages"][0]["content"],PROMPT_NATIVE)
+        self.assertEqual(candidate["messages"][0]["content"],PROMPT_NATIVE_SCOPE_V2)
+        self.assertNotEqual(original,candidate)
+        candidate["messages"][0]=original["messages"][0]
+        self.assertEqual(original,candidate)
+        with self.assertRaises(ValueError):request_payload(case,prompt_variant="unknown")
+
+    def test_scope_candidate_cannot_reuse_old_admission_with_changed_prompt(self):
+        seq,_=self.admit()
+        self.infer(seq)
+        candidate=NativeApplication(self.open(),prompt_variant="scope-v2")
+        with self.assertRaises(Conflict):
+            candidate.infer(seq,lambda p:self.fail("changed prompt must not resend"),authorize=yes)
+        with self.assertRaises(Conflict):candidate.preview(seq,authorize=yes)
+        self.assertEqual(self.native.preview(seq,authorize=yes)["revision"],2)
+
+    def test_scope_candidate_reviewed_split_fixture_and_reopen(self):
+        seq,_=self.admit()
+        self.infer(seq);self.commit(seq)
+        s,evidence=self.admit("今后普通报告默认PDF，审计人员用XLSX。这次先给PNG预览。")
+        candidate=NativeApplication(self.open(),prompt_variant="scope-v2")
+        calls=[]
+        def complete(payload):
+            calls.append(1)
+            self.assertEqual(payload["messages"][0]["content"],PROMPT_NATIVE_SCOPE_V2)
+            d=json.loads(payload["messages"][1]["content"])
+            old=d["claims"][0]
+            c={k:old[k] for k in ("key","topic","epistemic")}
+            c.update(text="普通报告使用PDF",conditions=[],until="",**{"from":d["at"]})
+            scoped={**c,"text":"审计人员使用XLSX","conditions":[{"key":"recipient","value":"audit"}]}
+            return response([{"op":"replace","record":old["record"],"claim":c},
+                             {"op":"add","claim":scoped}],["current_turn"])
+        self.assertEqual(candidate.infer(s,complete,authorize=yes)["proposal_status"],"preview")
+        self.assertEqual(candidate.infer(s,complete,authorize=yes)["status"],"cached")
+        self.assertEqual(calls,[1])
+        with self.assertRaises(Conflict):self.native.preview(s,authorize=yes)
+        v=candidate.preview(s,authorize=yes)
+        self.assertEqual(self.cap.get(self.target)["revision"],2)
+        r=candidate.apply(s,v["native_review_digest"],approved=True,authorize=yes)
+        reopened=NativeApplication(self.open(),prompt_variant="scope-v2")
+        self.assertEqual(reopened.apply(s,v["native_review_digest"],approved=True,authorize=yes),r)
+        self.assertEqual(r["revision"],3)
+        records=self.cap.get(self.target)["attrs"]["records"]
+        self.assertEqual(len(records),3)
+        self.assertTrue(records[0]["until"])
+        self.assertTrue(all(x["evidence_id"]==evidence["id"] for x in records[1:]))
+        voc=ScopeVocabulary({"reports":{"recipient":{"aliases":[],"values":{"ordinary":[],"audit":[]}}}})
+        def select(context):
+            return self.app.select(vocabulary=voc,topics=["reports"],at=records[1]["from"],
+                                   contexts={"reports":context},authorize=yes)
+        self.assertEqual(select({"recipient":"ordinary"})["claims"][0]["text"],"普通报告使用PDF")
+        self.assertEqual(select({"recipient":"audit"})["claims"][0]["text"],"审计人员使用XLSX")
+        self.assertTrue(any(x["key"]=="format" and x["reason"]=="incomplete_context" for x in select({})["blocked"]))
+        self.assertFalse(any("PNG" in x["text"] for x in records))
