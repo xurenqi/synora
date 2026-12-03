@@ -26,9 +26,12 @@ def _case(data):
     return {"at":data["at"],"message":data["observation"],"claims":data["claims"]}
 
 class NativeApplication:
-    def __init__(self,application):
+    def __init__(self,application,*,prompt_variant="v1"):
         if not isinstance(application,ClaimApplication):
             raise TypeError("trusted claim application required")
+        if prompt_variant not in ("v1","scope-v2"):
+            raise ValueError("unknown native prompt variant")
+        self.prompt_variant=prompt_variant
         self.app=application
         self.store=application.store
         self.ledger=CallLedger(self.store)
@@ -40,7 +43,7 @@ class NativeApplication:
         # Local preview needs the real historical closure metadata. The fixed
         # request builder still exports only the seven claim fields and record ID.
         case={**_case(data),"claims":visible}
-        payload=request_payload(case)
+        payload=request_payload(case,prompt_variant=self.prompt_variant)
         # The entire fixed payload (including schema) enters the existing
         # fingerprint as data. Nothing beyond payload is sent to transport.
         identity={"payload":payload,"input_sha256":_digest(data),
