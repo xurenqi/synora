@@ -1,0 +1,81 @@
+"""Authenticated chat choices. Only metadata is stored in the shared database."""
+from __future__ import annotations
+import json
+from .store import Conflict
+
+class ChatChoices:
+    def __init__(self,chat,policy,identity):
+        self.chat=chat
+        self.store=chat.store
+        self.room,self.human,self.identity=policy["room"],policy["human"],identity
+        self.after=policy["after_chat_event"]
+        with self.store.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_cognition_choices(
+                message_seq INTEGER PRIMARY KEY REFERENCES chat_messages(seq),
+                event_seq INTEGER UNIQUE NOT NULL REFERENCES events(seq),
+                status TEXT NOT NULL CHECK(status IN ('selected','captured','revoked','rejected')))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_cognition_context(
+                message_seq INTEGER PRIMARY KEY REFERENCES chat_messages(seq))""")
+
+    def _scope(self,db,room,human,target):
+        # A response is visible to the room, so do not use private state in groups.
+        if (room,human,target)!=(self.room,self.human,self.identity):
+            raise PermissionError("outside cognition scope")
+        members={r[0] for r in db.execute("SELECT member FROM chat_memberships WHERE room=?",(room,))}
+        if members!={human,target}:
+            raise PermissionError("private two-member room required")
+
+    def available(self,room,human):
+        with self.store.transaction(write=False) as db:
+            try:self._scope(db,room,human,self.identity)
+            except PermissionError:return False
+            return True
+
+    def select(self,room,human,message_seq,*,revoke=False):
+        if type(message_seq) is not int or message_seq<1 or type(revoke) is not bool:
+            raise ValueError("invalid message choice")
+        with self.store.transaction() as db:
+            msg=db.execute("SELECT * FROM chat_messages WHERE seq=?",(message_seq,)).fetchone()
+            if msg is None or msg["room"]!=room or msg["sender"]!=human or human!=self.human or msg["target"]!=self.identity:
+                raise PermissionError("only own addressed messages can be selected")
+            old=db.execute("SELECT * FROM chat_cognition_choices WHERE message_seq=?",(message_seq,)).fetchone()
+            if revoke:
+                if old is None:return {"status":"not_selected"}
+                db.execute("UPDATE chat_cognition_choices SET status='revoked' WHERE message_seq=?",(message_seq,))
+                return {"status":"revoked"}
+            self._scope(db,room,human,msg["target"])
+            if old:return {"status":old["status"]}
+            event=db.execute("""SELECT seq FROM events WHERE topic='chat.message' AND actor=?
+                AND json_extract(payload,'$.message_seq')=? ORDER BY seq LIMIT 1""",(human,message_seq)).fetchone()
+            if event is None or event[0]<=self.after:
+                raise PermissionError("historical message")
+            db.execute("INSERT INTO chat_cognition_choices VALUES(?,?,'selected')",(message_seq,event[0]))
+            return {"status":"selected"}
+
+    def next_selection(self):
+        with self.store.transaction(write=False) as db:
+            row=db.execute("""SELECT c.* FROM chat_cognition_choices c JOIN chat_messages m ON m.seq=c.message_seq
+                WHERE c.status='selected' AND m.room=? AND m.sender=? AND m.target=? ORDER BY c.event_seq LIMIT 1""",
+                (self.room,self.human,self.identity)).fetchone()
+            return dict(row) if row else None
+
+    def mark(self,seq,status):
+        if status not in ("captured","rejected"):raise ValueError("invalid choice result")
+        with self.store.transaction() as db:
+            db.execute("UPDATE chat_cognition_choices SET status=? WHERE event_seq=? AND status='selected'",(status,seq))
+
+    def selected(self,seq):
+        with self.store.transaction(write=False) as db:
+            row=db.execute("SELECT status FROM chat_cognition_choices WHERE event_seq=?",(seq,)).fetchone()
+            return row is not None and row[0] in ("selected","captured") and self.available(self.room,self.human)
+
+    def record_context(self,db,room,human,target,message_seq):
+        self._scope(db,room,human,target)
+        db.execute("INSERT INTO chat_cognition_context VALUES(?)",(message_seq,))
+
+    def context_allowed(self,room,human,target,message_seq):
+        with self.store.transaction(write=False) as db:
+            try:self._scope(db,room,human,target)
+            except PermissionError:return False
+            return db.execute("""SELECT 1 FROM chat_cognition_context c JOIN chat_messages m ON m.seq=c.message_seq
+                WHERE c.message_seq=? AND m.room=? AND m.sender=? AND m.target=?""",(message_seq,room,human,target)).fetchone() is not None
