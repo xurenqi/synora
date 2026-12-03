@@ -157,3 +157,67 @@ class FeedbackTests(unittest.IsolatedAsyncioTestCase):
         await self.drain(FeedbackWorker(private,self.config))
         self.assertEqual(len(failed.requests),1)
         self.assertEqual(self.cap.get(self.state["id"]),self.state)
+
+    async def test_shared_gateway_transport_is_structured_and_not_rebound(self):
+        from synora.shared_model_gateway import SharedGatewayProvider
+        ds=SharedGatewayProvider("one","deepseek-fixture",self.root/"ds"/"provider.sock",max_tokens=128)
+        qw=SharedGatewayProvider("two","qwen-fixture",self.root/"qw"/"provider.sock",max_tokens=128)
+        private=PrivateChat(self.chat,{self.identity:"one"},{"one":ds,"two":qw},
+                            {"root":str(self.root/"private"),"rooms":{}})
+        readiness=[]
+        async def ready(name):
+            readiness.append(name)
+            return True
+        sent=[]
+        def fake_request(path,data):
+            sent.append((path,data))
+            state=json.loads(data["messages"][-1]["content"])["blocks"][0]
+            return {"choices":[{"message":{"content":json.dumps({"body":"updated","attrs":{"value":state["attrs"]["value"]+1}})}}],
+                    "usage":{"prompt_tokens":20,"completion_tokens":10,"total_tokens":30}}
+        worker=FeedbackWorker(private,self.config,ready=ready)
+        with patch("synora.shared_model_gateway.request",side_effect=fake_request):
+            worker.schedule(self.request("b","c"*32))
+            await self.drain(worker)
+            worker.schedule(self.request("a","d"*32))
+            await self.drain(worker)
+        self.assertEqual(readiness,["two","one"])
+        self.assertEqual([p for p,_ in sent],[qw.path,ds.path])
+        self.assertTrue(all(x["structured"] is True and x["max_tokens"]==128 for _,x in sent))
+        self.assertNotEqual(sent[0][1]["id"],sent[1][1]["id"])
+        self.assertFalse(ds.structured)
+        self.assertFalse(qw.structured)
+        self.assertEqual(self.cap.get(self.state["id"])["attrs"]["value"],2)
+        self.assertEqual(len(worker.experiment.store.usage()),2)
+
+    async def test_trusted_cli_schedule_status_and_activation_fence(self):
+        import subprocess
+        import sys
+        cfg={"providers":{"one":{"kind":"mock"},"two":{"kind":"mock"}},
+             "bindings":{self.identity:"one"},
+             "cognition":{"root":str(self.root/"private"),"rooms":{}},
+             "feedback":self.config}
+        configfile=self.root/"worker.json"
+        requestfile=self.root/"request.json"
+        configfile.write_text(json.dumps(cfg))
+        requestfile.write_text(json.dumps(self.request()))
+        base=[sys.executable,"-B","-m","synora.chat_worker","--db",str(self.chat.store.path),"--config",str(configfile)]
+        def invoke(*args):
+            return subprocess.run(base+list(args),capture_output=True,text=True,timeout=15)
+        init=invoke("--initialize")
+        self.assertEqual(init.returncode,0,init.stderr)
+        scheduled=invoke("--feedback-request",str(requestfile))
+        self.assertEqual(scheduled.returncode,0,scheduled.stderr)
+        seq=json.loads(scheduled.stdout)["event_seq"]
+        queued=invoke("--feedback-status",str(seq))
+        self.assertEqual(queued.returncode,0,queued.stderr)
+        self.assertEqual(json.loads(queued.stdout)["delivery"],"queued")
+        self.assertEqual(self.worker.experiment.store.usage(),[])
+        ran=invoke("--max-events","30")
+        self.assertEqual(ran.returncode,0,ran.stderr)
+        status=invoke("--feedback-status",str(seq))
+        self.assertEqual(status.returncode,0,status.stderr)
+        self.assertEqual(json.loads(status.stdout)["receipt"],{"status":"invalid_proposal"})
+        self.assertEqual(len(self.worker.experiment.store.usage()),1)
+        cfg["feedback"]["principals"]={"a":"two"}
+        configfile.write_text(json.dumps(cfg))
+        self.assertNotEqual(invoke("--feedback-status",str(seq)).returncode,0)
