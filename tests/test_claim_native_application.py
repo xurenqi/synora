@@ -1,0 +1,123 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from copy import deepcopy
+from unittest.mock import patch
+from synora.chat import Chat
+from synora.cognition import CognitiveSpaces
+from synora.store import Store,Conflict,encode
+from synora.claim_application import ClaimApplication,KIND,EMPTY
+from synora.claim_native_application import NativeApplication,SLOT
+from synora.claim_native_contract import FUNCTION_NAME
+
+def yes():return True
+def no():return False
+def response(edits,labels=()):
+    return {"choices":[{"finish_reason":"tool_calls","message":{"content":None,
+        "tool_calls":[{"type":"function","id":"fixture","function":{"name":FUNCTION_NAME,
+            "arguments":encode({"edits":edits,"nonpersistent":list(labels)})}}]}}],
+        "usage":{"prompt_tokens":120,"completion_tokens":40,"total_tokens":160}}
+class NativeIntegrationTests(unittest.TestCase):
+    def setUp(self):
+        t=tempfile.TemporaryDirectory();self.addCleanup(t.cleanup);self.root=Path(t.name)
+        self.chat=Chat(Store(self.root/"chat.db"));self.ai=self.chat.member("Fixture","ai")
+        self.spaces=CognitiveSpaces(self.chat,self.root/"private");self.spaces.provision(self.ai)
+        self.cap=self.spaces.bind(self.ai,"fixture",writable=True)
+        self.target=self.cap.create(KIND,"",EMPTY)["id"]
+        self.app=self.open();self.native=NativeApplication(self.app)
+    def open(self):
+        return ClaimApplication(self.spaces,self.ai,target=self.target,sources=["fixture"],after_event=0)
+    def admit(self,message="以后报告用CSV"):
+        b=self.spaces.record_evidence(self.ai,"observation",message,source="fixture")
+        seq=next(e["seq"] for e in self.cap.events() if e["topic"]=="block.changed" and e["payload"]["id"]==b["id"])
+        self.app.admit(seq,authorize=yes)
+        return seq,b
+    def proposal(self,payload,key="format"):
+        data=json.loads(payload["messages"][1]["content"])
+        self.assertEqual(set(data),{"at","observation","claims"})
+        self.assertEqual(payload["max_tokens"],512)
+        self.assertIs(payload["tools"][0]["function"]["strict"],True)
+        return response([{"op":"add","claim":{"key":key,"topic":"reports","text":"报告使用CSV",
+            "epistemic":"stated","conditions":[],"from":data["at"],"until":""}}],["current_turn"])
+    def infer(self,s,fn=None):
+        return self.native.infer(s,fn or self.proposal,authorize=yes)
+    def commit(self,s):
+        v=self.native.preview(s,authorize=yes)
+        return self.native.apply(s,v["native_review_digest"],approved=True,authorize=yes)
+    def test_bound_receipt_exact_replay_after_reopen(self):
+        s,b=self.admit();calls=[]
+        def complete(p):calls.append(deepcopy(p));return self.proposal(p)
+        self.assertEqual(self.infer(s,complete)["status"],"done")
+        self.assertEqual(self.infer(s,complete)["status"],"cached")
+        self.assertEqual(len(calls),1)
+        v=self.native.preview(s,authorize=yes)
+        self.assertEqual(self.cap.get(self.target)["revision"],1)
+        with self.assertRaises(Conflict):self.native.apply(s,"incorrect",approved=True,authorize=yes)
+        r=self.native.apply(s,v["native_review_digest"],approved=True,authorize=yes)
+        self.assertEqual(r["revision"],2)
+        self.assertEqual(r["native_call"]["native_review_digest"],v["native_review_digest"])
+        self.assertEqual(self.cap.get(self.target)["attrs"]["records"][0]["evidence_id"],b["id"])
+        reopened=NativeApplication(self.open())
+        self.assertEqual(reopened.apply(s,v["native_review_digest"],approved=True,authorize=yes),r)
+        with self.assertRaises(Conflict):reopened.apply(s,"wrong",approved=True,authorize=yes)
+        with self.assertRaises(Conflict):self.app.apply(s,encode(v["proposal"]),v["review_digest"],approved=True,authorize=yes)
+        with self.app.store.transaction(write=False) as db:
+            self.assertEqual(db.execute("select count(*) from model_calls").fetchone()[0],1)
+            self.assertEqual(db.execute("select count(*) from usage").fetchone()[0],1)
+            self.assertEqual(db.execute("pragma quick_check").fetchone()[0],"ok")
+    def test_malformed_return_terminal_not_no_change(self):
+        s,b=self.admit();r=self.infer(s,lambda p:{"choices":[]})
+        self.assertEqual(r["proposal_status"],"invalid_envelope")
+        self.assertEqual(self.infer(s,lambda p:self.fail())["status"],"cached")
+        with self.assertRaises(Conflict):self.native.preview(s,authorize=yes)
+        self.assertEqual(self.cap.get(self.target)["revision"],1)
+    def test_uncertain_no_resend(self):
+        s,b=self.admit()
+        def fail(p):raise TimeoutError("fixture")
+        self.assertEqual(self.infer(s,fail)["status"],"uncertain")
+        with self.assertRaises(Conflict):self.infer(s,lambda p:self.fail())
+        with self.assertRaises(Conflict):self.native.preview(s,authorize=yes)
+    def test_pending_no_resend_and_revoked_before_transport(self):
+        s,b=self.admit();checks=iter([True,False])
+        with self.assertRaises(PermissionError):
+            self.native.infer(s,lambda p:self.fail(),authorize=lambda:next(checks))
+        with self.assertRaises(Conflict):self.infer(s,lambda p:self.fail())
+        self.assertEqual(self.cap.get(self.target)["revision"],1)
+    def test_revoked_during_inference_not_applied(self):
+        s,b=self.admit()
+        def complete(p):
+            self.app.revoke(s,authorize=yes)
+            return self.proposal(p)
+        self.assertEqual(self.infer(s,complete)["status"],"done")
+        with self.assertRaises(Conflict):self.native.preview(s,authorize=yes)
+        self.assertEqual(self.cap.get(self.target)["revision"],1)
+    def test_stale_during_inference_not_applied(self):
+        s,b=self.admit();other,_=self.admit("其他认知")
+        def complete(p):
+            self.infer(other,lambda q:self.proposal(q,"other"))
+            self.commit(other)
+            return self.proposal(p)
+        self.assertEqual(self.infer(s,complete)["status"],"done")
+        with self.assertRaises(Conflict):self.native.preview(s,authorize=yes)
+        self.assertEqual(self.cap.get(self.target)["revision"],2)
+    def test_fingerprint_mismatch_rejected(self):
+        s,b=self.admit();self.infer(s)
+        with self.app.store.transaction() as db:
+            db.execute("update model_calls set fingerprint=? where slot=?",("bad",SLOT))
+        with self.assertRaises(Conflict):self.native.preview(s,authorize=yes)
+    def test_no_change_actual_receipt_without_revision(self):
+        s,b=self.admit("今天好")
+        self.infer(s,lambda p:response([],["current_turn"]))
+        r=self.commit(s)
+        self.assertEqual(r["status"],"no_change")
+        self.assertEqual(r["revision"],1)
+        self.assertIn("native_call",r)
+    def test_approval_and_transaction_rollback(self):
+        s,b=self.admit();self.infer(s);v=self.native.preview(s,authorize=yes)
+        with self.assertRaises(PermissionError):self.native.apply(s,v["native_review_digest"],approved=False,authorize=yes)
+        with self.assertRaises(PermissionError):self.native.apply(s,v["native_review_digest"],approved=True,authorize=no)
+        with patch.object(self.app,"_finish",side_effect=RuntimeError("injected")):
+            with self.assertRaises(RuntimeError):self.native.apply(s,v["native_review_digest"],approved=True,authorize=yes)
+        self.assertEqual(self.cap.get(self.target)["revision"],1)
+        self.assertEqual(self.commit(s)["revision"],2)
