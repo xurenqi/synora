@@ -1,4 +1,4 @@
-"""Offline, narrow activation transition for explicit feedback only.
+"""Offline, narrow activation transitions for explicit feedback or native decisions.
 
 The operator must stop web and worker services and other trusted producers.
 A shared process lock protects new worker/CLI processes even after their live
@@ -135,6 +135,87 @@ def transition_feedback(db_path,old,new):
             return {"transition":seq,"mode":"enable" if enable else "disable","baseline":row["baseline"],
                     "cursor":cursor[0],"unresolved_feedback":unresolved,"fingerprint":after}
 
+def transition_envelope(db_path,old,new,provider):
+    """Switch only one explicitly selected shared provider's strict capability.
+
+    The operator must stop all producers and wait for the live lease to end.
+    This changes the activation fingerprint and records the transition only;
+    configuration installation and gateway readiness are separate operations.
+    """
+    from copy import deepcopy
+    mode="synora_reply_v1:strict"
+    if (not isinstance(old,dict) or not isinstance(new,dict)
+        or set(old)!=set(new) or set(old)!={"providers","bindings","cognition","feedback"}
+        or not isinstance(provider,str) or not provider):
+        raise ValueError("explicit existing feedback configurations required")
+    if (not isinstance(old["providers"],dict) or not isinstance(new["providers"],dict)
+        or provider not in old["providers"] or provider not in new["providers"]):
+        raise Conflict("existing provider required")
+    a,b=old["providers"][provider],new["providers"][provider]
+    keys={"kind","socket","model","max_tokens"}
+    if (not isinstance(a,dict) or not isinstance(b,dict)
+        or a.get("kind")!="shared" or b.get("kind")!="shared"
+        or set(a) not in (keys,keys|{"decision_envelope"})
+        or set(b) not in (keys,keys|{"decision_envelope"})
+        or ("decision_envelope" in a)==("decision_envelope" in b)
+        or any(x.get("decision_envelope",mode)!=mode for x in (a,b))):
+        raise Conflict("only adding or removing the validated strict shared capability is permitted")
+    stripped_old,stripped_new=deepcopy(old),deepcopy(new)
+    for cfg in (stripped_old,stripped_new):cfg["providers"][provider].pop("decision_envelope",None)
+    if Activation.fingerprint(stripped_old)!=Activation.fingerprint(stripped_new):
+        raise Conflict("unrelated configuration changes forbidden")
+    if provider not in old["bindings"].values():
+        raise Conflict("provider must be an existing ordinary chat binding")
+    before,after=Activation.fingerprint(old),Activation.fingerprint(new)
+    action="envelope_enable" if "decision_envelope" in b else "envelope_disable"
+    path=Path(db_path).expanduser().resolve()
+    if not path.is_file():raise FileNotFoundError("existing chat database required")
+    with activation_lock(path,exclusive=True):
+        store=Store(path)
+        with store.transaction() as db:
+            row=db.execute("SELECT * FROM chat_activation WHERE singleton=1").fetchone()
+            if row is None or row["consumer"]!=CONSUMER or row["fingerprint"]!=before:
+                raise Conflict("existing activation fingerprint differs")
+            cursor=db.execute("SELECT cursor FROM event_consumers WHERE name=?",(CONSUMER,)).fetchone()
+            tail=db.execute("SELECT coalesce(max(seq),0) FROM events").fetchone()[0]
+            if cursor is None or cursor[0]!=tail or cursor[0]<row["baseline"]:
+                raise Conflict("chat queue must be drained before transition")
+            if db.execute("SELECT 1 FROM event_deliveries WHERE status!='done' LIMIT 1").fetchone():
+                raise Conflict("unresolved chat delivery")
+            if _table(db,"chat_live") and db.execute("SELECT 1 FROM chat_live WHERE expires>? LIMIT 1",(time.time(),)).fetchone():
+                raise Conflict("live worker lease has not ended")
+            if _table(db,"chat_cognition_choices") and db.execute("SELECT 1 FROM chat_cognition_choices WHERE status='selected' LIMIT 1").fetchone():
+                raise Conflict("unresolved cognition selection")
+            scope=old["feedback"]
+            if _private_check(old,scope):
+                raise Conflict("unresolved feedback")
+            # Inspect every configured private space, not only the changed provider.
+            root=Path(old["cognition"]["root"])
+            for ident in old["bindings"]:
+                if not re.fullmatch("[0-9a-f]{32}",ident):
+                    raise Conflict("invalid private identity")
+                member=db.execute("SELECT kind FROM chat_members WHERE id=?",(ident,)).fetchone()
+                if member is None or member[0]!="ai":raise Conflict("invalid AI binding")
+                private=root/(ident+".sqlite3")
+                info=private.lstat()
+                if not stat.S_ISREG(info.st_mode) or info.st_nlink!=1 or info.st_uid!=os.geteuid() or info.st_mode&0o077:
+                    raise PermissionError("private cognitive database required")
+                with closing(sqlite3.connect(private.as_uri()+"?mode=ro",uri=True)) as k:
+                    k.execute("BEGIN")
+                    if _table(k,"model_calls") and k.execute("SELECT 1 FROM model_calls WHERE status!='done' LIMIT 1").fetchone():
+                        raise Conflict("unresolved private model call")
+                    if _table(k,"chat_observation_intake") and k.execute("SELECT 1 FROM chat_observation_intake WHERE status='pending' LIMIT 1").fetchone():
+                        raise Conflict("unresolved observation intake")
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_activation_transitions(
+                seq INTEGER PRIMARY KEY AUTOINCREMENT, old_fingerprint TEXT NOT NULL,
+                new_fingerprint TEXT NOT NULL, mode TEXT NOT NULL, baseline INTEGER NOT NULL,
+                cursor INTEGER NOT NULL, unresolved_feedback INTEGER NOT NULL, created REAL NOT NULL)""")
+            seq=db.execute("INSERT INTO chat_activation_transitions(old_fingerprint,new_fingerprint,mode,baseline,cursor,unresolved_feedback,created) VALUES(?,?,?,?,?,0,?)",
+                (before,after,action,row["baseline"],cursor[0],time.time())).lastrowid
+            db.execute("UPDATE chat_activation SET fingerprint=? WHERE singleton=1",(after,))
+            return {"transition":seq,"mode":action,"baseline":row["baseline"],
+                    "cursor":cursor[0],"unresolved_feedback":0,"fingerprint":after}
+
 def main():
     p=argparse.ArgumentParser(description="Offline feedback activation transition; both services must be stopped")
     p.add_argument("--db",required=True)
@@ -142,9 +223,11 @@ def main():
     p.add_argument("--new-config",required=True)
     p.add_argument("--services-stopped",action="store_true",required=True,
                    help="Operator confirms web, worker and other trusted producers are stopped")
+    p.add_argument("--decision-envelope-provider",help="Switch only this existing shared provider strict capability")
     a=p.parse_args()
     old=json.loads(Path(a.old_config).read_text(encoding="utf-8"))
     new=json.loads(Path(a.new_config).read_text(encoding="utf-8"))
-    print(json.dumps(transition_feedback(a.db,old,new)),flush=True)
+    result=transition_envelope(a.db,old,new,a.decision_envelope_provider) if a.decision_envelope_provider else transition_feedback(a.db,old,new)
+    print(json.dumps(result),flush=True)
 if __name__=="__main__":
     main()
