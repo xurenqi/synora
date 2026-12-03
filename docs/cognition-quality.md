@@ -1923,3 +1923,57 @@ then decide whether independent semantic review and fresh bounded live
 evaluation are justified. Do not resend frozen real cases. Production
 5b5983bd/v1 default frozen, no deployment, migration or permission
 expansion. Server-side documentation remains unsynchronized.
+
+
+## Multi-pair vocabulary semantic boundaries — 2026-12-03
+
+Added characterization-only tests/test_vocabulary_multi_pair_boundaries.py,
+commit 514d9154940c9038062a6b863109500ac2a38b77, blob
+6b7ce7b5e40f9bbb7cbada0b157162c75fc4a54f. No core module, wire
+contract, authorization or production changes.
+
+Actual isolated job ee1b0b4d-a34b-42fd-bf2e-0d7794e7dd1e
+succeeded/exit0, workspace /home/ubuntu/synora-discovery-multipair.BIzcfh.
+Ten new characterization tests passed (0.249s), zero external model
+calls, five formal services active. Both wire variants accept consistent
+multi-value dimension aliases, including reversed item order, and
+multiple values of one new dimension. Reject incompatible alias
+destinations and a new dimension colliding with a dimension alias,
+including reversed item order. A mixed uncertain/certain proposal can
+incidentally map an uncertain pair via a global dimension alias;
+the whole result stays uncertain, and the impact entrypoint refuses
+partial application. Do not silently apply just the apparently certain
+subset. A combined new dimension alias plus new canonical value for
+one pair is not expressible under the current contract; safe abstention
+is available. Ambiguous offered alias destinations can yield two
+different structurally valid candidates with the very same quote
+(e.g. reader:audit -> audience:audit versus purpose:audit).
+The latter is semantically wrong in the explicit synthetic observation,
+despite passing structural and quote membership checks.
+
+Integrated fixture tests show a valid vocabulary extension may commit
+even though normalization of the originating claim's entire condition
+combination later produces a contradiction. The bound claim application
+blocks that claim, but the already approved vocabulary revision remains;
+the stages are separate transactions. When each individual pair is
+already mapped and only the combination is contradictory, discovery
+does not call the model; claim application is blocked. These are
+observed boundaries, not proof of model semantic accuracy. No change
+to the current diagnostic label unmapped_claim_scope, which covers
+both unknown and contradictory scopes.
+
+Next: prioritize detached, bounded independent semantic review of
+actual candidate mappings and entire originating claim scope against
+exact observation/evidence, rather than further bookkeeping or relaxing
+validation. Design explicit reject/uncertain/agree dispositions and
+evidence-linked rationale; never equate reviewer agreement with authority.
+Reuse existing trusted approval and transaction boundaries; first
+offline synthetic adversarial assessment, especially plausible wrong
+aliases, incomplete evidence, mutually dependent pairs and contradiction
+after normalization. Assess whether an independent model reviewer is
+useful enough to justify a separately bounded paid experiment; no
+per-chat calls or automatic production approvals. Existing combined
+alias/new-value expressibility and separate transaction behavior remain
+explicit limitations. No reruns of frozen paid cases, deployment,
+migration or expanded permissions; production 5b5983bd and v1 default
+remain frozen. Server-side documentation remains unsynchronized.
