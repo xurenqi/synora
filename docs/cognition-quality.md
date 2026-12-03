@@ -1874,3 +1874,52 @@ historical receipts. Then address multi-pair and independent semantic
 review, only if justified. No new paid calls required for those offline
 checks. Production 5b5983bd and v1 default remain frozen; no deployment,
 migration or permission expansion. Server documentation unsynchronized.
+
+
+## Transaction-bound discovery source verification — 2026-12-03
+
+Shared impact transaction refactor eb52900fb72aeca12da5b7b91304b613dff43dc5,
+source-bound discovery commit 81372fa9a2b4d88d7ca77a0696961a8f62f06b24,
+tests 6da55bd4f72a5fda233f4fe7310fbdd8a2d0438c.
+VocabularyDiscovery.commit_impact is an opt-in trusted entrypoint.
+Within the existing private Store write transaction, verify the separately
+approved impact digest and matching source event, rebuild the original
+native admission, discovery request fingerprint and completed candidate,
+and compare the exact discovery result hash against the approved evidence.
+Recompute all-target impact and vocabulary head, reuse shared
+VocabularyImpactReview._commit_prepared for atomic revision/head/audit
+writes and repeated authorization checks. The impact event records a
+verified_discovery marker (contract, source/admission events, result
+digest, slot and wire contract). Legacy preview shape and ordinary
+impact receipt format preserved. No schema/ledger additions, new
+model calls, model-supplied authority or automatic semantic approval.
+Repeated stale impact approval rejected without another write; old
+historical review/event/snapshot retained after later extension.
+
+Actual isolated job 7cea918e-855d-434d-a895-6f83740f45ab succeeded/exit0,
+workspace /home/ubuntu/synora-discovery-source.LJ6nf9.
+Source blobs 11f2c8178951692e4936271582356ca482e8f335,
+ef458ada9a60e19c36e4c903d7e4d91703ba46a3; tests
+56d6a4a05c105ab775ae1b01c62e9c7494e839a7.
+10 new source-bound tests pass (1.038s): audit failure rollback,
+otherwise-valid changed discovery result, fingerprint mismatch, changed
+native result, revoked admission, stale vocabulary, new target, wrong
+source/digest/authorization including prewrite revocation, history and
+subsequent claim application, compact-v1 compatibility and cross-wire
+rejection. Nine existing impact tests rerun because the transaction
+helper changed, all pass (0.624s). Five formal services active, zero
+external API calls, no deployment, production data or permission changes.
+
+Limitations: fixture model responses, not live autonomous semantic
+review. Legacy direct trusted impact commit remains available, so source
+verification is not yet a mandatory production gate; database-local
+consistency is not protection against full privileged DB compromise.
+Vocabulary and later claim application remain separate transactions.
+Next prioritize multi-pair semantic boundary assessment: ambiguous
+candidate targets, partially uncertain sets, mutually incompatible
+alias proposals and conflicting normalized conditions. Reuse current
+contracts, do not add bookkeeping layers. First offline characterization,
+then decide whether independent semantic review and fresh bounded live
+evaluation are justified. Do not resend frozen real cases. Production
+5b5983bd/v1 default frozen, no deployment, migration or permission
+expansion. Server-side documentation remains unsynchronized.
