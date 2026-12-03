@@ -1153,3 +1153,58 @@ investigate how to expose canonical known dimensions to the model and
 handle new terms without forcing a closed ontology or silently mapping
 uncertain meanings. Do not modify the frozen comparison or rescore its
 original failure. Production 5b5983bd remains frozen.
+
+
+## Completed frozen paired scope challenge — 2026-12-03
+
+Remaining S01/S03/S04 staging 8dc5447a-c234-4a0e-aaa4-d3a7346df5f0 exit0.
+Six fixed requests, driver SHA256
+9c5167228ca4d6b87f773c86c1f094167841aee7a01e63e15e3df098b3c9e3dc,
+host copy 84c5357520e7cc604c1c9448b860b325915e33897615f4c5ad35c6aff62d4621.
+Maintenance b336bbcc-11c9-467f-b144-a1e445c46492 exit0, all six returned
+without retry; production cursor 59/private calls 27 unchanged,
+backup /home/ubuntu/synora-chat/data/scope-remaining-before.m4NhdB,
+temporary grant/override removed, original host and all five services
+restored. No production deployment or claim application.
+
+Readback f4c03c40-6f48-4082-8e39-ce71442ad046 exit0 and detached semantic
+review cbad03bf-018f-4b50-9419-669b598c9cf5 exit0.
+S03 both pass: replace only international subtitle exception, retain
+default Chinese, exclude temporary no-subtitle request. S04 both pass:
+no_change, no edits for repeated or temporary information.
+S01 both fail: close still-valid mobile portrait rule and introduce
+non-navigation as an equality-valued condition. Scope-v2 additionally
+replaces unchanged general default and widens mobile landscape rule.
+Frozen vocabulary blocks all four S01 probes in both arms. Separate
+post-hoc expanded-vocabulary diagnostic (not a synonym mapping) includes
+navigation, non-navigation, browse and printing: browse and printing
+incorrectly resolve to landscape in both arms. Equality-valued
+non-navigation is not an open-world complement. Reject both proposals;
+do not reinterpret their conditions or alter original receipts.
+Correct minimal effect: retain both existing rules and add the
+mobile+navigation exception.
+
+Full five-pair summary:
+v1 format 5/5, semantic 4/5, frozen retrieval 8/17, reviewed-alias
+diagnostic 13/17; 7564 input + 797 output = 8361 tokens.
+scope-v2 format 5/5, semantic 4/5, frozen retrieval 8/17, reviewed-alias
+diagnostic 13/17; 8449 input + 835 output = 9284 tokens.
+Total 10 real calls, 17645 tokens (10643 this batch), no retries.
+Scope-v2 adds 177 input tokens per call and 11.04% total usage, no
+aggregate quality improvement in this small developer-authored sample.
+S05 semantic success remains distinct from the frozen retrieval failure;
+post-hoc alias diagnostic does not replace primary results.
+Review SHA256 aeedd5d3ab1c5511604e7ca1c83f822f5c82432b4881a95eb339707bc72285dd;
+summary SHA256 8890b9fa482aaa3a386bef98600055a3bdada1d09901fe53560990df41f13ac2.
+Files at /home/ubuntu/synora-scope-challenge.MhSAyD/pairs-s01-s03-s04/semantic-review.json
+and parent paired-evaluation-summary.json. Original ten results preserved.
+No inference/application ledger or OS reboot claim for detached previews.
+
+Decision: retain v1 as default; no promotion of scope-v2 on this evidence.
+Next research: minimal-change and scope-preservation policy, reviewed
+canonical condition vocabulary lifecycle, explicit unknown dimensions and
+safe conflict handling. Prefer deterministic safeguards and existing
+ScopeVocabulary over longer prompts or extra classifier calls. First
+offline design and replay of existing outputs, no more paid calls on
+these frozen cases; new held-out validation only after a distinct
+candidate is defined. Formal version 5b5983bd remains frozen.
