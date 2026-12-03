@@ -132,3 +132,88 @@ class MigrationTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(result.returncode,0,result.stderr)
         self.assertEqual(json.loads(result.stdout)["mode"],"enable")
         self.activation.require(self.consumer,self.new)
+
+
+    def envelope_configs(self):
+        old=copy.deepcopy(self.new)
+        old["providers"]["one"]={"kind":"shared","socket":str(self.root/"socket"),"model":"fixture","max_tokens":128}
+        new=copy.deepcopy(old)
+        new["providers"]["one"]["decision_envelope"]="synora_reply_v1:strict"
+        # Synthetic offline fixture: no provider calls have been made.
+        with self.store.transaction() as db:
+            db.execute("UPDATE chat_activation SET fingerprint=?",(Activation.fingerprint(old),))
+        return old,new
+
+    async def test_envelope_roundtrip_preserves_history_grants_and_private_state(self):
+        from synora.activation_migration import transition_envelope
+        from synora.chat_choices import ChatChoices
+        from synora.chat_autonomy import Autonomy
+        old,new=self.envelope_configs()
+        choices=ChatChoices(self.chat,{"room":self.room,"human":self.human,"after_chat_event":0,"principals":["a","b"]},self.ai)
+        a=Autonomy(choices);a.set_enabled(self.room,self.human,True)
+        with self.store.transaction(write=False) as db:
+            grants=[tuple(r) for r in db.execute("SELECT * FROM chat_autonomy_grants")]
+        prior=self.snapshot();state=self.cap.get(self.state["id"])
+        result=transition_envelope(self.path,old,new,"one")
+        self.assertEqual((result["mode"],result["baseline"],result["cursor"]),("envelope_enable",1,1))
+        self.activation.require(self.consumer,new)
+        with self.assertRaises(Conflict):self.activation.require(self.consumer,old)
+        self.assertEqual(transition_envelope(self.path,new,old,"one")["mode"],"envelope_disable")
+        self.assertEqual(self.snapshot(),prior)
+        self.assertEqual(self.cap.get(self.state["id"]),state)
+        with self.store.transaction(write=False) as db:
+            self.assertEqual([tuple(r) for r in db.execute("SELECT * FROM chat_autonomy_grants")],grants)
+            self.assertEqual([r[0] for r in db.execute("SELECT mode FROM chat_activation_transitions ORDER BY seq")],
+                             ["envelope_enable","envelope_disable"])
+
+    async def test_envelope_rejects_unrelated_config_and_non_strict_modes(self):
+        from synora.activation_migration import transition_envelope
+        old,new=self.envelope_configs();prior=self.snapshot()
+        for k,v in (("model","different"),("max_tokens",256),("socket","/different"),
+                    ("decision_envelope","synora_reply_v1:forced"),("decision_envelope",None)):
+            bad=copy.deepcopy(new);bad["providers"]["one"][k]=v
+            with self.assertRaises(Conflict):transition_envelope(self.path,old,bad,"one")
+        for k,v in (("bindings",{self.ai:"two"}),("feedback",{}),("cognition",{"root":"/different","rooms":{}})):
+            bad=copy.deepcopy(new);bad[k]=v
+            with self.assertRaises(Conflict):transition_envelope(self.path,old,bad,"one")
+        with self.assertRaises(Conflict):transition_envelope(self.path,new,old,"one")
+        self.assertEqual(self.snapshot(),prior)
+
+    async def test_envelope_lease_lock_and_undrained_events(self):
+        from synora.activation_migration import transition_envelope
+        old,new=self.envelope_configs()
+        with activation_lock(self.path):
+            with self.assertRaises(Conflict):transition_envelope(self.path,old,new,"one")
+        with self.store.transaction() as db:
+            db.execute("CREATE TABLE chat_live(expires REAL)")
+            db.execute("INSERT INTO chat_live VALUES(?)",(time.time()+60,))
+        with self.assertRaises(Conflict):transition_envelope(self.path,old,new,"one")
+        with self.store.transaction() as db:db.execute("UPDATE chat_live SET expires=0")
+        self.chat.send(self.room,self.human,"queued","queued-envelope",target=self.ai)
+        with self.assertRaises(Conflict):transition_envelope(self.path,old,new,"one")
+
+    async def test_envelope_blocks_pending_private_receipt_intake_and_selection(self):
+        from synora.activation_migration import transition_envelope
+        from synora.chat_choices import ChatChoices
+        from synora.calls import CallLedger
+        old,new=self.envelope_configs()
+        path=self.root/"private"/(self.ai+".sqlite3")
+        st=Store(path);CallLedger(st)
+        with st.transaction() as db:
+            seq=db.execute("SELECT max(seq) FROM events").fetchone()[0]
+            db.execute("INSERT INTO model_calls VALUES(?,?,?,?,?,'uncertain',NULL,?,NULL)",
+                       (seq,"one","room-reply","fixture","fixture",time.time()))
+        with self.assertRaises(Conflict):transition_envelope(self.path,old,new,"one")
+        with st.transaction() as db:
+            db.execute("DELETE FROM model_calls")
+            db.execute("CREATE TABLE chat_observation_intake(status TEXT)")
+            db.execute("INSERT INTO chat_observation_intake VALUES('pending')")
+        with self.assertRaises(Conflict):transition_envelope(self.path,old,new,"one")
+        with st.transaction() as db:db.execute("DELETE FROM chat_observation_intake")
+        choices=ChatChoices(self.chat,{"room":self.room,"human":self.human,"after_chat_event":0,"principals":["a"]},self.ai)
+        with self.store.transaction() as db:
+            message=db.execute("SELECT seq FROM chat_messages LIMIT 1").fetchone()[0]
+            event=db.execute("SELECT seq FROM events LIMIT 1").fetchone()[0]
+            db.execute("INSERT INTO chat_cognition_choices VALUES(?,?,?,'selected')",(message,event,choices.policy_hash))
+        with self.assertRaises(Conflict):transition_envelope(self.path,old,new,"one")
+        self.activation.require(self.consumer,old)
