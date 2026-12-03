@@ -2773,3 +2773,77 @@ A larger authorized candidate-set holdout remains useful for relevance
 and actual token costs only if separately justified; no repeated
 paid S01-S07/C01-C06/H01-H06. Production 5b5983bd/v1 frozen,
 no deployment/migration/permission expansion, server docs unsynced.
+
+
+## Durable structured-claim intake candidate — 2026-12-04
+
+Reuse existing observation intake and claim application tables; no new
+queue or schema migration. ClaimApplication transaction-bound _admit
+extracted without changing admission semantics at
+2891834e4b83121ac058dcadb1ebe960528b6c28, blob
+fd562f8c9312acbe2c04824a9d186e4f9690d0ea.
+ChatObservationQueue common initialization and versioned intake mode
+guard at db32ceca8def13753f3a23002f8a0328cd4b7c73, blob
+cc5488793c7549e1bfd367000518ef48b39c172f; legacy policy hashes and
+normal behavior retained. New ClaimChatIntake
+synora/claim_chat_intake.py 7f334b555e0a9385f30bb1093020ecefa8a8bca1,
+automatic authorization reopen fix eb4e408253695fe83b34b7448655353383e6e4fc,
+final blob d397cae4abd5bd8aff938ddd259e45f39d897e17. Explicit trusted
+policy binds existing chat consent, private identity, dedicated
+claim target and source. Versioned policy hash prevents updated
+legacy and structured queues consuming one another's observations,
+without changing schema. No legacy worker is scheduled by this adapter;
+direct external privileged mutation is not prevented by the mode guard.
+
+Existing capture_selected and source checks reused. Autonomous source
+requires matching persisted yes decision, generation, original human
+message and published reply route; missing autonomy object fails closed.
+Explicit manually selected messages retain existing permission behavior.
+Claim admission and queue status commit in the same private transaction.
+One unresolved admitted item blocks subsequent admissions; existing
+claim preview, exact digest and explicit trusted approval are required.
+Revocation/expiry causes terminal refusal on drain, no state write.
+Existing applied/no_change/rejected public outcome projection can
+reconcile private terminal receipts after reopening. All applied
+revisions require provenance from this exact queue and selected sources;
+no imported genesis seed, policy migration or structured reset.
+An applied source later revoked can conservatively block further work.
+No additional inference in the candidate queue.
+
+Initial test task f5fa7213-a235-474a-92b7-59de770a56c8 exit1,
+eight setup failures (missing reused open method); consulted operations
+experience database, fixed fixture only at
+5fbd40c1df0040d612293451a7adc3566b04add6,
+test blob 3ae70c8db47023f2f23ac6346962dd5e510dc593.
+Final task af215f9c-ff94-464c-ad45-773d61a65522 succeeded/exit0,
+workspace /home/ubuntu/synora-claim-intake.XDYOsD. Eight new tests
+passed (1.650s), nine original claim application tests (0.494s),
+nine original chat observation tests (1.213s); total 26/26.
+Actual existing serve loop exercised with mock reply and trusted
+fixture review. Verify serial admission across reopen, private commit
+before public metadata reconciliation, exact application replay,
+subsequent reply sees corrected XLSX, rollback after injected admission
+exception, concurrent four-drain deduplication, revocation after
+admission, missing autonomy/tampered decision, mixed legacy intake
+refusal, budget rejection and explicit review digest. Five formal
+services active; zero real API calls; no formal state/deployment change.
+
+Limits: no real reviewer/model-generated edit yet; direct existing
+ClaimApplication review path, not integrated native vocabulary-aware
+review. No durable model reviewer task/uncertain inference recovery
+test in this queue. Test-only one-pass chat subclass still latest-message
+and trusted topic only; real production configuration and state
+provenance on context projection are not integrated. Local transaction
+rollback and object reopen tests, not actual process kill or reboot.
+Cross-database revocation race remains; trusted approval can be wrong.
+Legacy mode guard only applies to updated adapters, not unmodified
+old binaries or arbitrary privileged writes. No automatic write approval.
+
+Next: reuse existing native claim inference/ledger and vocabulary-aware
+review with one admitted queue item, bind exact source/receipt and
+explicit approval; characterize completed and uncertain review recovery
+without resending paid calls. Prioritize minimal integration rather
+than new protocols, then real bounded end-to-end acceptance if justified.
+Do not repeat old paid cases. Formal 5b5983bd/v1 remains frozen,
+no deployment, migration or permission expansion. Server documentation
+not synchronized.
