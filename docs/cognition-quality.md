@@ -211,3 +211,64 @@ automatically converting free text to facts, preserve time and epistemic
 scope. Separate explicit selector tests from actual semantic retrieval.
 Agree a bounded paid evaluation only after runner and budgets are defined;
 do not rerun already paid history. No live integration yet.
+
+
+## Constrained claim edit proposal — 2026-12-03
+
+Fixed candidate bd63700d1b6a81c5624db93462d6e8b77bf46a51 adds
+synora/claim_proposal.py and tests/test_claim_proposal.py. Detached operator
+review session constructs exact two-message input: current/future (not
+expired) reviewed claim fields, latest observation and offset-aware time.
+No evidence IDs, hidden historical text, reference answers, credentials or
+database paths are exported by the input builder. Observation text itself
+must be supplied and reviewed by trusted code in the same scope. Prompt asks
+for minimal edits, explicit scope/time and attribution, and no invented
+sources. Parser accepts exactly no_change:true or a list of 1–8 add/close
+edits, max 16384 output bytes, rejects duplicate JSON keys, extra authority
+fields, unknown actions, unknown/nonvisible closure IDs, repeated closure,
+retroactive changes, invalid timestamps or claim fields. Input max 32768
+bytes; no silent truncation. Exact logical overlap and atomic effects reuse
+ClaimView rather than duplicate its rules.
+
+Preview applies the proposal to a detached copy; exact preview digest binds
+input hash and before/after states. Trusted explicit approval and unchanged
+base state required; old/replaced/invalidated preview and consumed session
+cannot apply. Returned results are defensive copies. No-change leaves
+revision and source cursor untouched. Only a pre-existing next applied
+observation-linked revision can advance this experimental projection.
+This is NOT a mechanism for creating a real applied feedback receipt, and
+approval does not grant any new production authority. Source is the already
+audited revision; caller must verify observation/receipt scope and semantic
+grounding. Structural validity does not prove that a proposed claim is
+true or that an exclusion is justified. No model call, background scheduler,
+new database, tool registration or production write. Expired claims are
+omitted from prompt; future pending records and already scheduled closures
+retain previous ClaimView limitations. No model-authored source links.
+
+Server task 292a0681-e2eb-4ee2-8380-4e388d6ce758 ran 8 new proposal
+tests and 8 existing view regression tests, all passed. The overall task
+exit1 was AFTER tests, at missing legacy global document path
+/opt/mio-core/docs/AI_CONTEXT.md. Workspace
+/home/ubuntu/synora-claim-proposal.6JgW2f. Independent read-only task
+231679bb-db82-4d7c-b612-dc7ebd376336 exit0 verified all five services active,
+both Web and Worker remain 5b5983bd, and the checked /opt/mio-core,
+ /home/ubuntu/mio-core and /home/ubuntu/.local/share/mio-core document
+directories do not exist on the Tencent host; no global AI_CONTEXT.md or
+CHANGELOG.md at the Synora application root either. The plugin returns
+older legacy guide text; its designated global doc location could not be
+verified on current host. Experience database checked. Do not recreate
+or overwrite guessed global docs, or access retired Singapore server.
+Global documentation sync remains unresolved; project continuation and
+specialist documentation are the current verified record.
+
+Next: build an isolated paired evaluation runner from v1 independent
+synthetic cases. Define reviewed pre-state projection without fabricating
+applied provenance (separate synthetic benchmark state), use actual
+observation/feedback receipts for model-generated experimental updates,
+and compare current whole-state output and claim proposals on identical
+input observations. Explicitly distinguish pre-application proposal quality
+from already-applied historical projection. Fixed model/budget, bounded
+number of paid requests, no extra classifier or retries, no production
+access. A first small paired subset can precede full 18-case evaluation.
+No actual model semantic scores yet; all 18 remain unknown. Production
+unchanged, zero additional paid calls.
