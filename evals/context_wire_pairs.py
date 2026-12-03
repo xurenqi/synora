@@ -7,6 +7,9 @@ this compares full alternatives, not a single causal variable.
 """
 import asyncio
 import json
+import sqlite3
+from contextlib import closing
+from urllib.error import HTTPError
 from pathlib import Path
 from datetime import datetime,timezone
 from synora.claim_context import ScopedClaimContext
@@ -56,13 +59,49 @@ def seed(root):
 def adapters(app,v):
     ctx=ScopedClaimContext(app,v)
     return {"legacy":ContextRequest(ctx),"handles":HandleContextRequest(ctx)}
-def plan(root,meta):
+ORIGINAL=Path("/home/ubuntu/synora-context-pairs.Moyn72/trial")
+ORIGINAL_PLAN="ba0f7e704eb4f8db50af28f036067c6b02b90dc40f7bcc67cdce5a82ead903c5"
+ORIGINAL_REF="f0c4768dd9a0db6629a04d30b55e62db2e4a786f123691f577b2b8588721cec9"
+EXCLUDED=("H01-legacy","H01-handles","H02-handles")
+def source_boundary():
+    p=read(ORIGINAL/"plan.json");r=read(ORIGINAL/"references.json");b=read(ORIGINAL/"batch-result.json")
+    assert _digest(p)==ORIGINAL_PLAN and _digest(r)==ORIGINAL_REF and r==cases()
+    assert b=={"plan":ORIGINAL_PLAN,"rows":[{"id":EXCLUDED[0],"status":"returned","calls":1},{"id":EXCLUDED[1],"status":"returned","calls":1},{"id":EXCLUDED[2],"status":"uncertain","calls":2}],"calls":4,"state_unchanged":True}
+    assert {x.name for x in ORIGINAL.glob("H*-started.json")}=={i+"-started.json" for i in EXCLUDED}
+    assert {x.name for x in ORIGINAL.glob("H*-result.json")}=={i+"-result.json" for i in EXCLUDED}
+    assert not grant_active(Path("/etc/synora-model-access/context-pairs-"+ORIGINAL_PLAN))
+    dbs=list((ORIGINAL/"private").glob("*.sqlite3"));assert len(dbs)==1
+    with closing(sqlite3.connect(dbs[0].as_uri()+"?mode=ro",uri=True)) as db:
+        assert db.execute("PRAGMA quick_check").fetchone()[0]=="ok"
+        assert db.execute("SELECT status,count(*) FROM model_calls GROUP BY status ORDER BY status").fetchall()==[("done",3),("uncertain",1)]
+    answer=read(ORIGINAL/(EXCLUDED[2]+"-answer-plan.json"))
+    assert not any("json" in m["content"].lower() for m in answer["messages"])
+    return {"source_plan":ORIGINAL_PLAN,"source_reference":ORIGINAL_REF,"source_batch":_digest(b),
+            "excluded":list(EXCLUDED),"answer_prompt_json_keyword_fix":True}
+def failure_category(exc):
+    # Fixed classes only, no exception message, traceback, body, or headers.
+    if isinstance(exc,HTTPError):return "http_error"
+    if isinstance(exc,TimeoutError):return "timeout"
+    if isinstance(exc,PermissionError):return "permission"
+    if isinstance(exc,(ValueError,TypeError,KeyError)):return "value_or_contract"
+    if isinstance(exc,RuntimeError):return "runtime"
+    return "other"
+def json_keyword(messages):
+    return any("json" in m["content"].lower() for m in messages)
+def plan(root,meta,*,continuation=False):
     _,_,app,v=open_state(root,meta);a=adapters(app,v);rows=[]
     for index,c in enumerate(cases()):
         for arm in (("legacy","handles") if index%2==0 else ("handles","legacy")):
             p=a[arm].prepare(c["message"],meta["at"],authorize=yes)
-            rows.append({"id":c["id"]+"-"+arm,"case":c["id"],"arm":arm,"first":p,"payload":payload(p["messages"])})
-    return {"mode":"paired_context_wires","model":MODEL,"max_calls":2*len(rows),"max_tokens":512,"meta":meta,"requests":rows}
+            i=c["id"]+"-"+arm
+            if continuation and i in EXCLUDED:continue
+            rows.append({"id":i,"case":c["id"],"arm":arm,"first":p,"payload":payload(p["messages"])})
+    p={"mode":"paired_context_wires","model":MODEL,"max_calls":2*len(rows),"max_tokens":512,"meta":meta,"requests":rows}
+    if continuation:
+        p["continuation"]=source_boundary()
+        original=read(ORIGINAL/"plan.json")
+        assert rows==[r for r in original["requests"] if r["id"] not in EXCLUDED]
+    return p
 def reference_first(c,r):
     arm=r["arm"];p=r["first"]
     if c["decision"]=="reply":
@@ -78,18 +117,28 @@ def reference_first(c,r):
 def rows_of(r,arm):
     if r["status"]!="lookup":return []
     return [x["projection"] for x in r["projection"]] if arm=="handles" else [r["projection"]]
-def stage(root):
+def stage(root,*,continuation=False):
     root.mkdir(mode=0o700)
-    meta=seed(root);p=plan(root,meta);refs=cases();by={c["id"]:c for c in refs}
+    if continuation:
+        source_boundary()
+        meta=read(ORIGINAL/"plan.json")["meta"]
+        (root/"private").mkdir(mode=0o700)
+        sources=[ORIGINAL/"chat.db",*sorted((ORIGINAL/"private").glob("*.sqlite3"))]
+        for src in sources:
+            dst=root/src.relative_to(ORIGINAL)
+            with closing(sqlite3.connect(src.as_uri()+"?mode=ro",uri=True)) as a,closing(sqlite3.connect(dst)) as b:
+                a.backup(b);assert b.execute("PRAGMA quick_check").fetchone()[0]=="ok"
+    else:meta=seed(root)
+    p=plan(root,meta,continuation=continuation);refs=cases();by={c["id"]:c for c in refs}
     _,_,app,v=open_state(root,meta);a=adapters(app,v)
     for r in p["requests"]:
         c=by[r["case"]];arm=r["arm"];request=a[arm]
-        assert not any(x in encode(r["payload"]) for x in CODES)
+        assert not any(x in encode(r["payload"]) for x in CODES) and json_keyword(r["first"]["messages"])
         first=reference_first(c,r)
         result=request.resolve(first,c["message"],meta["at"],expected_request_sha256=r["first"]["request_sha256"],authorize=yes)
         if c["decision"]=="reply":assert result["status"]=="reply" and result["remember"] is c["remember"]
         else:
-            assert result["status"]=="lookup"
+            assert result["status"]=="lookup" and json_keyword(result["messages"])
             claims=[x for pr in rows_of(result,arm) for x in pr["claims"]]
             assert all(x in encode(claims) for x in c["required"])
             assert "松石28" not in encode(claims)
@@ -109,7 +158,7 @@ async def run(root,expected,ref_digest,complete):
     if not grant_active(grant):raise PermissionError("explicit isolated trial grant required")
     _private_dir(root);p=read(root/"plan.json");refs=read(root/"references.json")
     assert _digest(p)==expected and _digest(refs)==ref_digest and refs==cases()
-    assert p==plan(root,p["meta"])
+    assert p==plan(root,p["meta"],continuation="continuation" in p)
     meta=p["meta"];_,_,app,v=open_state(root,meta);a=adapters(app,v)
     def authorize():return grant_active(grant)
     _save(root/"batch-started.json",{"plan":expected,"reference":ref_digest})
@@ -121,12 +170,16 @@ async def run(root,expected,ref_digest,complete):
         c=by[r["case"]];i=r["id"];arm=r["arm"];request=a[arm];n=provider.count
         seq=app.store.emit("experiment.context.pair",{"id":i,"plan":expected,"request":r["first"]["request_sha256"]},"fixture")
         _save(root/(i+"-started.json"),{"event":seq,"request":r["first"]["request_sha256"]})
+        first=None;resolved=None;usage=[];stage_name="first"
         try:
+            assert json_keyword(r["first"]["messages"])
             first=await rt.respond(provider.name,r["first"]["messages"],event_seq=seq,slot="context-first-v1")
+            usage=[first.usage];stage_name="resolve"
             resolved=request.resolve(first.text,c["message"],meta["at"],expected_request_sha256=r["first"]["request_sha256"],authorize=authorize)
             final=resolved;usage=[first.usage]
             if resolved["status"]=="lookup":
-                assert authorize()
+                assert authorize() and json_keyword(resolved["messages"])
+                stage_name="answer"
                 _save(root/(i+"-answer-plan.json"),{"request":resolved["answer_request_sha256"],"messages":resolved["messages"]})
                 answer=await rt.respond(provider.name,resolved["messages"],event_seq=seq,slot="context-answer-v1")
                 usage.append(answer.usage)
@@ -134,8 +187,12 @@ async def run(root,expected,ref_digest,complete):
                     expected_request_sha256=r["first"]["request_sha256"],expected_answer_sha256=resolved["answer_request_sha256"],authorize=authorize)
             result={"status":"returned","decision":resolved["status"],"contexts":resolved.get("contexts"),
                     "queries":resolved.get("queries"),"projections":rows_of(resolved,arm),"final":final,"usage":usage}
-        except Exception:
-            result={"status":"uncertain"}
+        except Exception as exc:
+            result={"status":"uncertain","stage":stage_name,"failure":failure_category(exc),"usage":usage,
+                    "first_decision":resolved["status"] if resolved is not None else None,
+                    "contexts":resolved.get("contexts") if resolved is not None else None,
+                    "queries":resolved.get("queries") if resolved is not None else None,
+                    "projections":rows_of(resolved,arm) if resolved is not None else []}
         result.update(id=i,case=c["id"],arm=arm,event=seq,calls=provider.count-n,applied=False)
         _save(root/(i+"-result.json"),result);rows.append({"id":i,"status":result["status"],"calls":result["calls"]})
         if result["status"]!="returned":break
@@ -171,7 +228,18 @@ def score(root,expected,ref_digest):
             row.update(decision=d,first_valid=d in ("reply","lookup"),strategy_match=decision_ok,final_valid=valid,
                        answer_markers_match=markers,remember_match=remember,extra_claims=extras,usage=usage,usage_complete=complete)
             print(r["id"],d,int(decision_ok),int(valid),int(markers),int(remember),extras,r["calls"])
-        else:row["decision"]="uncertain"
+        else:
+            row["decision"]="uncertain";row["first_valid"]=r.get("first_decision") in ("reply","lookup")
+            row["first_decision"]=r.get("first_decision");row["failure"]=r.get("failure");row["stage"]=r.get("stage")
+            if r.get("first_decision")=="lookup":
+                scope_match=(r["queries"]==c["queries"] if arm=="handles" else r["contexts"]=={q["topic"]:q["conditions"] for q in c["queries"]})
+                row["strategy_match"]=c["decision"] in ("lookup","lookup_or_clarify") and scope_match
+                wanted={(q["topic"],q["key"]) for q in c["queries"]}
+                row["extra_claims"]=sum((x["topic"],x["key"]) not in wanted for pr in r["projections"] for x in pr["claims"])
+            for u in r.get("usage",[]):
+                vals=[u.get(k) for k in ("prompt_tokens","completion_tokens","total_tokens")]
+                if all(type(x) is int and x>=0 for x in vals):row["usage"]=[a+b for a,b in zip(row["usage"],vals)]
+            print(r["id"],"UNCERTAIN",row["stage"],row["failure"])
         out.append(row)
     summary={"rows":out,"calls":b["calls"],"semantic_review":"lexical_markers_only","applied":False}
     _save(root/"score.json",summary)
@@ -185,6 +253,7 @@ if __name__=="__main__":
     mode=sys.argv[1];root=Path(sys.argv[2])
     assert root.is_absolute() and root.name=="trial" and root.parent.name.startswith("synora-context-pairs.")
     if mode=="stage":stage(root)
+    elif mode=="stage-remaining":stage(root,continuation=True)
     elif mode=="check":
         expected,ref=sys.argv[3:]
         assert _digest(read(root/"plan.json"))==expected and _digest(read(root/"references.json"))==ref
