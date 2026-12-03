@@ -5,8 +5,9 @@ import hashlib
 from .store import Conflict
 
 class ChatChoices:
-    def __init__(self,chat,policy,identity):
+    def __init__(self,chat,policy,identity,*,admit=None):
         self.chat=chat
+        self.admit=admit
         self.store=chat.store
         self.room,self.human,self.identity=policy["room"],policy["human"],identity
         self.after=policy["after_chat_event"]
@@ -47,6 +48,7 @@ class ChatChoices:
                 db.execute("UPDATE chat_cognition_choices SET status='revoked' WHERE message_seq=?",(message_seq,))
                 return {"status":"revoked"}
             self._scope(db,room,human,msg["target"])
+            if self.admit is not None:self.admit(db,self.identity,self.policy_hash)
             if old:
                 if old["policy_hash"]!=self.policy_hash:raise Conflict("choice belongs to another policy")
                 return {"status":old["status"]}
@@ -81,6 +83,7 @@ class ChatChoices:
                 raise Conflict("request reused with changed context choice")
             return
         self._scope(db,room,human,target)
+        if self.admit is not None:self.admit(db,target,self.policy_hash)
         db.execute("INSERT INTO chat_cognition_context VALUES(?,?)",(message_seq,self.policy_hash))
 
     def context_allowed(self,room,human,target,message_seq):
