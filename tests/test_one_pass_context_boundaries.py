@@ -74,7 +74,8 @@ class OnePassBoundaryTests(unittest.TestCase):
             self.add([self.row("key"+str(j),"事实"+str(j)) for j in range(i,min(i+6,33))])
         with self.assertRaises(Conflict):self.project()
     def test_byte_limit_fails_closed_without_dropping_alternatives(self):
-        self.add([self.row("large","甲"*1100),self.row("large","乙"*1100,{"audience":"audit"}),self.row("other","丙"*1000)])
+        self.add([self.row("large","甲"*1100),self.row("large","乙"*1100,{"audience":"audit"})])
+        self.add([self.row("other","丙"*1000)])
         with self.assertRaises(Conflict):self.project()
     def test_remember_true_is_not_an_approval_and_review_can_refuse(self):
         self.add([self.row("format","默认报告使用CSV。")])
