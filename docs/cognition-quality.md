@@ -1104,3 +1104,52 @@ Next: bounded actual paired comparison using independent synthetic fixtures
 and existing approved owner transport; record format, semantic review,
 retrieval, abstention and usage separately. Production remains frozen,
 no new gateway capability or production application.
+
+
+## First real paired scope challenge — S02 and S05, 2026-12-03
+
+Reused frozen plan cf8baae6d4540668822366b64231af7067adc375e99601e5295ea485ebc82d2f
+and candidate 0ec3203d. Staging afe24263-b86e-4b68-8c62-9cb1fefcb555 exit0,
+fixed four requests, missing grant rejected, driver SHA256
+c4a73808a452b724c7305e0d05512e64b129d81b436857191977c4b93a3d000a,
+maintenance copy 4d585780d586890ef5a709c22f9c0f05d2f659fca3593d4a29aff20c77b9e4c9.
+Real bounded maintenance e1ee293f-b078-4d58-8956-7458c7e3f04b exit0,
+all four started and completed (S02 scope-v2/v1, S05 v1/scope-v2),
+no retries. Production metadata unchanged (cursor 59, private calls 27),
+original host restored, separate grant and runtime override removed,
+five services active, backup /home/ubuntu/synora-chat/data/scope-pairs-before.pgyCVO.
+No claim application or production deployment.
+
+Independent readback 69f3a95a-1702-4f04-9b06-a524a5b8a01c exit0:
+all four strict proposals structurally valid. S02 both arms identically
+close only exhibit exception, preserve default and font size, historical
+blue retrievable, three probes pass per arm. S05 both arms identically
+add separate VIP purple rule with ticket_type=vip, retain white default
+and outdoor yellow rule, uncertain label, no invented intersection.
+Frozen vocabulary tier differs from model-generated ticket_type; all
+five S05 probes per arm blocked as unmapped_claim_scope. This is an
+interface vocabulary mismatch rather than an incorrect scope meaning.
+
+Post-hoc explicit reviewed alias diagnostic, 086e79da-639d-44df-8a23-0504b183a163
+exit0: add ticket_type alias of tier only in a detached diagnostic copy
+of the ticket vocabulary, not edit the frozen reference or proposals.
+All five S05 probes per arm then pass, including unresolved intersection,
+unknown context, and ordinary/indoor/outdoor selection. Original receipts
+unchanged; evidence-based reviewer result stored in semantic-review.json,
+SHA256 be4cd6fa7f0d192169db035d2dced84f4589ebe4f6915ca07c1c28fa0d92bb6e.
+Workspace /home/ubuntu/synora-scope-challenge.MhSAyD/pairs-s02-s05.
+Per arm format 2/2, reviewer semantics 2/2, frozen vocabulary retrieval
+3/8, reviewed alias diagnostic 8/8. v1 3067 input + 257 output = 3324;
+scope-v2 3421 input + 257 output = 3678; total 6488 input + 514 output =
+7002 tokens. Scope-v2 adds 177 input tokens per request in this sample,
+10.65% higher total usage; no observed semantic improvement. Two pairs
+are not sufficient to choose a universally superior prompt.
+Results are detached previews, not persistent claim application.
+
+Next: evaluate remaining frozen S01/S03/S04 pairs before revising prompt
+or vocabulary. In parallel design a separately reviewed, versioned
+condition vocabulary lifecycle, preferably reuse existing ScopeVocabulary;
+investigate how to expose canonical known dimensions to the model and
+handle new terms without forcing a closed ontology or silently mapping
+uncertain meanings. Do not modify the frozen comparison or rescore its
+original failure. Production 5b5983bd remains frozen.
