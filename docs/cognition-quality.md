@@ -990,3 +990,38 @@ tests, then one new real integrated native inference and reviewed
 persistent application only after test acceptance and appropriate
 authorization. Do not replay N01. Server specialist docs not synchronized
 this turn; legacy global doc location unresolved.
+
+
+## Native scope-atomic candidate and real semantic rejection — 2026-12-03
+
+Original native bridge at 6a0966735b32ffefdae9b8aa92be9e2a9719f5ee:
+13/13 offline tests passed (job 1f8fdab3-aaf5-4536-b183-584ee80f77c2).
+One new actual DeepSeek strict request completed in an isolated synthetic
+maintenance-manual fixture. The provider combined PDF default and editor
+DOCX exception in one unconditional claim. Actual read-only preview returned
+the same combined rule in ordinary, editor and missing-condition contexts.
+The reviewer rejected application, preserving revision 2 and the original
+call receipt. No automatic correction or replay. Formal service restoration
+and metadata equality independently verified; initial comparison failed
+because a tuple was compared with its JSON list representation.
+
+Opt-in scope-v2 candidate at 4df354e8bdc191c4ee02d77f361190b8dbba2d2f:
+explicit one-scope-per-claim prompt, separate default replacement and
+conditional addition, distinct illustrative domain. Original v1 prompt
+and default request remain byte-compatible. Same native schema, parser,
+call slot, and fingerprint mechanism. No new model-facing capability.
+The changed prompt cannot reuse an old admission or approval. Three
+new offline tests passed (job 4a02a37d-0ce4-474a-b74f-ac390f644c91,
+0.211s), including reviewed synthetic split and reopen with explicit
+scope selection. The original real rejected receipt and review digest
+were read back unchanged, and the revised prompt was not sent.
+
+New independent synthetic backup-retention fixture prepared, job
+40812101-b278-4407-91ee-0cfad5e0666f exit0: default 7 days changes
+to 30 days; audit backup 90 days; encryption unchanged; one-off
+uncompressed copy excluded. Revision 2, source event 6, zero model
+calls, output cap 512. Next: separately authorized one-shot real
+scope-v2 inference, semantic review, exact approved apply only if
+correct, and independent-process persistence/conditional selection.
+No paid call this round; no formal deployment or permission expansion.
+Offline success is not proof that scope-v2 improves actual model semantics.
