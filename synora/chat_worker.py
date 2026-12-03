@@ -99,6 +99,9 @@ async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=
             if state["delivery"] and state["delivery"]["status"]=="uncertain":
                 return {"processed":processed,"state":"uncertain","cursor":state["cursor"]}
             queue=getattr(router,"chat_observations",None)
+            captured=queue.capture_selected() if queue is not None and processed<max_events and not stop.is_set() else None
+            if captured is not None:
+                processed+=1
             intake=queue.drain_one() if queue is not None and processed<max_events and not stop.is_set() else None
             if intake is not None:
                 processed+=1
@@ -106,7 +109,7 @@ async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=
             feedback_receipt=await feedback.poll() if feedback is not None and processed<max_events and not stop.is_set() else None
             if feedback_receipt is not None:
                 processed+=1
-            if receipt is not None or feedback_receipt is not None or intake is not None:
+            if receipt is not None or feedback_receipt is not None or intake is not None or captured is not None:
                 continue
             if not follow:
                 break
@@ -200,8 +203,11 @@ def run_configured(args,parser):
         from .chat_observation import ChatObservationQueue
         if getattr(router,"feedback",None) is None:
             parser.error("chat observation requires activated feedback")
-        router.chat_observations=ChatObservationQueue(router.chat,router.feedback,
-            read_source_policy(args.chat_observation_policy,protected=shared))
+        from .chat_choices import ChatChoices
+        policy=read_source_policy(args.chat_observation_policy,protected=shared)
+        choices=ChatChoices(router.chat,policy,router.feedback.identity)
+        router.chat_observations=ChatObservationQueue(router.chat,router.feedback,policy,choices=choices)
+        router.private.context_reader=router.chat_observations.chat_context
     if args.capture_chat_observation is not None:
         print(json.dumps(router.chat_observations.capture(args.capture_chat_observation)),flush=True)
         return
