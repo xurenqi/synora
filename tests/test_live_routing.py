@@ -215,3 +215,72 @@ class LiveRoutingTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(len(router.private.runtimes[self.a].store.usage()),2)
             finally:
                 stop.set();thread.join(3)
+
+
+    async def test_native_decision_autonomy_only_real_socket(self):
+        from synora.chat_choices import ChatChoices
+        from synora.chat_autonomy import Autonomy
+        from synora.decision_envelope import request_fields
+        from synora.shared_model_gateway import request
+        mode="synora_reply_v1:strict"
+        self.config["providers"]["shared"]["decision_envelope"]=mode
+        calls=[];ordinary=[]
+        def complete(payload):
+            ordinary.append(payload)
+            return {"choices":[{"finish_reason":"stop","message":{"content":"ordinary"}}],"usage":{}}
+        def envelope(payload):
+            calls.append(payload)
+            yes=len(calls)==1
+            return {"choices":[{"finish_reason":"tool_calls","message":{"content":None,
+                "tool_calls":[{"id":"test-call","type":"function","function":{"name":"synora_reply_v1",
+                "arguments":json.dumps({"reply":"native natural reply","remember":yes})}}]}}],
+                "usage":{"total_tokens":20}}
+        with patch("synora.shared_model_gateway.grant_active",return_value=True) as grant:
+            stop,thread=start(self.gwroot,"synthetic",complete,self.grant,peer=lambda *a:True,
+                              envelope_mode=mode,envelope_complete=envelope)
+            try:
+                self.assertTrue(probe(self.gwroot/"provider.sock","synthetic"))
+                self.assertTrue(probe(self.gwroot/"provider.sock","synthetic",envelope=mode))
+                self.assertFalse(probe(self.gwroot/"provider.sock","synthetic",envelope="synora_reply_v1:forced"))
+                self.assertEqual(calls+ordinary,[])
+                router=configure(self.chat,self.config,allow_network=True)
+                choices=ChatChoices(self.chat,{"room":self.other,"human":self.human,"after_chat_event":0,"principals":["shared"]},self.a)
+                auto=Autonomy(choices);choices.autonomy=auto
+                router.autonomy=auto;router.private.autonomy=auto
+                auto.set_enabled(self.other,self.human,True)
+                msg=self.chat.send(self.other,self.human,"new preference","native-yes",target=self.a)
+                event=self.chat.store.events()[-1]
+                receipt=await router.handle(event)
+                self.assertEqual(len(calls),1)
+                self.assertEqual(calls[0]["tools"],request_fields(strict=True)["tools"])
+                self.assertEqual(calls[0]["tool_choice"],request_fields(strict=True)["tool_choice"])
+                self.assertNotIn("response_format",calls[0])
+                self.assertEqual(calls[0]["max_tokens"],128)
+                self.assertEqual(self.chat.history(self.other,self.human)[-1]["body"],"native natural reply")
+                self.assertEqual(choices.next_selection()["message_seq"],msg["seq"])
+                self.assertEqual(await router.handle(event),receipt)
+                self.assertEqual(len(calls),1)
+                msg=self.chat.send(self.other,self.human,"hello","native-no",target=self.a)
+                await router.handle(self.chat.store.events()[-1])
+                self.assertEqual(len(calls),2)
+                self.assertEqual(choices.statuses(self.other,self.human)[0],{"message_seq":msg["seq"],"decision":"no","stage":None})
+                auto.set_enabled(self.other,self.human,False)
+                self.chat.send(self.other,self.human,"ordinary","ordinary",target=self.a)
+                await router.handle(self.chat.store.events()[-1])
+                self.assertEqual(len(ordinary),1);self.assertNotIn("tools",ordinary[0])
+                self.assertEqual(self.chat.history(self.other,self.human)[-1]["body"],"ordinary")
+                # Even the configured provider's explicit ordinary structured route
+                # is unchanged (used by older saved chat requests).
+                p=router.private.runtimes[self.a].providers["shared"]
+                from synora.shared_model_gateway import SharedGatewayProvider
+                await SharedGatewayProvider(p.name,p.model,p.path,max_tokens=p.max_tokens,structured=True).complete_once(
+                    [{"role":"user","content":"legacy"}],request_id="e"*32)
+                self.assertEqual(ordinary[-1]["response_format"],{"type":"json_object"})
+                self.assertNotIn("tools",ordinary[-1])
+                grant.return_value=False
+                self.assertFalse(probe(self.gwroot/"provider.sock","synthetic",envelope=mode))
+                with self.assertRaises((RuntimeError,OSError)):
+                    await asyncio.to_thread(request,self.gwroot/"provider.sock",{"id":"f"*32,"model":"synthetic",
+                        "messages":[{"role":"user","content":"denied"}],"max_tokens":128,"structured":False,"decision_envelope":mode})
+                self.assertEqual(len(calls),2)
+            finally:stop.set();thread.join(3)
