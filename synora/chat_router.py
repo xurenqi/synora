@@ -55,6 +55,8 @@ class ChatRouter:
                 ORDER BY x.seq DESC LIMIT 20""",(m["room"],m["seq"])).fetchall()
             room,message_seq,requester=m["room"],m["seq"],m["sender"]
             target_name=m["target_name"]
+            table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_cognition_context'").fetchone()
+            scoped_reply=bool(table and db.execute("SELECT 1 FROM chat_cognition_context WHERE message_seq=?",(message_seq,)).fetchone())
         messages=[]
         remaining=16000
         for row in rows:
@@ -71,11 +73,11 @@ class ChatRouter:
         if self.live is not None and not self.live.active(target):
             return {"skipped":"AI unavailable before inference"}
         if self.private is not None:
-            reply=await self.private.respond(target,room,message_seq,seq,target_name,messages)
+            reply=await self.private.respond(target,room,message_seq,seq,target_name,messages,requester=requester)
         else:
             reply=await self.runtime.respond(name,messages,event_seq=seq,slot="room-reply")
         # Posting is separately idempotent. No automatic target on an AI reply.
-        posted=self.chat.send(room,target,reply.text,"ai-event-"+str(seq),message_seq,required_member=requester)
+        posted=self.chat.send(room,target,reply.text,"ai-event-"+str(seq),message_seq,required_member=requester,exact_members=(requester,target) if scoped_reply else None)
         with self.chat.store.transaction() as db:
             db.execute("UPDATE chat_routes SET reply_seq=? WHERE event_seq=?",(posted["seq"],seq))
         return {"reply_seq":posted["seq"]}
