@@ -90,22 +90,26 @@ class ClaimApplication:
         return r
 
     def admit(self,seq,*,authorize):
-        if type(seq) is not int or seq<1:raise ValueError("persisted event required")
         with self.store.transaction() as db:
-            if authorize() is not True:raise PermissionError("admission denied")
-            evidence,at=self._evidence(db,seq)
-            old=db.execute("SELECT * FROM claim_applications_v1 WHERE source_seq=?",(seq,)).fetchone()
-            if old is not None:
-                r=self._row(db,seq)
-                return {"source_event":seq,"admission_event":r["admission_seq"],"base_revision":r["base_revision"]}
-            b=self._state(db)
-            base=_digest(b);eh=_digest(evidence)
-            payload={"source_event":seq,"target":self.target,"base_revision":b["revision"],"base_hash":base,
-                     "evidence_id":evidence["id"],"evidence_hash":eh,"observed_at":at,"policy":self.policy}
-            a=self.store._event(db,"cognition.claim.admitted",payload,ACTOR)
-            db.execute("INSERT INTO claim_applications_v1 VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL)",
-                       (seq,evidence["id"],self.target,self.policy,b["revision"],base,eh,at,a))
-            return {"source_event":seq,"admission_event":a,"base_revision":b["revision"]}
+            return self._admit(db,seq,authorize=authorize)
+
+    def _admit(self,db,seq,*,authorize):
+        """Trusted transaction-bound intake; same original admission checks."""
+        if type(seq) is not int or seq<1:raise ValueError("persisted event required")
+        if authorize() is not True:raise PermissionError("admission denied")
+        evidence,at=self._evidence(db,seq)
+        old=db.execute("SELECT * FROM claim_applications_v1 WHERE source_seq=?",(seq,)).fetchone()
+        if old is not None:
+            r=self._row(db,seq)
+            return {"source_event":seq,"admission_event":r["admission_seq"],"base_revision":r["base_revision"]}
+        b=self._state(db)
+        base=_digest(b);eh=_digest(evidence)
+        payload={"source_event":seq,"target":self.target,"base_revision":b["revision"],"base_hash":base,
+                 "evidence_id":evidence["id"],"evidence_hash":eh,"observed_at":at,"policy":self.policy}
+        a=self.store._event(db,"cognition.claim.admitted",payload,ACTOR)
+        db.execute("INSERT INTO claim_applications_v1 VALUES(?,?,?,?,?,?,?,?,?,NULL,NULL)",
+                   (seq,evidence["id"],self.target,self.policy,b["revision"],base,eh,at,a))
+        return {"source_event":seq,"admission_event":a,"base_revision":b["revision"]}
 
     def _input(self,db,r):
         b=self._state(db)
