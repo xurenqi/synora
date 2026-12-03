@@ -1819,3 +1819,58 @@ source binding at impact commit, and independent semantic review before
 any production switch. No rerun of frozen cases. Production 5b5983bd
 and v1 default frozen; no deployment, migration, expansion of permissions
 or new per-chat calls. Server-side documentation remains unsynchronized.
+
+
+## Detached persistent replay of real compact discovery results — 2026-12-03
+
+New evals/vocabulary_discovery_replay.py at
+c01723e6ccd281ae421d51dc55450d12b40d8d21, blob
+df4d82e75b4bbe0707670e7b1bcb7e036426d350.
+Reuse frozen P01–P05 compact-v1 result receipts from
+/home/ubuntu/synora-discovery-pairs.kY4r0o. Verify exact plan and reference
+hashes, paired-review hash, started/request/result linkage and each original
+receipt hash. Revalidate stored normalized items through existing _extend
+and match reference dispositions and canonical mappings. No new inference,
+raw response reconstruction or fabricated model_calls/usage rows.
+
+Five separate experimental identities and databases with explicit synthetic
+source tag, genesis, trusted reference fixture approval. P01/P02/P04/P05
+use existing VocabularyImpactReview and ClaimApplication transactions;
+bind original real discovery receipt/request hashes, frozen plan/review
+and synthetic upstream data hash to vocabulary approval evidence.
+Recheck external receipt immediately before impact commit and again inside
+claim transaction; verify impact audit, vocabulary head, original claim
+preview and structural blocks; write separate replay audit event atomically
+with claim state and receipt. Local replay observation time differs from
+frozen original time and is explicitly recorded; no claim of original
+live admission or live native ledger. P03 uncertain leaves genesis vocabulary
+and empty claim state unchanged (no claim admission).
+
+Actual job 4b7d065c-bac8-4899-aa83-52d7713ef5ee succeeded/exit0,
+workspace /home/ubuntu/synora-discovery-replay.0p7fLj, five isolated
+databases under detached-replay. Four applied, one abstention preserved.
+Separate Python invocation reopened all five; four verified raw/canonical
+retrieval, old vocabulary not retrieving new claim, missing-context
+nonretrieval, exact duplicate receipt and incorrect digest rejection.
+Reopened state hash, vocabulary head, audit binding, SQLite quick_check
+and absence of fabricated model call/usage records verified. Explicit
+denied approval checks for both stages. Five formal services active.
+Zero new model calls, no production writes/deployment/permissions changes.
+
+Limitations: replay uses trusted fixture reference comparison rather than
+independent semantic reviewer; synthetic upstream claim, not live
+end-to-end or OS/service restart. Claim and vocabulary commits are
+separate existing transactions; not a cross-stage atomic rollback proof.
+External discovery receipt is checked immediately before impact commit,
+not revalidated inside that existing impact write transaction. Replay
+audit is separate from the normal native-call binding; no production
+source-bound impact commit implementation. No new injected rollback
+test in this run; previous isolated rollback tests remain the evidence.
+Next prioritize a small native source-bound impact commit path reusing
+shared transaction helpers, rather than creating another ledger. Bind
+exact discovery result and source to approved impact and verify within
+write transaction, cover revoked/stale/tampered source and preserve
+historical receipts. Then address multi-pair and independent semantic
+review, only if justified. No new paid calls required for those offline
+checks. Production 5b5983bd and v1 default remain frozen; no deployment,
+migration or permission expansion. Server documentation unsynchronized.
