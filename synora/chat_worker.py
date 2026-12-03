@@ -205,6 +205,9 @@ def run_configured(args,parser):
             parser.error("chat observation requires activated feedback")
         from .chat_choices import ChatChoices
         policy=read_source_policy(args.chat_observation_policy,protected=shared)
+        if any(item["id"]==policy["target"] for rooms in router.private.selection.values()
+               for blocks in rooms.values() for item in blocks):
+            parser.error("dynamic target cannot also be a static chat context")
         choices=ChatChoices(router.chat,policy,router.feedback.identity)
         router.chat_observations=ChatObservationQueue(router.chat,router.feedback,policy,choices=choices)
         router.private.context_reader=router.chat_observations.chat_context
