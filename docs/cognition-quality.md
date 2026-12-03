@@ -2717,3 +2717,59 @@ Do not add a mandatory extra reviewer, repeat previous paid S01-S07,
 C01-C06 or H01-H06, or introduce new protocol layers. Formal
 5b5983bd/v1 frozen, no deployment/migration/permission expansion,
 server-side project documentation unsynchronized.
+
+
+## One-pass reply to authorized original observation — 2026-12-04
+
+Isolated orchestration characterization, no production changes.
+Added tests/test_one_pass_chat_source.py at
+660ee0d10f44579826805bddab095d2e347afcae, blob
+ecee18a77a3983c6f35533163fc139ed361f860c. Actual task
+b9a05d0b-d224-4437-a371-fc3518015b81 succeeded/exit0,
+workspace /home/ubuntu/synora-one-pass-chat.RA6C0Q.
+Six new scenario tests passed (1.032s), five formal services active.
+Existing one-pass context blob e13b976fc9457e29e6e23dde2743a9401654866d
+unchanged, zero external API calls.
+
+Test-only TrialPrivate subclass bridges existing ChatRouter,
+PrivateChat request persistence, Runtime/CallLedger and Autonomy.
+Original persisted addressed human message and exact authorized room
+are checked against the autonomy request; trusted reports topic,
+message time and candidate snapshot bind the request. One mock
+reply inference produces strict reply+remember; finish rechecks
+snapshot and permission; existing router publishes reply and records
+autonomy decision, source selection is not write approval.
+ChatObservationQueue.capture uses existing source check and immutable
+human evidence, not assistant output. Test harness explicitly admits
+that evidence event into the existing ClaimApplication, rechecking
+queue source authority and requiring exact preview approval. Actual
+isolated persistent correction CSV -> XLSX is used by next reply;
+expired CSV excluded; repeated route and capture reuse receipts,
+rebuild router/adapter does not call model again. Wrong remember=true
+for a temporary PDF request is explicitly reviewed as current_turn
+no_change, not automatically classified. Inference-time grant
+revocation prevents publication/capture; revocation after claim
+admission prevents apply; invalid envelope and non-original source
+do not capture; uncertain reply is not resent after rebuild.
+
+Limitations: synthetic model responses and trusted fixture claim edits,
+not real model semantic/retention accuracy. TrialPrivate is test-only,
+uses latest message not full conversation, and explicit trusted topic
+not automatic relevance selection. Existing legacy observation queue
+is used for capture only with a distinct legacy state target; no drain
+or legacy feedback scheduling, intake remains pending in test DB.
+The bridge to ClaimApplication is explicit test orchestration, not
+durable worker integration or transactional cross-database consent.
+Existing publish/revocation race and crash/reconciliation boundaries
+are not eliminated by this test. No new approval authority, no
+automatic apply, no claim of production readiness.
+
+Next prioritize deciding how to reuse existing durable intake/worker
+with a structured-claim target instead of duplicate queues, ensuring
+source and decision binding, restart/reconciliation, no parallel
+legacy mutation, bounded relevant context. Keep simple one-pass
+baseline; avoid new protocols and fixed per-chat review calls.
+A larger authorized candidate-set holdout remains useful for relevance
+and actual token costs only if separately justified; no repeated
+paid S01-S07/C01-C06/H01-H06. Production 5b5983bd/v1 frozen,
+no deployment/migration/permission expansion, server docs unsynced.
