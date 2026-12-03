@@ -115,14 +115,18 @@ class VocabularyNativeReview:
         """Explicit trusted semantic approval, not a structural auto-pass."""
         if approved is not True:raise PermissionError("explicit semantic approval required")
         with self.store.transaction() as db:
-            if authorize() is not True:raise PermissionError("apply denied")
-            row=self.app._row(db,seq)
-            if row["receipt"] is not None:
-                return self._retry(db,row,seq,review_digest,authorize)
-            text,binding,p,review,digest=self._review(db,row)
-            if digest!=review_digest:raise Conflict("exact current vocabulary review required")
-            if review["hard_blocks"]:raise Conflict("unresolved vocabulary scope or overlap")
-            bound={**binding,"native_review_digest":review["native_review_digest"],
-                   "application_review_digest":p["review_digest"],
-                   "vocabulary_review":{"review":review,"review_digest":digest,"semantic_approved":True}}
-            return self.app._apply(db,seq,text,p["review_digest"],authorize=authorize,native_call=bound)
+            return self._apply(db,seq,review_digest,authorize=authorize)
+
+    def _apply(self,db,seq,review_digest,*,authorize):
+        """Trusted transaction-bound review; public entry requires explicit approval."""
+        if authorize() is not True:raise PermissionError("apply denied")
+        row=self.app._row(db,seq)
+        if row["receipt"] is not None:
+            return self._retry(db,row,seq,review_digest,authorize)
+        text,binding,p,review,digest=self._review(db,row)
+        if digest!=review_digest:raise Conflict("exact current vocabulary review required")
+        if review["hard_blocks"]:raise Conflict("unresolved vocabulary scope or overlap")
+        bound={**binding,"native_review_digest":review["native_review_digest"],
+               "application_review_digest":p["review_digest"],
+               "vocabulary_review":{"review":review,"review_digest":digest,"semantic_approved":True}}
+        return self.app._apply(db,seq,text,p["review_digest"],authorize=authorize,native_call=bound)
