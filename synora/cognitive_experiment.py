@@ -41,7 +41,8 @@ class SharedStateExperiment:
         with self.store.transaction() as db:
             old=db.execute("SELECT * FROM cognitive_experiments WHERE request_key=?",(request_key,)).fetchone()
             if old:
-                if json.loads(old["spec"])!=spec:
+                topic=db.execute("SELECT topic FROM events WHERE seq=?",(old["event_seq"],)).fetchone()
+                if topic is None or topic["topic"]!=self.request_topic or json.loads(old["spec"])!=spec:
                     raise Conflict("experiment request changed")
                 return old["event_seq"]
             blocks=[self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(key,)).fetchone()) for key in keys]
@@ -71,11 +72,11 @@ class SharedStateExperiment:
             row=db.execute("SELECT * FROM cognitive_experiments WHERE event_seq=?",(seq,)).fetchone()
             if row is None:
                 raise PermissionError("explicit scheduled experiment required")
-            if row["receipt"] is not None:
-                return json.loads(row["receipt"])
             event=db.execute("SELECT topic,payload FROM events WHERE seq=?",(seq,)).fetchone()
             if event is None or event["topic"]!=self.request_topic:
-                raise Conflict("experiment event missing")
+                raise Conflict("experiment event missing or topic changed")
+            if row["receipt"] is not None:
+                return json.loads(row["receipt"])
             payload=json.loads(event["payload"])
             spec,snapshot=payload["spec"],payload["snapshot"]
             if json.loads(row["spec"])!=spec:
