@@ -195,6 +195,9 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                         result=chat.members(arg("room"),member)
                         for item in result:
                             item["available"]=bool(not preview and live is not None and item["kind"]=="ai" and live.member_ready(item["id"]))
+                    elif url.path=="/api/cognition/status":
+                        if choices is None:raise PermissionError("cognition unavailable")
+                        result=choices.statuses(arg("room"),member)
                     elif url.path=="/api/messages":
                         a,b=arg("after"),arg("before")
                         result=chat.history(arg("room"),member,after=int(a) if a is not None else None,
