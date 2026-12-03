@@ -22,6 +22,7 @@ class LiveChat:
         self.grant=Path(grant)
         self.fingerprint=Activation.fingerprint(config)
         self.instance=uuid.uuid4().hex
+        self.source_policy=None
         self.bindings=dict(config["bindings"])
         self.providers=config["providers"]
         if not 1<=len(self.providers)<=4 or not self.bindings or any(self.providers[name].get("kind")!="shared" for name in self.bindings.values()):
@@ -35,6 +36,8 @@ class LiveChat:
                 fingerprint TEXT NOT NULL, expires REAL NOT NULL, ready TEXT NOT NULL)""")
             if "ready" not in {r["name"] for r in db.execute("PRAGMA table_info(chat_live)")}:
                 db.execute("ALTER TABLE chat_live ADD COLUMN ready TEXT NOT NULL DEFAULT '[]'")
+            if "source_policy" not in {r["name"] for r in db.execute("PRAGMA table_info(chat_live)")}:
+                db.execute("ALTER TABLE chat_live ADD COLUMN source_policy TEXT")
 
     def _activation(self,db):
         a=db.execute("SELECT fingerprint,baseline FROM chat_activation WHERE singleton=1 AND consumer=?",(CONSUMER,)).fetchone()
@@ -68,8 +71,8 @@ class LiveChat:
             now=time.time()
             if current and current["expires"]>now and current["instance"]!=self.instance:
                 raise Conflict("another live worker is registered")
-            db.execute("INSERT INTO chat_live(singleton,instance,fingerprint,expires,ready) VALUES(1,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET instance=excluded.instance,fingerprint=excluded.fingerprint,expires=excluded.expires,ready=excluded.ready",
-                       (self.instance,self.fingerprint,now+TTL,json.dumps(sorted(set(targets)))))
+            db.execute("INSERT INTO chat_live(singleton,instance,fingerprint,expires,ready,source_policy) VALUES(1,?,?,?,?,?) ON CONFLICT(singleton) DO UPDATE SET instance=excluded.instance,fingerprint=excluded.fingerprint,expires=excluded.expires,ready=excluded.ready,source_policy=excluded.source_policy",
+                       (self.instance,self.fingerprint,now+TTL,json.dumps(sorted(set(targets))),self.source_policy))
 
     def close(self):
         with self.store.transaction() as db:
@@ -80,6 +83,12 @@ class LiveChat:
             return False
         row=db.execute("SELECT fingerprint,expires,ready FROM chat_live WHERE singleton=1").fetchone()
         return bool(row and row["fingerprint"]==self.fingerprint and row["expires"]>time.time() and target in json.loads(row["ready"]) and self._healthy(db))
+
+    def cognition_ready(self,db,target,policy_hash):
+        if not isinstance(policy_hash,str) or not self.ready(db,target):
+            return False
+        row=db.execute("SELECT source_policy FROM chat_live WHERE singleton=1").fetchone()
+        return row is not None and row[0]==policy_hash
 
     def member_ready(self,target):
         with self.store.transaction(write=False) as db:
