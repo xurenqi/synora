@@ -2443,3 +2443,70 @@ loosening validation. Consider simpler one-pass bounded context as
 alternative if model-directed lookup remains unreliable. Do not continue
 adding protocol layers for their own sake. Production 5b5983bd/v1 frozen;
 no deployment, migration or permission expansion; server docs unsynced.
+
+
+## Paired retrieval wire trial, partial return — 2026-12-03
+
+Frozen new H01–H06 synthetic cases, paired legacy and compact handle
+requests against the same independently reviewed synthetic state,
+alternating arm order, existing qwen3.7-flash JSON role client,
+temperature 0.1 and requested 512 output tokens, at most 24 calls.
+New delivery template/recipient and study quiz facts, historical default,
+conditional exception and unrelated archive key; no C01–C06 replay.
+Compares whole wire alternatives (prompt, catalog and granularity),
+not a single causal variable. References separate, lexical marker
+scoring only. Driver evals/context_wire_pairs.py at
+5f069489361d8a3aaa486293db7b2353844a6c74, blob
+6188973fefbd8a00656caf6f93b1e8bb1e4feead, SHA256
+8d713ef54cb3882ab5c8de6e8716d33733fcb6a656d41f7f560fc52c26ecf45e.
+Preflight b02da4f7-84dc-41e5-9f1a-23f825a3f25b exit0,
+workspace /home/ubuntu/synora-context-pairs.Moyn72.
+Plan ba0f7e704eb4f8db50af28f036067c6b02b90dc40f7bcc67cdce5a82ead903c5,
+reference f0c4768dd9a0db6629a04d30b55e62db2e4a786f123691f577b2b8588721cec9.
+Twelve reference first decisions/projections and applicable final
+envelopes validated; no grant rejected, zero calls, original core
+blobs unchanged.
+
+Live task 2d739790-177d-46f5-8110-929b7afaa588 exit0 is a safely
+stopped batch, not full experiment success. Three attempted arms:
+H01-legacy and H01-handles both valid direct replies, frozen strategy,
+answer markers and remember=false pass, one call each.
+H02-handles first lookup completed, second call uncertain; batch
+stopped without retry, nine arms unattempted. Score digest
+f42893ce7a1ef24d1eaee4a93a703410b177aa2d061a3834e695077a081f09f8.
+Claim state/vocabulary unchanged, temporary grant removed,
+cleanup check 0, five formal services active.
+Score reports only completed arm usage: legacy H01 349+16=365,
+handles H01 413+19=432; H02 partial usage omitted by arm scorer.
+
+Read-only ledger check e0a6baa4-2092-4f16-a1ef-62c3ae7b62e9 exit0:
+all four call fingerprints verified against frozen first and derived
+answer requests, SQLite quick_check, three done and one uncertain.
+H02-handles first raw decision revalidated offline using existing
+isolated adapter and same snapshot; exact requested key and scope
+match reference, required claim present, zero extra keys. Its second
+call ledger explicitly uncertain, no final answer available. Total
+observed across three completed calls 1180 input +49 output =1229
+tokens. Fourth invocation's usage unknown; cannot report complete
+batch cost. No raw model text emitted. Exact underlying second-call
+failure reason unavailable (driver records uncertainty, does not
+persist arbitrary exception strings); do not claim confirmed provider
+outage or a particular transport cause. No replay or recovery of
+uncertain request. Initial result is useful evidence of one correct
+handle-directed retrieval, not enough for comparative performance,
+answer quality or general reliability.
+
+Next: avoid endless protocol iterations. Inspect existing safe role
+client failure categories/diagnostic support without reading credentials
+or recovering discarded details; if no reason can be established,
+preserve uncertainty. Optionally freeze a separate continuation plan
+for the nine genuinely unattempted arms only, explicitly excluding
+both H01 arms and H02-handles; H02-legacy is still unattempted and
+may establish a separate reference, not a complete answer pair.
+Do not restart original batch or resend any completed/uncertain
+request. Keep separate first-stage and final-stage scoring; include
+observed completed first-stage usage even if answer is uncertain.
+Only bounded authorized existing client calls if meaningful; otherwise
+evaluate simpler one-pass bounded context. No production deployment,
+migration, gateway or permission expansion. Formal 5b5983bd/v1
+frozen; server-side docs unsynchronized.
