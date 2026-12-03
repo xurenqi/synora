@@ -103,3 +103,27 @@ def decode_result(result):
     body=_body(data["reply"])
     if body is None:return invalid()
     return Reply(body,usage,data["remember"],"yes" if data["remember"] else "no")
+
+
+class DecisionEnvelopeProvider:
+    """Opt-in adapter around an explicitly supplied trusted async transport.
+
+    Transport receives one durable request ID and fixed envelope fields.
+    It must enforce its own authorization and deduplication. This adapter
+    neither owns credentials nor registers a tool nor chooses an endpoint.
+    """
+    def __init__(self,name,model,endpoint,transport,*,max_tokens=512,strict=False):
+        if not isinstance(name,str) or not name or not isinstance(model,str) or not model:
+            raise ValueError("explicit model binding required")
+        if not isinstance(endpoint,str) or not endpoint or not callable(transport):
+            raise ValueError("explicit transport required")
+        if type(max_tokens) is not int or not 1<=max_tokens<=1024 or type(strict) is not bool:
+            raise ValueError("bounded envelope configuration required")
+        self.name,self.model,self.endpoint=name,model,endpoint
+        self.transport,self.max_tokens,self.strict=transport,max_tokens,strict
+        self.envelope_contract=CONTRACT+(":strict" if strict else ":forced")
+
+    async def complete_once(self,messages,*,request_id):
+        fields=request_fields(strict=self.strict)
+        result=await self.transport({"messages":messages,"max_tokens":self.max_tokens,**fields},request_id=request_id)
+        return decode_result(result)
