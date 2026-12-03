@@ -17,6 +17,7 @@ CONTRACT="vocabulary-impact-v1"
 IMPACT_TOPIC="cognition.vocabulary.impact_reviewed"
 MAX_TARGETS=32
 MAX_TOTAL_RECORDS=2048
+MAX_IMPACT_BYTES=1048576
 
 def _scope(v,r):
     try:return v.normalize(r["topic"],r["conditions"])
@@ -102,6 +103,8 @@ class VocabularyImpactReview:
             targets.append({"target":b["id"],"revision":b["revision"],"state_sha256":_digest(b),**impact})
         value={"contract":CONTRACT,"identity":self.v.identity,"vocabulary_head":h.head(),
                "proposal":proposal,"targets":targets,"semantic_quality":"not_evaluated"}
+        if len(encode(value).encode("utf-8"))>MAX_IMPACT_BYTES:
+            raise Conflict("impact report budget exceeded; no partial scan")
         return h,value,_digest(value)
 
     def preview(self,spec,*,reviewer,evidence,authorize):
