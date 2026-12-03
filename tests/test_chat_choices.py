@@ -27,6 +27,8 @@ class Provider:
         self.requests=[]
         self.on_chat=None
         self.on_feedback=None
+        self.remember=False
+        self.raw_decision=None
     async def complete(self,messages):
         self.requests.append(messages)
         if messages[0]["content"].startswith("This is an explicit shared-state experiment"):
@@ -34,6 +36,9 @@ class Provider:
             data=json.loads(messages[-1]["content"])
             return Reply(json.dumps({"body":data["blocks"][1]["body"],"attrs":{}}),{})
         if self.on_chat:self.on_chat()
+        from synora.chat_autonomy import DECISION_PROMPT
+        if any(m["content"]==DECISION_PROMPT for m in messages):
+            return Reply(self.raw_decision if self.raw_decision is not None else json.dumps({"reply":"chat reply","remember":self.remember}),{})
         return Reply("chat reply",{})
 
 class ChoiceTests(unittest.IsolatedAsyncioTestCase):
@@ -275,3 +280,97 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(r.returncode,0)
         self.assertIn("activation transition or worker is active",r.stderr)
         self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
+
+    def attach_autonomy(self):
+        from synora.chat_autonomy import Autonomy
+        self.router.autonomy=Autonomy(self.choices)
+        self.choices.autonomy=self.router.autonomy
+        self.router.private.autonomy=self.router.autonomy
+        return self.router.autonomy
+
+    async def test_autonomy_default_off_fresh_scope_and_no_extra_selection_call(self):
+        a=self.attach_autonomy()
+        self.assertFalse(a.status(self.room,self.human)["enabled"])
+        old=self.message("old message")
+        a.set_enabled(self.room,self.human,True)
+        self.a.remember=True
+        await self.process()
+        self.assertEqual(len(self.a.requests),1)
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
+        m=self.message("new durable preference")
+        await self.process()
+        self.assertEqual(len(self.a.requests),3) # old reply, new reply, one feedback
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],2)
+        self.assertIn("new durable preference",self.cap.get(self.state["id"])["body"])
+        self.assertEqual(self.chat.history(self.room,self.human)[-1]["body"],"chat reply")
+        self.a.remember=False
+        self.reopen();a=self.attach_autonomy()
+        self.assertTrue(a.status(self.room,self.human)["enabled"])
+        self.message("hello");await self.process()
+        self.assertEqual(len(self.a.requests),4)
+        self.assertEqual(len(self.context_messages()),1)
+        self.assertIn("new durable preference",self.context_messages()[0]["content"])
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],2)
+        before=len(self.a.requests)+len(self.b.requests)
+        await self.process()
+        self.assertEqual(len(self.a.requests)+len(self.b.requests),before)
+        self.assertEqual((await self.router.handle(self.event(m)))["reply_seq"],m["seq"]+1)
+
+    async def test_autonomy_second_feedback_provider_and_manual_mode_after_pause(self):
+        a=self.attach_autonomy()
+        a.set_enabled(self.room,self.human,True)
+        self.a.remember=True
+        self.message("one");await self.process()
+        self.message("two");await self.process()
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],3)
+        self.assertEqual(len(self.b.requests),1)
+        a.set_enabled(self.room,self.human,False)
+        self.message("ordinary");await self.process()
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],3)
+        count=len(self.context_messages())
+        self.message("manual read",use=True);await self.process()
+        self.assertEqual(len(self.context_messages()),count+1)
+        self.assertIn("two",self.context_messages()[-1]["content"])
+
+    async def test_autonomy_disable_pending_and_no_replay_after_reenable(self):
+        a=self.attach_autonomy();a.set_enabled(self.room,self.human,True)
+        self.a.remember=True
+        m=self.message("pending")
+        await self.router.handle(self.event(m))
+        self.queue.capture_selected();receipt=self.queue.drain_one()
+        self.assertEqual(receipt["status"],"admitted")
+        a.set_enabled(self.room,self.human,False)
+        a.set_enabled(self.room,self.human,True)
+        await self.process()
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
+        self.assertEqual(len(self.a.requests),1)
+        self.assertEqual(self.router.feedback.status(receipt["feedback_event"])["receipt"]["status"],"outside_scope_before_call")
+
+    async def test_autonomy_revocation_during_reply_and_predecision_refusal(self):
+        a=self.attach_autonomy();a.set_enabled(self.room,self.human,True)
+        self.a.remember=True
+        m=self.message("cancelled")
+        self.a.on_chat=lambda:a.set_enabled(self.room,self.human,False)
+        e=self.event(m)
+        self.assertEqual(await self.router.handle(e),{"skipped":"cognitive context revoked"})
+        self.assertEqual(await self.router.handle(e),{"skipped":"cognitive context revoked"})
+        self.assertEqual(len(self.a.requests),1)
+        self.a.on_chat=None
+        a.set_enabled(self.room,self.human,True)
+        n=self.message("do not store")
+        self.assertEqual(self.choices.select(self.room,self.human,n["seq"],revoke=True),{"status":"revoked"})
+        await self.process()
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
+
+    async def test_autonomy_invalid_decision_and_other_room(self):
+        a=self.attach_autonomy()
+        with self.assertRaises(PermissionError):a.set_enabled(self.other_room,self.human,True)
+        with self.assertRaises(PermissionError):a.set_enabled(self.room,self.other,True)
+        a.set_enabled(self.room,self.human,True)
+        self.a.remember=True
+        self.message("other",room=self.other_room);await self.process()
+        self.a.raw_decision='{"reply":"x","remember":true,"remember":true}'
+        self.message("invalid");await self.process()
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
+        self.assertEqual(self.chat.history(self.room,self.human)[-1]["body"],"这次回复格式异常，请重新发送消息。")
+        self.assertEqual(len(self.a.requests),2)
