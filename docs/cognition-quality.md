@@ -2186,3 +2186,70 @@ cognition over more vocabulary bookkeeping. No repeat of old paid
 experiments. Production 5b5983bd/v1 default frozen; no deployment,
 migration or permission expansion. Server-side documentation remains
 unsynchronized.
+
+
+## On-demand model-proposed cognitive context — 2026-12-03
+
+New detached synora/claim_context_request.py e7d34c7bb0111b21822e027dd10c625e723b05c2,
+snapshot request pin dd20d7ed104dffd2a2dbe5d218e1be012e8f4145,
+source blob e958e1f895d686510c6a692aa286edf750ca8894.
+Candidate ContextRequest uses existing ScopedClaimContext and private
+state/vocabulary snapshot. Trusted caller supplies human message/time and
+authorization. First model sees bounded catalog of active topics, logical
+keys and canonical dimensions/values, no claim bodies. Exact JSON decision
+either final reply + remember proposal, or one lookup of 1–4 distinct
+offered topics with explicit conditions. Unknown conditions should be
+omitted rather than guessed; invented identifiers, duplicate topics,
+extra authority/time fields and malformed JSON rejected. Request includes
+snapshot digest to bind existing model-call fingerprint; resolve
+rebuilds snapshot and checks expected digest, then uses existing
+ScopedClaimContext projection. A second inference is necessary only
+for a requested lookup; final reply envelope cannot request another
+lookup. Finish recomputes the exact first decision/projection and rechecks
+authorization. Current-turn explicit request takes precedence in prompt,
+retention remains advisory; no writes, new tables, transport, gateway,
+production registration or automatic permission. Catalog up to 8192 bytes,
+existing projection budget retained.
+
+Tests initially 5bbf1eeb7e706aa6cc7baad8e1659b6e6178fc4c,
+job c1fd84e3-3899-4c19-879f-ff079a559a90 failed exit1 during shared
+fixture initialization (missing test-only reader binding, ten setup
+errors, no tested behavior reached). Consulted operation experience
+database, corrected fixture binding only at
+77dd04170e3789e83bdae79397e49469e8abad9d, test blob
+f8ef761ba74d2ae41a863580770dc3681a552bbc.
+Actual isolated retest a6580b86-ba43-4166-84f2-f1b6e6c37117
+succeeded/exit0, workspace /home/ubuntu/synora-context-request.l9seUK.
+10/10 new tests passed (1.755s). Test-only orchestration uses persisted
+synthetic triggering events, existing Runtime and CallLedger, fixed first
+and answer slots, synthetic model replies. Direct reply one mock call,
+requested lookup two, explicit-versus-proposed projection identical for
+ordinary/audit, updated and historical cognition retained, missing scope
+withholds format, current-turn PDF not persisted, malformed/foreign
+lookup rejected, denied authorization no call, stale snapshot/revocation
+rejected, second lookup invalid without third call, uncertain transport
+never resent, repeat events reuse receipts, reopening retains request
+and scope. Five formal services active; zero paid calls, no production
+data/service/permission changes.
+
+Limits: model decisions and answers simulated, not actual autonomous
+topic choice quality or provider JSON compatibility. Fixture supplies
+explicit trusted message and time, not real chat history or source
+admission binding. Only active topic-level catalog; same-topic irrelevant
+keys may be included, catalog metadata has input cost, no natural-language
+semantic relevance guarantee. One additional inference only on lookup in
+test runner; normal production route is unchanged. Current-turn override
+is prompted and fixture-tested, not a deterministic semantic classifier.
+Authorization callback and snapshot checks are local to detached adapter;
+publication and durable provider/event orchestration not integrated.
+Do not infer automatic retention or perfect scope accuracy.
+Next prioritize a small fresh realistic synthetic conversation evaluation
+for autonomous retrieval choice (unrelated chat, explicit scope,
+ambiguous scope, correction, temporary override, unrelated topics and
+same-topic relevance). Compare direct reply vs lookup, applicable
+context and real answer quality, only bounded live model trial after
+offline preflight and authorized supported transport. Prefer reuse of
+existing model-call slots and current conversation boundary; avoid
+another vocabulary/approval subsystem. Production 5b5983bd/v1 default
+frozen, no deployment, migration, permission expansion or old paid
+case replay. Server-side documentation remains unsynchronized.
