@@ -1065,3 +1065,42 @@ inputs. The old rejected sample remains intact. Formal system remains
 5b5983bd; no automatic rollout. Future evaluation should use independently
 specified diverse held-out cases and explicitly bounded calls, not repeatedly
 tune on the accepted example. Preserve the reviewer and authorization gate.
+
+
+## Frozen scope challenge and paired prompt preflight — 2026-12-03
+
+New evaluation-only module evals/claim_scope_challenge.py at
+29b339f3d398e82c5b8ec8e9d951b4b206353401. Reuse the prior nine-criterion
+review vocabulary, claim V5 preview and explicit ScopeVocabulary rather
+than implement another cognition engine. Original 18 broad quality cases
+remain unchanged. Five new developer-authored synthetic examples, held
+out from editing scope-v2, cover nested conditions, cancellation of one
+exception with historical retrieval, correction of an existing exception,
+duplicate plus one-off request, and unresolved incomparable scopes.
+Some categories overlap earlier holdouts; these are neither independently
+authored nor a representative benchmark.
+
+Paired v1 vs scope-v2 proposal-only design: exactly the same observation,
+pre-state, timestamp, strict schema, DeepSeek Flash, temperature 0.1,
+thinking off, 512 output budget. Alternate arm order; only the system
+prompt differs. Plan ceiling ten calls (five pairs), not an executed
+or authorized batch. Start with a small paired subset before expanding;
+no retries or silent fallbacks. Expected outcomes, oracle edits, reviewed
+scope vocabulary and retrieval probes are excluded from the model payload.
+Review actual semantics separately from envelope validity; the trusted
+reviewer may map explicit synonyms but must not silently repair scope or
+claim content. No fabricated chat YES/NO labels for this proposal-only test.
+
+Actual offline task 22312ec8-8e2a-42ab-a7d8-ca81d972bd2b exit0, workspace
+/home/ubuntu/synora-scope-challenge.MhSAyD. Five manually specified oracle
+proposals and all 17 exact contextual probes passed: S01 4, S02 3, S03 3,
+S04 2, S05 5. This tests reference representability, not model quality.
+Suite SHA256 544109e9716a54e4e0505a0830dbdc6c77663788698e1a2ca5a2a05be7c01900;
+execution plan SHA256 cf8baae6d4540668822366b64231af7067adc375e99601e5295ea485ebc82d2f.
+Separate execution-plan.json, review-reference.json, offline-preflight.json
+persisted. Pair payload equality except system prompt verified. Model
+evaluation not_run, zero calls, five production services active.
+Next: bounded actual paired comparison using independent synthetic fixtures
+and existing approved owner transport; record format, semantic review,
+retrieval, abstention and usage separately. Production remains frozen,
+no new gateway capability or production application.
