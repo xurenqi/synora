@@ -12,7 +12,9 @@ from .chat_live import AIUnavailable
 
 UI=Path(__file__).with_name("chat.html")
 
-def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_setup=None,live=None):
+def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_setup=None,live=None,choices=None):
+    if choices is not None and (access is None or live is None or preview):
+        raise ValueError("cognition choices require live authenticated chat")
     if live is not None and (access is None or public_origin is None or preview):
         raise ValueError("live chat requires verified HTTPS Access outside preview")
     if model_setup is not None and (access is None or public_origin is None):
@@ -174,7 +176,10 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                     return vals[0]
                 if method=="GET":
                     if url.path=="/api/me":
-                        result=identity
+                        result=dict(identity)
+                        if choices is not None and member==choices.human:
+                            result["cognition_room"]=choices.room
+                            result["cognition_target"]=choices.identity
                     elif url.path=="/api/rooms":
                         result=chat.rooms(member)
                     elif url.path=="/api/invitations":
@@ -209,6 +214,14 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                         result=chat.kick_member(body["room"],member,body["target"])
                     else:
                         result=chat.leave_room(body["room"],member)
+                elif method=="POST" and url.path=="/api/cognition/choice":
+                    if choices is None:
+                        self.reply(404,{"error":"not found"})
+                        return
+                    body=self.read_json()
+                    if set(body)!={"room","message_seq","revoke"}:
+                        raise ValueError("invalid cognition choice")
+                    result=choices.select(body["room"],member,body["message_seq"],revoke=body["revoke"])
                 elif method=="POST" and url.path=="/api/read":
                     body=self.read_json()
                     if set(body)!={"room","seq"} or not isinstance(body["room"],str):
@@ -228,7 +241,7 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                         self.reply(413,{"error":"invalid request size"})
                         return
                     body=json.loads(self.rfile.read(int(lengths[0])))
-                    if not isinstance(body,dict) or not {"room","body","request"}<=body.keys() or body.keys()-{"room","body","request","reply_to","target"}:
+                    if not isinstance(body,dict) or not {"room","body","request"}<=body.keys() or body.keys()-{"room","body","request","reply_to","target","use_cognition"}:
                         raise ValueError("invalid message fields")
                     if not isinstance(body["room"],str):
                         raise ValueError("invalid room")
@@ -236,7 +249,15 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                         if preview or live is None:
                             raise AIUnavailable("AI not connected")
                         live.admit(db,target)
-                    result=chat.send(body["room"],member,body["body"],body["request"],body.get("reply_to"),target=body.get("target"),admit=admit)
+                    use=body.get("use_cognition",False)
+                    if type(use) is not bool:
+                        raise ValueError("explicit cognition choice required")
+                    if use and choices is None:
+                        raise PermissionError("cognition disabled")
+                    context_choice=(lambda db,seq,replay:choices.record_context(db,body["room"],member,
+                        body.get("target"),seq,replay)) if use else None
+                    result=chat.send(body["room"],member,body["body"],body["request"],body.get("reply_to"),
+                                     target=body.get("target"),admit=admit,context_choice=context_choice)
                 else:
                     self.reply(404,{"error":"not found"})
                     return
@@ -267,6 +288,7 @@ def main():
     serve.add_argument("--preview",action="store_true",help="Disable AI-targeted messages during UI preview")
     serve.add_argument("--live-config",help="Operator-controlled non-secret shared worker configuration")
     serve.add_argument("--live-grant",help="Root-controlled shared API authorization marker")
+    serve.add_argument("--chat-observation-policy",help="Explicit root-controlled source policy")
     serve.add_argument("--model-setup-dir",help="Private owner-only setup directory; opt in explicitly")
     member=sub.add_parser("member")
     member.add_argument("name")
@@ -305,7 +327,15 @@ def main():
             if "cognition" not in config:
                 parser.error("live chat requires cognitive configuration")
             live=LiveChat(chat.store,config,args.live_grant)
-        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup,live=live)) as server:
+        choices=None
+        if args.chat_observation_policy:
+            if live is None or "feedback" not in config:
+                parser.error("cognition choices require activated feedback")
+            from .chat_worker import read_source_policy
+            from .chat_choices import ChatChoices
+            policy=read_source_policy(args.chat_observation_policy,protected=True)
+            choices=ChatChoices(chat,policy,config["feedback"]["identity"])
+        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup,live=live,choices=choices)) as server:
             server.serve_forever()
 
 if __name__=="__main__":
