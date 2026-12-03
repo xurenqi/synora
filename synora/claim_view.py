@@ -40,6 +40,42 @@ def _claim(value):
     if end is not None and end<=start:raise ValueError("invalid effective interval")
     return deepcopy(value)
 
+def _edit_batch(records,edits,*,prefix,provenance,closure_provenance):
+    """Pure atomic patch effects; caller owns provenance and authorization."""
+    if not isinstance(edits,list) or not 1<=len(edits)<=32:
+        raise ValueError("bounded explicit review edits required")
+    items=deepcopy(records);changes=[]
+    for e in edits:
+        if not isinstance(e,dict):raise ValueError("edit object required")
+        op=e.get("op")
+        if op=="add":
+            if set(e)!={"op","claim"}:raise ValueError("invalid add fields")
+            c=_claim(e["claim"])
+            record={**c,"record":prefix+"."+str(len(changes)+1),**provenance,"closed_by":None}
+            # Exact duplicates / overlapping same-key same-scope intervals
+            # are not resolved by recency or an arbitrary winner.
+            for old in items:
+                if old["key"]!=c["key"]:continue
+                if old["topic"]!=c["topic"]:raise Conflict("logical key topic must remain stable")
+                if old["conditions"]!=c["conditions"]:continue
+                a,b=_date(old["from"]),_date(old["until"]) if old["until"] else None
+                x,y=_date(c["from"]),_date(c["until"]) if c["until"] else None
+                if (b is None or x<b) and (y is None or a<y):
+                    raise Conflict("overlapping same-scope claim requires explicit closure")
+            items.append(record);changes.append({"op":"add","record":record["record"]})
+        elif op=="close":
+            if set(e)!={"op","record","at"}:raise ValueError("invalid close fields")
+            matches=[x for x in items if x["record"]==e["record"]]
+            if len(matches)!=1:raise Conflict("existing record required")
+            old=matches[0];end=_date(e["at"])
+            if old["closed_by"] is not None or end<=_date(old["from"]) or (old["until"] and end>=_date(old["until"])):
+                raise Conflict("closure must shorten the effective interval")
+            previous_end=old["until"]
+            old["until"]=e["at"];old["closed_by"]={**closure_provenance,"previous_until":previous_end}
+            changes.append({"op":"close","record":old["record"],"previous_until":previous_end,"until":e["at"]})
+        else:raise ValueError("unknown review operation")
+    return items,changes
+
 class ClaimView:
     """In-memory reviewed projection of a single state's ordered revision history.
 
@@ -76,39 +112,9 @@ class ClaimView:
         source=self._sources[revision-1]
         if source["lineage"]!="observation_linked" or any(s!="model_reference_differs_from_admission" for s in source["review_signals"]):
             raise Conflict("reviewed applied observation lineage required")
-        if not isinstance(edits,list) or not 1<=len(edits)<=32:
-            raise ValueError("bounded explicit review edits required")
-        items=deepcopy(self._items);changes=[]
-        for e in edits:
-            if not isinstance(e,dict):raise ValueError("edit object required")
-            op=e.get("op")
-            if op=="add":
-                if set(e)!={"op","claim"}:raise ValueError("invalid add fields")
-                c=_claim(e["claim"])
-                record={**c,"record":f"r{revision}.{len(changes)+1}","source_revision":revision,
-                        "feedback_event":source["feedback_event"],"closed_by":None}
-                # Exact duplicates / overlapping same-key same-scope intervals
-                # are not resolved by recency or an arbitrary winner.
-                for old in items:
-                    if old["key"]!=c["key"]:continue
-                    if old["topic"]!=c["topic"]:raise Conflict("logical key topic must remain stable")
-                    if old["conditions"]!=c["conditions"]:continue
-                    a,b=_date(old["from"]),_date(old["until"]) if old["until"] else None
-                    x,y=_date(c["from"]),_date(c["until"]) if c["until"] else None
-                    if (b is None or x<b) and (y is None or a<y):
-                        raise Conflict("overlapping same-scope claim requires explicit closure")
-                items.append(record);changes.append({"op":"add","record":record["record"]})
-            elif op=="close":
-                if set(e)!={"op","record","at"}:raise ValueError("invalid close fields")
-                matches=[x for x in items if x["record"]==e["record"]]
-                if len(matches)!=1:raise Conflict("existing record required")
-                old=matches[0];end=_date(e["at"])
-                if old["closed_by"] is not None or end<=_date(old["from"]) or (old["until"] and end>=_date(old["until"])):
-                    raise Conflict("closure must shorten the effective interval")
-                previous_end=old["until"]
-                old["until"]=e["at"];old["closed_by"]={"revision":revision,"feedback_event":source["feedback_event"],"previous_until":previous_end}
-                changes.append({"op":"close","record":old["record"],"previous_until":previous_end,"until":e["at"]})
-            else:raise ValueError("unknown review operation")
+        items,changes=_edit_batch(self._items,edits,prefix=f"r{revision}",
+            provenance={"source_revision":revision,"feedback_event":source["feedback_event"]},
+            closure_provenance={"revision":revision,"feedback_event":source["feedback_event"]})
         self._items=items;self._revision=revision
         self._changes.append({"revision":revision,"edits":changes})
 
