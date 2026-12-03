@@ -112,13 +112,15 @@ class Runtime:
         messages = json.loads(json.dumps(messages, ensure_ascii=False, allow_nan=False))
         ticket, cached = self.calls.begin(event_seq, provider, slot, messages)
         if cached is not None:
-            return Reply(cached["text"], cached["usage"])
+            return Reply(cached["text"], cached["usage"],cached.get("remember",False),cached.get("decision_detail"))
         start = time.monotonic()
         try:
             once=getattr(provider,"complete_once",None)
             reply=await once(messages,request_id=ticket) if once is not None else await provider.complete(messages)
             if not isinstance(reply, Reply) or not isinstance(reply.text, str) or not isinstance(reply.usage, dict):
                 raise ValueError("invalid provider reply")
+            if reply.decision_detail is not None and (reply.decision_detail not in ("yes","no","missing","invalid","legacy_unknown") or type(reply.remember) is not bool or reply.remember!=(reply.decision_detail=="yes")):
+                raise ValueError("inconsistent provider decision")
         except BaseException:
             self.calls.finish(event_seq, provider, slot, ticket, elapsed=time.monotonic()-start)
             raise
