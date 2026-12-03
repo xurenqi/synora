@@ -32,6 +32,7 @@ class ContextRequestTests(unittest.IsolatedAsyncioTestCase):
     extend=fixture.ScopedContextTests.extend
     extend_preview=fixture.ScopedContextTests.extend_preview
     seed=fixture.ScopedContextTests.seed
+    reader=fixture.ScopedContextTests.reader
     correct=fixture.ScopedContextTests.correct
     def setUp(self):
         fixture.ScopedContextTests.setUp(self)
