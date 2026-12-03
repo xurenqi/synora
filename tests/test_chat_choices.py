@@ -385,3 +385,23 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
         self.assertEqual(self.chat.history(self.room,self.human)[-1]["body"],"这次回复格式异常，请重新发送消息。")
         self.assertEqual(len(self.a.requests),2)
+
+
+    async def test_autonomy_plain_text_fallback_does_not_select_source(self):
+        from synora.chat_autonomy import DECISION_PROMPT, parse_decision
+        a=self.attach_autonomy();a.set_enabled(self.room,self.human,True)
+        self.a.raw_decision="中午好呀！我不需要吃饭，你吃了吗？"
+        self.message("中午好");await self.process()
+        self.assertEqual(self.chat.history(self.room,self.human)[-1]["body"],self.a.raw_decision)
+        self.assertEqual(len(self.a.requests),1)
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
+        system=[m["content"] for m in self.a.requests[0] if m["role"]=="system"]
+        self.assertIn(DECISION_PROMPT,system)
+        self.assertFalse(any("Return only your message body" in x for x in system))
+        self.assertEqual(parse_decision('{"reply":"valid","remember":true}'),("valid",True))
+        for bad in ('{"reply":"x","remember":"true"}','{"reply":"x","remember":true,"remember":false}',
+                    '{"reply":"x","remember":true','```json\n{"reply":"x","remember":true}\n```','["x",true]'):
+            self.assertEqual(parse_decision(bad),("这次回复格式异常，请重新发送消息。",False))
+        a.set_enabled(self.room,self.human,False)
+        self.message("ordinary");await self.process()
+        self.assertTrue(any("Return only your message body" in m["content"] for m in self.a.requests[-1] if m["role"]=="system"))
