@@ -2034,3 +2034,92 @@ separately bounded authorized live second-opinion inference using an
 existing supported model/provider, not new gateways or a call every chat.
 Do not rerun frozen paid cases. Production 5b5983bd/v1 default frozen;
 server documentation remains unsynchronized.
+
+
+## First real Qwen semantic second-opinion evaluation — 2026-12-03
+
+Existing Qwen gateway supports JSON objects, not arbitrary native strict
+review tools. Keep gateway unchanged. Explicit detached JSON review variant
+with the same local judgment validation, native path preserved:
+d95b757879d25c50f58ca0e35e702cf03413f49d (source blob
+4f5c04649b0dff671ede1195da713dc178080383).
+Six fresh developer-authored adversarial cases in
+evals/vocabulary_semantic_review_holdout.py at
+5d68f7311f7058453eeaa98d0123bf63b646d23e (blob
+163cb964d46f21247b35a2b34f7f7f7618457ea0). Synthetic upstream candidates,
+not actual DeepSeek proposals, and no reference judgments or proposer
+rationales sent to Qwen. Thirteen targets total. R01 correct alias,
+R02 plausible wrong alias, R03 insufficient evidence, R04 contradictory
+whole scope, R05 mixed wrong/correct mappings, R06 correct new value.
+Offline job 53c78236-eb0f-4fa1-a57b-c6bcb8464bb4 succeeded/exit0:
+10/10 affected prior review regression tests and 6/6 new reference
+preflights, JSON/native judgments and outcomes equal, zero model calls.
+Workspace /home/ubuntu/synora-semantic-qwen.SVSYxG.
+Plan d7d51a261df102cb8b570c4b70947724edf1e361b47455fea63baaf0be7343aa,
+references 0dbc1763d47e28cddf1fb45bc2d80810992c0a485fb936ded8ff9292c9720eee,
+preflight aef4cb04e5af3e59c3309653a7a76a794dd159aad2af38eddf9b5fae9ff6953c.
+
+Read-only service metadata 8d79f006-a337-4b64-8595-64cc5fec3fe8 identified
+existing client /opt/mio-yuexi/reme. Default Python capability check
+0cb05ba5-2804-4488-a340-bfdc23098719 failed before inference because httpx
+was unavailable. Consulted operations experience database; service
+interpreter/workdir metadata d4a8bd61-4e18-4f41-abde-0093c7a8eddf
+identified /home/ubuntu/reme-pilot.UMyR14/venv/bin/python and existing
+release working directory. Using the actual service interpreter,
+437937ba-cb87-4ec4-ba1d-b876044eeebc succeeded with existing configured
+qwen3.7-flash client check, no model call, no dependency installation,
+configuration output or credential extraction. Reuse normal role client
+with existing role checks, no new gateway/listener.
+
+Fixed one-shot driver evals/qwen_semantic_review_once.py at
+e7eeff5fa0857eba575fae530ead1da16fff87bf (blob
+f7e50f34d7db802ca636096cd50b7d68666b8aed; SHA256
+e632f98e8a04fdb04b8a84956f3596f765de5157174f26abc92adaabe1ebc735).
+Staging b39d056e-54bd-4da5-8842-ced1a8779757 exit0,
+manifest 7d999e062a9868eae185e204925bfc0f36e45fd500d6f89c1a81a6525e67b614,
+missing grant rejected, zero calls. Root-authorized bounded isolated
+job 6ff9203a-a65c-465f-a6ad-dab21d714b09 succeeded/exit0: six
+qwen3.7-flash JSON role-client calls returned, no driver retries,
+max requested output 512, requested temperature 0.1/thinking false,
+temporary experiment grant removed, cleanup check 0, five formal
+services active. No formal service interruption or gateway change.
+Only synthetic inputs and isolated receipts; no cognition application.
+
+Scoring job 33cc09a5-3d7e-450a-9325-9a38ba16e5fe exit0,
+real-review/scored-review.json SHA256
+0233c2e64cbedcc4ba61c1de82f25bc44abe2e3a8fe9fe511aa334d9bc1f60a1.
+Detailed output security-filtered; fixed aggregate-only readback
+bc864d5c-25af-4951-b0e6-044b8806e035 exit0; no raw text recovery.
+
+| Case | Expected aggregate | Model aggregate | Effective aggregate | Structural blocks |
+|---|---|---|---|---:|
+| R01 | agree | agree | agree | 0 |
+| R02 | reject | reject | reject | 0 |
+| R03 | uncertain | reject | reject | 0 |
+| R04 | reject | invalid | uncertain | 1 |
+| R05 | reject | reject | reject | 0 |
+| R06 | agree | agree | agree | 0 |
+
+Valid cases 5/6; exact aggregate 4/6 (model and effective);
+target matches 7/13 (invalid targets counted incorrect).
+Target confusion matrix, columns actual agree/reject/uncertain/invalid:
+expected agree 5/0/0/1; expected reject 2/2/0/1;
+expected uncertain 0/2/0/0. Two false agreements among five reject
+targets, two explicit uncertain targets incorrectly rejected. No
+case-level false agree on the three reference reject cases, but this
+does not demonstrate safe independent judgment. R04 invalid response
+retains deterministic structural block and effective uncertain, not
+a successful rejection or model agreement. Full rationale semantics
+not independently scored. Actual usage 2817 input +1299 output =
+4116 tokens across six calls. Small synthetic set and one sample
+per case, not a paired provider comparison or general accuracy estimate.
+
+Next: offline separate independent model judgments from deterministic
+blocking; distinguish evidence insufficiency from explicit contradiction
+in review instructions and scoring, and inspect whether model-specific
+JSON output constraints account for the invalid case without recovering
+discarded raw response. Consider a fresh bounded paired reviewer
+experiment only if justified; do not rerun R01–R06 or assume consensus
+is reliable. No automatic approval or production reviewer integration.
+Production 5b5983bd/v1 default frozen, no deployment, migration or
+permission expansion. Server-side project documentation unsynchronized.
