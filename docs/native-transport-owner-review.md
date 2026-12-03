@@ -173,3 +173,36 @@ reply replay or cognition write. This experimental task is finished
 as expired, not a successful end-to-end native experiment. Future
 authorized acceptance must use a fresh synthetic case; not revive this
 task. No real API calls, production deployment or service changes.
+
+
+## Owner source publication preflight — 2026-12-04
+
+Actual read-only audit 795e8ef1-e9be-45ab-a762-703e888682e8 exit0:
+both previously inventoried host files unchanged and not Git tracked in
+their respective directories. Source-only AST string heuristic found
+no matches to the common credential patterns, embedded URL authentication,
+or email patterns checked. server.py: 11 host-path literals, one IPv4-like
+literal, eight URL literals, four runtime-read calls. launch.py: two
+host-path literals and one runtime-read call. Counts are not proof of
+absence of secrets or permission to publish the complete source. No
+literal values, actual configuration, environment, credentials, or
+Git remotes were returned.
+
+Structural audit dbb26206-2b4f-4029-8ff3-7691189e4dea exit0 confirmed
+the host contains runtime reads/environment-dependent functions and
+a guarded entrypoint, with no source body exported. Actual source-only
+release is not complete. Do not publish a masked AST as runnable source,
+claim that the audit is a full review, or use a source export as a way
+to repeat previously blocked maintenance.
+
+Actionable handoff: in the owner's supported development environment,
+review the actual server.py and launch.py against the previously recorded
+fingerprints, separate host-specific configuration from source, and
+prepare a normal source-only review commit in Yuexi Core. Exclude real
+settings files, runtime state, credential values and private data. Review
+the diff before publication; retain original behavior and permissions.
+No visibility change is required. The owner-side interface is still
+not implemented or authorized for real calls. No further repeated
+inventory or synthetic contract checks needed. The previous experiment
+is terminal expired; future authorized tests require a new synthetic case.
+No API calls or production modifications in this audit.
