@@ -1,0 +1,149 @@
+"""Opt-in autonomous cognition for one existing private chat scope.
+
+The ordinary reply proposes a boolean for its own latest human source.
+Trusted code alone admits that source. No scans, model tools or idle calls.
+"""
+from __future__ import annotations
+import json
+
+from .store import Conflict
+
+DECISION_PROMPT=("For this reply return exactly one JSON object with keys reply (a natural "
+                 "nonempty message to the user) and remember (boolean). Set remember true "
+                 "only when the latest human message supplies new useful durable information "
+                 "or an important correction worth updating the current cognitive state. "
+                 "Prefer false for greetings, transient chatter, questions, duplicates, "
+                 "credentials, sensitive private information and third-party information. "
+                 "Decide only about the latest human message; do not select any other source, "
+                 "call any tool or invent a fact. Never include the decision in the reply.")
+
+def parse_decision(raw):
+    def pairs(items):
+        d={}
+        for k,v in items:
+            if k in d:raise ValueError("duplicate decision key")
+            d[k]=v
+        return d
+    try:
+        if len(raw.encode("utf-8"))>16384:raise ValueError()
+        v=json.loads(raw,object_pairs_hook=pairs)
+        if not isinstance(v,dict) or set(v)!={"reply","remember"} or type(v["remember"]) is not bool:
+            raise ValueError()
+        if not isinstance(v["reply"],str) or not v["reply"].strip() or len(v["reply"])>12000:
+            raise ValueError()
+        return v["reply"].strip(),v["remember"]
+    except (ValueError,TypeError,UnicodeError):
+        # Do not expose malformed control envelopes or repeat a paid request.
+        return "这次回复格式异常，请重新发送消息。",False
+
+class Autonomy:
+    def __init__(self,choices):
+        self.choices=choices
+        self.store=choices.store
+        self.policy=choices.policy_hash
+        with self.store.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_autonomy_grants(
+                policy_hash TEXT PRIMARY KEY, generation INTEGER NOT NULL,
+                enabled INTEGER NOT NULL CHECK(enabled IN (0,1)), after_event INTEGER NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_autonomy_requests(
+                event_seq INTEGER PRIMARY KEY REFERENCES events(seq),
+                message_seq INTEGER UNIQUE NOT NULL REFERENCES chat_messages(seq),
+                policy_hash TEXT NOT NULL, generation INTEGER NOT NULL,
+                decision INTEGER CHECK(decision IN (0,1)))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_autonomy_choices(
+                event_seq INTEGER PRIMARY KEY REFERENCES chat_cognition_choices(event_seq),
+                policy_hash TEXT NOT NULL,generation INTEGER NOT NULL)""")
+
+    def _grant(self,db):
+        return db.execute("SELECT * FROM chat_autonomy_grants WHERE policy_hash=?",(self.policy,)).fetchone()
+
+    def status(self,room,human):
+        if (room,human)!=(self.choices.room,self.choices.human):
+            raise PermissionError("outside autonomy scope")
+        with self.store.transaction(write=False) as db:
+            g=self._grant(db)
+            return {"enabled":bool(g and g["enabled"]),"generation":g["generation"] if g else 0}
+
+    def set_enabled(self,room,human,enabled):
+        if type(enabled) is not bool:raise ValueError("explicit autonomy setting required")
+        if (room,human)!=(self.choices.room,self.choices.human):
+            raise PermissionError("outside autonomy scope")
+        with self.store.transaction() as db:
+            if enabled:
+                self.choices._scope(db,room,human,self.choices.identity)
+                if self.choices.admit is not None:self.choices.admit(db,self.choices.identity,self.policy)
+            old=self._grant(db)
+            if old and bool(old["enabled"])==enabled:
+                return {"enabled":enabled,"generation":old["generation"]}
+            generation=(old["generation"] if old else 0)+1
+            tail=db.execute("SELECT coalesce(max(seq),0) FROM events").fetchone()[0]
+            db.execute("""INSERT INTO chat_autonomy_grants VALUES(?,?,?,?)
+                ON CONFLICT(policy_hash) DO UPDATE SET generation=excluded.generation,
+                enabled=excluded.enabled,after_event=excluded.after_event""",
+                (self.policy,generation,int(enabled),tail))
+            return {"enabled":enabled,"generation":generation}
+
+    def plan(self,db,event_seq,message,*,new_route):
+        old=db.execute("SELECT * FROM chat_autonomy_requests WHERE event_seq=?",(event_seq,)).fetchone()
+        if old:return old["policy_hash"]==self.policy
+        if not new_route:return False
+        try:self.choices._scope(db,message["room"],message["sender"],message["target"])
+        except PermissionError:return False
+        g=self._grant(db)
+        if not g or not g["enabled"] or event_seq<=max(g["after_event"],self.choices.after):
+            return False
+        original=db.execute("""SELECT seq FROM events WHERE topic='chat.message' AND actor=?
+            AND json_extract(payload,'$.message_seq')=? ORDER BY seq LIMIT 1""",
+            (message["sender"],message["seq"])).fetchone()
+        if original is None or original[0]!=event_seq:return False
+        db.execute("INSERT INTO chat_autonomy_requests VALUES(?,?,?,?,NULL)",
+                   (event_seq,message["seq"],self.policy,g["generation"]))
+        return True
+
+    def _allowed(self,db,event_seq):
+        req=db.execute("SELECT * FROM chat_autonomy_requests WHERE event_seq=? AND policy_hash=?",
+                       (event_seq,self.policy)).fetchone()
+        g=self._grant(db)
+        if req is None or g is None or not g["enabled"] or req["generation"]!=g["generation"]:
+            return False
+        try:self.choices._scope(db,self.choices.room,self.choices.human,self.choices.identity)
+        except PermissionError:return False
+        return True
+
+    def allowed(self,event_seq):
+        with self.store.transaction(write=False) as db:return self._allowed(db,event_seq)
+
+    def context_allowed(self,room,human,target,message_seq):
+        if (room,human,target)!=(self.choices.room,self.choices.human,self.choices.identity):
+            return False
+        with self.store.transaction(write=False) as db:
+            req=db.execute("SELECT event_seq FROM chat_autonomy_requests WHERE message_seq=? AND policy_hash=?",
+                           (message_seq,self.policy)).fetchone()
+            return bool(req and self._allowed(db,req[0]))
+
+    def publish_check(self,db,event_seq):
+        if not self._allowed(db,event_seq):raise PermissionError("autonomy authorization ended")
+
+    def complete(self,db,event_seq,remember):
+        """Called after idempotent reply publication, in route completion transaction."""
+        req=db.execute("SELECT * FROM chat_autonomy_requests WHERE event_seq=? AND policy_hash=?",
+                       (event_seq,self.policy)).fetchone()
+        if req is None or req["decision"] is not None:return
+        approved=bool(remember and self._allowed(db,event_seq))
+        db.execute("UPDATE chat_autonomy_requests SET decision=? WHERE event_seq=?",(int(approved),event_seq))
+        if not approved:return
+        # Existing explicit selection/revocation always wins over model intent.
+        old=db.execute("SELECT 1 FROM chat_cognition_choices WHERE message_seq=?",(req["message_seq"],)).fetchone()
+        if old:return
+        db.execute("INSERT INTO chat_cognition_choices VALUES(?,?,?,'selected')",
+                   (req["message_seq"],event_seq,self.policy))
+        db.execute("INSERT INTO chat_autonomy_choices VALUES(?,?,?)",
+                   (event_seq,self.policy,req["generation"]))
+
+    def source_allowed(self,event_seq):
+        # A completed historical choice remains evidence; disabling stops pending
+        # or in-flight automatic inference, not already-applied state or manual grants.
+        with self.store.transaction(write=False) as db:
+            row=db.execute("SELECT * FROM chat_autonomy_choices WHERE event_seq=?",(event_seq,)).fetchone()
+            if row is None:return True
+            return row["policy_hash"]==self.policy and self._allowed(db,event_seq)
