@@ -11,10 +11,13 @@ from .chat_observation import ChatObservationQueue,_SOURCE,_PREFIX
 from .chat_choices import ChatChoices
 from .claim_application import ClaimApplication
 from .claim_proposal import _digest
+from .claim_native_application import NativeApplication,SLOT
+from .claim_vocabulary_review import VocabularyNativeReview
+from .scope_vocabulary_store import VocabularyStore
 from .store import Conflict,encode
 
 class ClaimChatIntake(ChatObservationQueue):
-    def __init__(self,chat,spaces,policy,*,choices):
+    def __init__(self,chat,spaces,policy,*,choices,vocabulary=None,prompt_variant="v1"):
         keys={"after_chat_event","room","human","target","max_input_bytes",
               "ttl_seconds","max_pending","max_message_bytes"}
         if not isinstance(policy,dict) or set(policy)!=keys:
@@ -31,12 +34,22 @@ class ClaimChatIntake(ChatObservationQueue):
         self.admission=self.app
         self._configure(chat,policy,choices=choices,store=self.app.store,identity=choices.identity)
         self.input_bytes=policy["max_input_bytes"]
-        self.policy_hash="claim-v1:"+_digest({"policy":policy,"choices":choices.policy_hash,
-                                              "application":self.app.policy})
+        self.native=None;self.native_review=None
+        material={"policy":policy,"choices":choices.policy_hash,"application":self.app.policy}
+        if vocabulary is not None:
+            if not isinstance(vocabulary,VocabularyStore) or vocabulary.identity!=self.identity:
+                raise PermissionError("matching vocabulary required")
+            self.native=NativeApplication(self.app,prompt_variant=prompt_variant)
+            self.native_review=VocabularyNativeReview(self.native,vocabulary)
+            material["native_review"]={"prompt_variant":prompt_variant}
+        elif prompt_variant!="v1":
+            raise ValueError("native mode required")
+        self.policy_hash="claim-v1:"+_digest(material)
         self._initialize_tables()
         with self.store.transaction(write=False) as db:
             self._check_intake_mode(db)
             self._state(db)
+            if self.native_review is not None:self.native_review.vocabulary._load(db)
 
     def _check_intake_mode(self,db):
         super()._check_intake_mode(db)
@@ -182,17 +195,83 @@ class ClaimChatIntake(ChatObservationQueue):
                     "admission_event":a["admission_seq"],"input":self.app._input(db,a)[2]}
 
     def preview(self,chat_event,text):
+        if self.native is not None:raise PermissionError("native review required")
         with self.store.transaction(write=False) as db:
             row,a=self._review_row(db,chat_event)
             if a["receipt"] is not None:raise Conflict("review already terminal")
             return self.app._preview(db,a,text)
 
     def apply(self,chat_event,text,review_digest,*,approved):
+        if self.native is not None:raise PermissionError("native review required")
         if approved is not True:raise PermissionError("explicit review required")
         with self.store.transaction() as db:
             row,a=self._review_row(db,chat_event)
             return self.app._apply(db,row["evidence_event"],text,review_digest,
                                    authorize=lambda:self._valid(db,row)==(None,None))
+
+    def _native_row(self,db,chat_event):
+        if self.native is None:raise PermissionError("explicit native mode required")
+        return self._review_row(db,chat_event)
+
+    def native_status(self,chat_event):
+        """Bounded metadata, no inference or automatic retry."""
+        with self.store.transaction(write=False) as db:
+            row,a=self._native_row(db,chat_event)
+            call=db.execute("""SELECT status,model,result FROM model_calls
+                WHERE event_seq=? AND provider=? AND slot=?""",
+                (a["admission_seq"],self.native.binding.name,SLOT)).fetchone()
+            if call is not None and call["model"]!=self.native.binding.model:
+                raise Conflict("native model mismatch")
+            return {"chat_event":chat_event,"source_event":row["evidence_event"],
+                    "admission_event":a["admission_seq"],
+                    "call_status":call["status"] if call else "not_started",
+                    "proposal_status":json.loads(json.loads(call["result"])["text"])["status"]
+                        if call and call["status"]=="done" else None,
+                    "terminal":json.loads(a["receipt"])["status"] if a["receipt"] else None}
+
+    def infer_native(self,chat_event,complete,*,authorize):
+        """One trusted transport invocation, exact source binding, no implicit grant."""
+        if not callable(authorize) or authorize() is not True:
+            raise PermissionError("explicit model grant required")
+        with self.store.transaction(write=False) as db:
+            row,a=self._native_row(db,chat_event)
+            source=row["evidence_event"];admission=a["admission_seq"]
+        def allowed():
+            if authorize() is not True:return False
+            try:
+                with self.store.transaction(write=False) as db:
+                    r,x=self._native_row(db,chat_event)
+                    return (r["evidence_event"]==source and x["admission_seq"]==admission
+                            and x["receipt"] is None)
+            except (PermissionError,Conflict,KeyError):return False
+        return self.native.infer(source,complete,authorize=allowed)
+
+    def preview_native(self,chat_event):
+        with self.store.transaction(write=False) as db:
+            row,a=self._native_row(db,chat_event)
+            _,binding,p,review,digest=self.native_review._review(db,a)
+            if self._valid(db,row)!=(None,None):raise PermissionError("review revoked")
+            return {**p,"native_call":binding,"vocabulary_review":review,
+                    "vocabulary_review_digest":digest}
+
+    def apply_native(self,chat_event,review_digest,*,approved):
+        if approved is not True:raise PermissionError("explicit semantic approval required")
+        with self.store.transaction() as db:
+            row,a=self._native_row(db,chat_event)
+            return self.native_review._apply(db,row["evidence_event"],review_digest,
+                authorize=lambda:self._valid(db,row)==(None,None))
+
+    def discard_native(self,chat_event,*,approved):
+        """Explicitly abandon a review without erasing or retrying model calls."""
+        if approved is not True:raise PermissionError("explicit discard required")
+        with self.store.transaction() as db:
+            row,a=self._native_row(db,chat_event)
+            if a["receipt"] is not None:raise Conflict("review already terminal")
+            call=db.execute("""SELECT status FROM model_calls WHERE event_seq=? AND provider=? AND slot=?""",
+                (a["admission_seq"],self.native.binding.name,SLOT)).fetchone()
+            if call is not None and call["status"]=="pending":
+                raise Conflict("pending call requires separate reconciliation")
+            return self._refuse(db,row,"rejected","review_discarded")
 
     def publish_outcomes(self):
         pending=self.choices.pending_outcomes();out=[]
