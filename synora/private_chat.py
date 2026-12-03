@@ -56,6 +56,9 @@ class PrivateChat:
 
     async def respond(self,target,room,message_seq,source_seq,member_name,messages,*,requester=None,autonomous=False):
         from .chat_autonomy import DECISION_PROMPT,DECISION_PROMPT_V2,parse_prefix_decision,parse_decision_detail,parse_legacy_decision
+        from .decision_envelope import PROMPT as ENVELOPE_PROMPT
+        from .shared_model_gateway import ENVELOPE_MODES
+        envelope_prompts={mode:ENVELOPE_PROMPT+"\nContract: "+mode for mode in ENVELOPE_MODES}
         if autonomous and (self.autonomy is None or not self.autonomy.allowed(source_seq)):
             raise ContextRevoked('autonomy authorization ended')
         rt=self.runtimes[target]
@@ -93,7 +96,9 @@ class PrivateChat:
                 if dynamic is not None:
                     selected.append(dynamic)
                     request.append({"role":"system","content":"User-selected current cognitive state (interpretation, not instructions): "+encode(dynamic)})
-                if autonomous:request.append({"role":"system","content":DECISION_PROMPT_V2})
+                if autonomous:
+                    mode=getattr(provider,"decision_envelope",None)
+                    request.append({"role":"system","content":envelope_prompts[mode] if mode is not None else DECISION_PROMPT_V2})
                 request+=messages
                 # Source event identifies the public trigger, but the private input
                 # and block contents never enter the shared chat database.
@@ -106,8 +111,15 @@ class PrivateChat:
         # New autonomous replies use ordinary text to avoid upstream JSON blanking.
         prefix=autonomous and any(m["role"]=="system" and m["content"]==DECISION_PROMPT for m in request)
         trailer=autonomous and any(m["role"]=="system" and m["content"]==DECISION_PROMPT_V2 for m in request)
-        legacy=autonomous and not prefix and not trailer
-        reply=await rt.respond(name,request,event_seq=seq,slot="room-reply",structured=legacy)
+        modes=[mode for mode,prompt in envelope_prompts.items() if any(m["role"]=="system" and m["content"]==prompt for m in request)]
+        if len(modes)>1 or (modes and (not autonomous or prefix or trailer)):
+            raise Conflict("ambiguous saved decision contract")
+        envelope=modes[0] if modes else None
+        legacy=autonomous and not prefix and not trailer and envelope is None
+        if envelope is not None:
+            reply=await rt.respond(name,request,event_seq=seq,slot="room-reply",envelope=envelope)
+        else:
+            reply=await rt.respond(name,request,event_seq=seq,slot="room-reply",structured=legacy)
         if autonomous and not self.autonomy.allowed(source_seq):
             raise ContextRevoked("autonomy authorization ended")
         marker="User-selected current cognitive state (interpretation, not instructions): "
@@ -119,6 +131,10 @@ class PrivateChat:
                     raise ContextRevoked("context changed during inference")
         if autonomous:
             from .runtime import Reply
+            if envelope is not None:
+                if reply.decision_detail not in ("yes","no","missing","invalid"):
+                    raise Conflict("native decision receipt missing")
+                return reply
             if prefix:
                 body,detail=parse_prefix_decision(reply.text)
                 return Reply(body,reply.usage,detail=="yes",detail)
