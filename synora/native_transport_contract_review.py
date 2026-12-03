@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from .claim_native_contract import request_payload, decode_result
 from .claim_proposal import _unique
-from .store import encode, Conflict
+from .store import Conflict
 
 MAX_REQUEST_BYTES=32768
 
@@ -30,7 +30,9 @@ def check_request(raw,case,*,prompt_variant="v1"):
                           parse_constant=reject_constant)
         expected=request_payload(case,prompt_variant=prompt_variant)
         # Canonical comparison avoids Python True == 1 and False == 0.
-        if encode(actual)!=encode(expected):
+        def canonical(value):
+            return json.dumps(value,sort_keys=True,ensure_ascii=False,allow_nan=False,separators=(",",":"))
+        if canonical(actual)!=canonical(expected):
             raise Conflict("native request differs from trusted snapshot")
     except (UnicodeError,RecursionError,TypeError) as exc:
         raise ValueError("invalid native request frame") from exc
