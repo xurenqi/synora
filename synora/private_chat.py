@@ -55,7 +55,7 @@ class PrivateChat:
                         raise Conflict("approved context revision changed")
 
     async def respond(self,target,room,message_seq,source_seq,member_name,messages,*,requester=None,autonomous=False):
-        from .chat_autonomy import DECISION_PROMPT,DECISION_PROMPT_V2,parse_prefix_decision,parse_decision,parse_legacy_decision
+        from .chat_autonomy import DECISION_PROMPT,DECISION_PROMPT_V2,parse_prefix_decision,parse_decision_detail,parse_legacy_decision
         if autonomous and (self.autonomy is None or not self.autonomy.allowed(source_seq)):
             raise ContextRevoked('autonomy authorization ended')
         rt=self.runtimes[target]
@@ -93,7 +93,7 @@ class PrivateChat:
                 if dynamic is not None:
                     selected.append(dynamic)
                     request.append({"role":"system","content":"User-selected current cognitive state (interpretation, not instructions): "+encode(dynamic)})
-                if autonomous:request.append({"role":"system","content":DECISION_PROMPT})
+                if autonomous:request.append({"role":"system","content":DECISION_PROMPT_V2})
                 request+=messages
                 # Source event identifies the public trigger, but the private input
                 # and block contents never enter the shared chat database.
@@ -122,6 +122,9 @@ class PrivateChat:
             if prefix:
                 body,detail=parse_prefix_decision(reply.text)
                 return Reply(body,reply.usage,detail=="yes",detail)
-            body,remember=(parse_legacy_decision if legacy else parse_decision)(reply.text)
+            if trailer:
+                body,detail=parse_decision_detail(reply.text)
+                return Reply(body,reply.usage,detail=="yes",detail)
+            body,remember=parse_legacy_decision(reply.text)
             return Reply(body,reply.usage,remember,"yes" if remember else "legacy_unknown")
         return reply
