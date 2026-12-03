@@ -661,3 +661,60 @@ comparison on new cases. Stop repetitive prompt-only experiments when
 they do not improve actual state quality. Retain V2/V4/V5 and previous
 receipts, keep production frozen at 5b5983bd. Global Mio Core legacy
 documentation path remains unresolved; specialist records maintained.
+
+
+## V5 native strict wire contract candidate — 2026-12-03
+
+Fixed candidate e507398f3f1c207aa8d432b5896930c46b483f7d.
+The earlier V5 replacement and nonpersistent-label work was already
+completed and recorded in the continuation; it was not reimplemented.
+
+Reviewed current DeepSeek strict tool calling documentation
+(https://api-docs.deepseek.com/zh-cn/guides/tool_calls/).
+The documented closed-object and anyOf support motivates a fixed
+synora_claim_proposal_v1:strict schema; provider acceptance of this
+specific nested schema is NOT yet proven. Every object is closed and
+all properties required. Operations use disjoint add/close/replace
+variants. Dynamic condition dimensions use an explicit array of fixed
+{key,value} string objects, empty array = unconditional. Duplicate
+dimensions rejected even when values agree. End timestamp is a string
+with an explicitly reserved empty string denoting an open interval;
+no implicit coercion of null or invalid old outputs. Wire conversion
+is lossless into V5, then reuse full V5 parser and detached preview.
+No change to V5's persisted representation, replacement constraints,
+interval checks, expanded eight-edit budget or existing parser.
+
+New synora/claim_native_contract.py provides fixed request_fields,
+bounded synthetic request_payload (512 output tokens, thinking disabled,
+temperature 0.1, one named strict function), decode_arguments and
+decode_result. Exact one completed named function response only; no
+ordinary prose, mixed calls, multiple calls, truncation, wrong function,
+or legacy function_call accepted. Completed malformed envelope and
+invalid proposal explicitly distinguished from legitimate no_change;
+retain allowlisted usage and unchanged detached before-state. No tool
+execution or source authority granted. A schema-valid proposal can
+still be semantically wrong. No provider adapter, credential access,
+network invocation, new production gateway route or deployment here.
+
+Server task f8c6e369-1860-472d-8e3b-cc0cdd5bf264 exit0:
+9 new native contract tests passed, including recursive closed schema,
+fixed bounded synthetic payload, V5-equivalent replace/conditional effects,
+nonpersistent/no-change, duplicate conditions, invalid wire and local
+state checks, truncated/mixed/multiple response rejection, and one mock
+transport request without follow-up. Workspace
+/home/ubuntu/synora-claim-native.IhL9Tw; native-schema.json saved.
+Canonical schema fields fingerprint
+91c582d85b223f181565610165690a876c1299c77258d390b9d8eff5d45a82db.
+D01 synthetic request serialized size 5281 bytes (not token count).
+All five relevant production services active. No paid calls, no production
+modifications. Earlier V5 tests already passed; not unnecessarily repeated.
+
+Next: verify provider acceptance of the fixed schema through a separately
+authorized, isolated credential-owner transport without granting arbitrary
+tools or changing the live gateway. First test one new synthetic request
+with a fixed budget and retain actual receipt; if schema rejected, identify
+unsupported feature from sanitized error, no blind retry or parser relaxation.
+Only then consider a small bounded semantic comparison and actual cognitive
+application integration. Do not equate strict format with correct cognition.
+Production stays frozen at 5b5983bd. Legacy global Mio Core documentation
+paths remain unresolved; no guessed global documents created.
