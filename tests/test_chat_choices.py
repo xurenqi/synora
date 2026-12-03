@@ -38,7 +38,7 @@ class Provider:
         if self.on_chat:self.on_chat()
         from synora.chat_autonomy import DECISION_PROMPT
         if any(m["content"]==DECISION_PROMPT for m in messages):
-            return Reply(self.raw_decision if self.raw_decision is not None else "chat reply\nSYNORA_REMEMBER="+("YES" if self.remember else "NO"),{})
+            return Reply(self.raw_decision if self.raw_decision is not None else "SYNORA_REMEMBER="+("YES" if self.remember else "NO")+"\nchat reply",{})
         return Reply("chat reply",{})
 
 class ChoiceTests(unittest.IsolatedAsyncioTestCase):
@@ -410,3 +410,71 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
         a.set_enabled(self.room,self.human,False)
         self.message("ordinary");await self.process()
         self.assertTrue(any("Return only your message body" in m["content"] for m in self.a.requests[-1] if m["role"]=="system"))
+
+
+    async def test_prefix_decisions_distinguish_missing_invalid_and_no(self):
+        from synora.chat_autonomy import parse_prefix_decision
+        a=self.attach_autonomy();a.set_enabled(self.room,self.human,True)
+        cases=[
+            ("这条我记下了。","missing"),
+            ("SYNORA_REMEMBER=NO\n你好呀！","no"),
+            ("SYNORA_REMEMBER=YES\nreply\nSYNORA_REMEMBER=NO","invalid"),
+            ("reply\nSYNORA_REMEMBER=YES","invalid"),
+            ("SYNORA_REMEMBER=YES","invalid"),
+            (" "*36,"missing"),
+            ("SYNORA_REMEMBER=YES\n独立练习偏好。","yes"),
+        ]
+        for raw,detail in cases:
+            self.a.raw_decision=raw
+            m=self.message("new preference "+detail);await self.process()
+            status=next(x for x in self.choices.statuses(self.room,self.human) if x["message_seq"]==m["seq"])
+            self.assertEqual(status["decision"],detail)
+            self.assertEqual(status["stage"],"applied" if detail=="yes" else None)
+        self.assertEqual(len(self.a.requests),8)
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],2)
+        self.assertEqual(parse_prefix_decision("SYNORA_REMEMBER=NO\n```cpp\nint x = 0;\n```"),("```cpp\nint x = 0;\n```","no"))
+        with self.assertRaises(PermissionError):self.choices.statuses(self.room,self.other)
+        with self.assertRaises(PermissionError):self.choices.statuses(self.other_room,self.human)
+        self.reopen();self.attach_autonomy()
+        self.assertEqual(self.choices.statuses(self.room,self.human)[0]["stage"],"applied")
+        self.choices.select(self.room,self.human,m["seq"],revoke=True)
+        self.assertEqual(self.choices.statuses(self.room,self.human)[0]["stage"],"revoked")
+
+    async def test_outcome_only_after_private_terminal_receipt_and_restart(self):
+        a=self.attach_autonomy();a.set_enabled(self.room,self.human,True)
+        self.a.remember=True
+        m=self.message("authorized test")
+        await self.router.handle(self.event(m))
+        self.assertEqual(self.choices.statuses(self.room,self.human)[0]["stage"],"selected")
+        self.queue.capture_selected();self.queue.drain_one()
+        self.assertEqual(self.queue.publish_outcomes(),0)
+        self.assertEqual(self.choices.statuses(self.room,self.human)[0]["stage"],"captured")
+        for _ in range(30):
+            if await self.router.feedback.poll() is None:break
+        # Simulate interruption before projection, then reconcile without calls.
+        self.reopen();self.attach_autonomy()
+        before=len(self.a.requests)+len(self.b.requests)
+        self.assertEqual(self.choices.statuses(self.room,self.human)[0]["stage"],"captured")
+        self.assertEqual(self.queue.publish_outcomes(),1)
+        self.assertEqual(self.queue.publish_outcomes(),0)
+        self.assertEqual(self.choices.statuses(self.room,self.human)[0]["stage"],"applied")
+        self.assertEqual(len(self.a.requests)+len(self.b.requests),before)
+
+
+    async def test_prefix_preserves_cached_trailer_transport(self):
+        import synora.chat_autonomy as module
+        from synora.chat_autonomy import DECISION_PROMPT_V2
+        a=self.attach_autonomy();a.set_enabled(self.room,self.human,True)
+        m=self.message("legacy fixture");e=self.event(m)
+        with self.chat.store.transaction() as db:
+            self.assertTrue(a.plan(db,e["seq"],m,new_route=True))
+        msgs=[{"role":"user","content":"Human: legacy fixture"}]
+        self.a.raw_decision="old reply\nSYNORA_REMEMBER=YES"
+        with patch.object(module,"DECISION_PROMPT",DECISION_PROMPT_V2):
+            await self.router.private.respond(self.ai,self.room,m["seq"],e["seq"],"AI",
+                msgs,requester=self.human,autonomous=True)
+        before=len(self.a.requests)
+        result=await self.router.private.respond(self.ai,self.room,m["seq"],e["seq"],"AI",
+                msgs,requester=self.human,autonomous=True)
+        self.assertEqual((result.text,result.remember,result.decision_detail),("old reply",True,"yes"))
+        self.assertEqual(len(self.a.requests),before)
