@@ -914,3 +914,45 @@ one fresh synthetic native inference plus reviewed application, actual
 receipt and cross-process selection. No replay of N01. Server specialist
 document sync is not confirmed this turn; legacy global document location
 also unresolved.
+
+
+## Offline staged native integration fixture — 2026-12-03
+
+Rechecked previous continuation and branch head
+2291936d1e21267356d7ce1b8f1b700b126fb4d5; no newer verified native
+application server result was present in the continuation. The prior
+server validation blocker is not resolved or bypassed. No server command
+or paid provider call was attempted in this turn.
+
+Added evals/claim_native_application_fixture.py (6453533ad045e6cb039939efc511707649204c9b)
+and tests/test_claim_native_application_fixture.py
+(e29a8b48fc20c996323cc3092a72633515f17d18).
+This is an OFFLINE MOCK fixture only, with no network transport or
+production integration. Fresh synthetic training-material preference,
+HTML default and preserve originals as reviewed seed; correction to
+PDF default and editor DOCX exception, temporary PNG preview excluded.
+Reuses existing ClaimApplication, NativeApplication, CallLedger and
+ScopeVocabulary. No new production component or permission.
+
+Five explicit stages: prepare a new private store and real synthetic
+admission; mock one native envelope with no fabricated billing usage;
+review bound preview without state write; apply only with the exact
+review digest and explicit fixture stage; verify in a separate process
+with exact terminal replay, history/state hashes, evidence provenance,
+one native ledger row, and explicit ordinary/editor/unknown context
+selection. If interrupted after commit but before artifact creation,
+identical apply can reconstruct the fixture receipt using the existing
+idempotent commit. All outputs identify offline_mock_not_real_provider.
+Two new test definitions cover separate process stages, repeated mock
+without extra transport, repeated apply, missing result, duplicate
+prepare and wrong approval rejection. Source readback confirmed both
+files. No execution receipt: neither these two tests nor the prior ten
+bridge tests are counted as passed. No change to production code,
+services, real cognition, or formal permissions.
+
+Next: when the authorized validation path is available, verify latest
+source and run the native bridge and staged fixture tests. Only after
+actual pass receipts, plan a separate fresh real native inference and
+reviewed application acceptance. Do not reuse N01 or present this mock
+fixture as a real model result. Server documentation sync and legacy
+global document location remain unresolved.
