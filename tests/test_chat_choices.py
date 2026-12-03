@@ -185,6 +185,12 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
             if caller:headers["X-Fixture-User"]=caller
             c.request("POST",path,json.dumps(body),headers)
             r=c.getresponse();data=json.loads(r.read());c.close();return r.status,data
+        def get_status(room,caller):
+            c=HTTPConnection("127.0.0.1",server.server_address[1],timeout=5)
+            headers={"Host":"fixture.invalid"}
+            if caller:headers["X-Fixture-User"]=caller
+            c.request("GET","/api/cognition/status?room="+room,headers=headers)
+            r=c.getresponse();data=json.loads(r.read());c.close();return r.status,data
         try:
             m=self.message("selected by browser")
             body={"room":self.room,"message_seq":m["seq"],"revoke":False}
@@ -192,6 +198,10 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request("/api/cognition/choice",body,self.other)[0],403)
             self.assertEqual(request("/api/cognition/choice",body,self.human,"https://other.invalid")[0],403)
             self.assertEqual(request("/api/cognition/choice",body,self.human),(200,{"status":"selected"}))
+            self.assertEqual(get_status(self.room,None)[0],401)
+            self.assertEqual(get_status(self.room,self.other)[0],403)
+            self.assertEqual(get_status(self.other_room,self.human)[0],403)
+            self.assertEqual(get_status(self.room,self.human),(200,[{"message_seq":m["seq"],"decision":None,"stage":"selected"}]))
             payload={"room":self.room,"body":"use state","request":"http-opt-in","target":self.ai,"use_cognition":True}
             status,out=request("/api/messages",payload,self.human)
             self.assertEqual(status,200,out)
@@ -478,3 +488,24 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
                 msgs,requester=self.human,autonomous=True)
         self.assertEqual((result.text,result.remember,result.decision_detail),("old reply",True,"yes"))
         self.assertEqual(len(self.a.requests),before)
+
+
+    async def test_projection_no_change_and_invalid_proposal_do_not_claim_write(self):
+        a=self.attach_autonomy();a.set_enabled(self.room,self.human,True)
+        self.a.remember=True
+        original=self.a.complete
+        async def no_change(messages):
+            if messages[0]["content"].startswith("This is an explicit shared-state experiment"):
+                self.a.requests.append(messages)
+                return Reply('{"no_change":true}',{})
+            return await original(messages)
+        self.a.complete=no_change
+        m=self.message("duplicate information");await self.process()
+        self.assertEqual(self.choices.statuses(self.room,self.human)[0]["stage"],"no_change")
+        async def invalid(messages):
+            self.b.requests.append(messages)
+            return Reply('{"body":"x","attrs":{},"revision":2}',{})
+        self.b.complete=invalid
+        n=self.message("another observation");await self.process()
+        self.assertEqual(self.choices.statuses(self.room,self.human)[0],{"message_seq":n["seq"],"decision":"yes","stage":"rejected"})
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
