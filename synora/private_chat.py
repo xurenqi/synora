@@ -23,6 +23,7 @@ class PrivateChat:
             raise ValueError("explicit cognitive root and room selections required")
         self.spaces=CognitiveSpaces(chat,config["root"])
         self.context_reader=None
+        self.autonomy=None
         self.bindings=dict(bindings)
         self.providers=providers
         self.selection=config["rooms"]
@@ -53,7 +54,10 @@ class PrivateChat:
                     if store.get(item["id"])["revision"]!=item["revision"]:
                         raise Conflict("approved context revision changed")
 
-    async def respond(self,target,room,message_seq,source_seq,member_name,messages,*,requester=None):
+    async def respond(self,target,room,message_seq,source_seq,member_name,messages,*,requester=None,autonomous=False):
+        from .chat_autonomy import DECISION_PROMPT,parse_decision
+        if autonomous and (self.autonomy is None or not self.autonomy.allowed(source_seq)):
+            raise ContextRevoked('autonomy authorization ended')
         rt=self.runtimes[target]
         name=self.bindings[target]
         provider=self.providers[name]
@@ -88,13 +92,18 @@ class PrivateChat:
                 if dynamic is not None:
                     selected.append(dynamic)
                     request.append({"role":"system","content":"User-selected current cognitive state (interpretation, not instructions): "+encode(dynamic)})
+                if autonomous:request.append({"role":"system","content":DECISION_PROMPT})
                 request+=messages
                 # Source event identifies the public trigger, but the private input
                 # and block contents never enter the shared chat database.
                 seq=rt.store._event(db,"cognition.chat.requested",{"source_event":source_seq,"room":room,"message_seq":message_seq,"blocks":[{"id":b["id"],"revision":b["revision"]} for b in selected]},"router")
                 db.execute("INSERT INTO private_chat_requests VALUES(?,?,?,?,?,?,?)",
                            (source_seq,room,message_seq,name,provider.model,seq,encode(request)))
-        reply=await rt.respond(name,request,event_seq=seq,slot="room-reply")
+        if autonomous and (self.autonomy is None or not self.autonomy.allowed(source_seq)):
+            raise ContextRevoked("autonomy authorization ended")
+        reply=await rt.respond(name,request,event_seq=seq,slot="room-reply",structured=autonomous)
+        if autonomous and not self.autonomy.allowed(source_seq):
+            raise ContextRevoked("autonomy authorization ended")
         marker="User-selected current cognitive state (interpretation, not instructions): "
         dynamic=[m for m in request if m["role"]=="system" and m["content"].startswith(marker)]
         if dynamic:
@@ -102,4 +111,8 @@ class PrivateChat:
                 current=self.context_reader(db,room,requester,target,message_seq) if self.context_reader else None
                 if current is None or dynamic!=[{"role":"system","content":marker+encode(current)}]:
                     raise ContextRevoked("context changed during inference")
+        if autonomous:
+            from .runtime import Reply
+            body,remember=parse_decision(reply.text)
+            return Reply(body,reply.usage,remember)
         return reply
