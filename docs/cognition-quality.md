@@ -2847,3 +2847,72 @@ than new protocols, then real bounded end-to-end acceptance if justified.
 Do not repeat old paid cases. Formal 5b5983bd/v1 remains frozen,
 no deployment, migration or permission expansion. Server documentation
 not synchronized.
+
+
+## Native proposal and vocabulary review on durable chat intake — 2026-12-04
+
+Reuse existing NativeApplication/CallLedger and VocabularyNativeReview;
+no additional queue, schema migration, protocol, provider, or model role.
+VocabularyNativeReview transaction-bound _apply extracted unchanged at
+36ee1fbb05eff3fe426008158d44cd453388a636, blob
+47d70783787bc165ae3ff26cb72ccd37bf4c125b. Opt-in native mode of
+ClaimChatIntake at 1b601b728bd9c8c4eafea75c330cb52e16baf37f,
+blob da3201e64b6a9056784e60cb37880ae19d1e68d2. Exact private
+vocabulary identity/store and native prompt variant enter policy binding;
+manual mode hash unchanged, mode changes with existing intake refused.
+Manual preview/apply refused in native mode. Native status reads
+existing call/admission metadata. Explicit trusted transport and model
+grant required for infer_native, exact chat source and admission
+rechecked by existing native adapter; no inference scheduled automatically.
+Native preview and apply reuse vocabulary-aware review and exact digest
+in intake transaction, explicit trusted approval still required.
+Explicit discard can terminally reject a not-started, returned or
+uncertain review, retaining native ledger; pending call requires separate
+reconciliation and cannot be discarded by this API. No automatic resend
+or claim of known provider-side outcome. Existing source revocation,
+queue expiry, serial admission and outcome projection retained.
+
+Tests/test_claim_chat_native_intake.py at
+00aefe47f2a6ae391cfea7d89aa53174aaa66738, blob
+c30566150072e78a88eb661a4e8ffe9a2d368438. Actual isolated job
+dbca2e9d-b87c-4ca2-b38f-95ec1b8e42e8 succeeded/exit0, workspace
+/home/ubuntu/synora-native-intake.fSCyEz. Seven new tests passed
+(1.665s), eight original intake tests (1.611s), nine vocabulary
+review tests (0.697s); total 24/24. Real isolated SQLite and
+existing chat routing with synthetic model responses and trusted
+review decisions. Verified exact original human observation in native
+request, one completed call reused after reopen, exact review receipt
+replay, public outcome reconciliation, subsequent reply uses corrected
+claim, unknown vocabulary blocked and existing result reused after
+approved vocabulary extension, stale approval rejected, invalid
+envelope cached but not applicable, no manual bypass or policy switch,
+denied model grant, revoke during inference, temporary no-change
+receipt, uncertain no resend and explicit discard preserves ledger
+and allows later source, pending reservation blocks resend/discard.
+Five formal services active, zero actual external API calls, no
+production deployment or data/config/permission change.
+
+Limits: synthetic native responses and explicit trusted approvals,
+not real semantic quality, automatic retention or a durable automated
+review scheduler. The source grant and request pin reuse existing
+application-layer checks, not an atomic cross-DB revocation guarantee.
+Object reopen and injected timeout/pending tests, not actual process
+kill or provider outage. Pending reservation needs existing/manual
+reconciliation; no new recovery tool, no automatic uncertain resolution.
+The no-change fixture does not establish reliable temporary classification.
+Vocabulary mode guard is an application boundary, not protection
+against privileged direct writes. Production one-pass reply and real
+native transport not registered.
+
+Next: stop adding local protocol layers. Prepare a small, fresh,
+explicitly authorized isolated end-to-end real model trial, using
+existing supported one-pass reply transport and native claim
+transport, actual persisted original message, retention proposal,
+source-bound admission, real generated edits, explicit semantic review,
+terminal receipt and subsequent reply. Use limited new cases, record
+real usage and fail closed on uncertainty; do not resend prior paid
+cases or silently approve model proposals. If native transport cannot
+be safely isolated without production interference, preserve that
+blocker and use existing verified isolation only. Formal 5b5983bd/v1
+frozen; no deployment, migration, permission expansion or new gateway.
+Server-side project documentation unsynchronized.
