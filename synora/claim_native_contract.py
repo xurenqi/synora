@@ -58,6 +58,18 @@ def request_fields():
              "strict":True,"parameters":schema}}],
             "tool_choice":{"type":"function","function":{"name":FUNCTION_NAME}}}
 
+def request_payload(case):
+    """Fixed synthetic request builder; does not call a provider."""
+    data={"at":case["at"],"observation":case["message"],"claims":[
+        {k:deepcopy(r[k]) for k in ("record","key","topic","text","epistemic","conditions","from","until")}
+        for r in case["claims"]]}
+    payload={"messages":[{"role":"system","content":PROMPT_NATIVE},
+              {"role":"user","content":json.dumps(data,ensure_ascii=False,allow_nan=False)}],
+              "max_tokens":512,"thinking":False,"temperature":0.1,**request_fields()}
+    if len(json.dumps(payload,ensure_ascii=False,allow_nan=False).encode("utf-8"))>32768:
+        raise ValueError("native request exceeds input budget")
+    return payload
+
 def _wire_claim(claim):
     if not isinstance(claim,dict) or set(claim)!={"key","topic","text","epistemic","conditions","from","until"}:
         raise ValueError("exact wire claim fields")
