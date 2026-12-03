@@ -113,27 +113,45 @@ class VocabularyImpactReview:
             _,value,digest=self._prepare(db,spec,reviewer=reviewer,evidence=evidence)
             return {"review":value,"review_digest":digest,"applied":False}
 
+    @staticmethod
+    def _approved_preview(preview,digest):
+        if not isinstance(preview,dict) or set(preview)!={"review","review_digest","applied"} or preview["applied"] is not False:
+            raise ValueError("exact impact preview required")
+        supplied=preview["review"]
+        if digest!=preview["review_digest"] or _digest(supplied)!=digest:
+            raise Conflict("impact approval digest differs")
+        return supplied
+
+    def _commit_prepared(self,db,supplied,digest,prepared,*,authorize,verified_discovery=None):
+        """Shared trusted write path. Caller must prepare on this transaction.
+
+        Optional verified_discovery is constructed by the trusted discovery
+        adapter after checking the exact source and result, never by a model.
+        """
+        h,value,actual=prepared
+        if value!=supplied or actual!=digest:raise Conflict("stale vocabulary or claim impact preview")
+        if any(t["hard_blocks"] for t in value["targets"]):raise Conflict("new normalized scope overlap")
+        old=h.head()
+        vp=value["proposal"]
+        result=h.commit(vp,vp["review_digest"],approved=True,authorize=authorize)
+        _authorize(authorize)
+        snapshot=result["snapshot"];event=self.v._insert(db,snapshot)
+        changed=db.execute("""UPDATE scope_vocabulary_head_v1 SET revision=?,head_sha256=?
+                WHERE singleton=1 AND identity=? AND head_sha256=?""",
+                (snapshot["revision"],h.head(),self.v.identity,old)).rowcount
+        if changed!=1:raise Conflict("stale vocabulary head")
+        payload={"identity":self.v.identity,"review_digest":digest,
+            "vocabulary_event":event,"head_sha256":h.head(),"review":value}
+        if verified_discovery is not None:
+            payload["verified_discovery"]=verified_discovery
+        audit=self.store._event(db,IMPACT_TOPIC,payload,"operator:vocabulary-impact")
+        return {**result,"event":event,"impact_event":audit,"review_digest":digest}
+
     def commit(self,preview,digest,*,approved,authorize):
         if approved is not True:raise PermissionError("explicit impact approval required")
         with self.store.transaction() as db:
             _authorize(authorize)
-            if not isinstance(preview,dict) or set(preview)!={"review","review_digest","applied"} or preview["applied"] is not False:
-                raise ValueError("exact impact preview required")
-            supplied=preview["review"];p=supplied["proposal"]["snapshot"]
-            if digest!=preview["review_digest"] or _digest(supplied)!=digest:
-                raise Conflict("impact approval digest differs")
-            h,value,actual=self._prepare(db,p["spec"],reviewer=p["change"]["reviewer"],evidence=p["change"]["evidence"])
-            if value!=supplied or actual!=digest:raise Conflict("stale vocabulary or claim impact preview")
-            if any(t["hard_blocks"] for t in value["targets"]):raise Conflict("new normalized scope overlap")
-            old=h.head()
-            vp=value["proposal"]
-            result=h.commit(vp,vp["review_digest"],approved=True,authorize=authorize)
-            _authorize(authorize)
-            snapshot=result["snapshot"];event=self.v._insert(db,snapshot)
-            changed=db.execute("""UPDATE scope_vocabulary_head_v1 SET revision=?,head_sha256=?
-                    WHERE singleton=1 AND identity=? AND head_sha256=?""",
-                    (snapshot["revision"],h.head(),self.v.identity,old)).rowcount
-            if changed!=1:raise Conflict("stale vocabulary head")
-            audit=self.store._event(db,IMPACT_TOPIC,{"identity":self.v.identity,"review_digest":digest,
-                "vocabulary_event":event,"head_sha256":h.head(),"review":value},"operator:vocabulary-impact")
-            return {**result,"event":event,"impact_event":audit,"review_digest":digest}
+            supplied=self._approved_preview(preview,digest)
+            p=supplied["proposal"]["snapshot"]
+            prepared=self._prepare(db,p["spec"],reviewer=p["change"]["reviewer"],evidence=p["change"]["evidence"])
+            return self._commit_prepared(db,supplied,digest,prepared,authorize=authorize)
