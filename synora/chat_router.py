@@ -2,6 +2,7 @@
 from __future__ import annotations
 from .store import Conflict
 from .private_chat import ContextRevoked
+from .chat_identity import ensure_schema, reply_body
 
 class ChatRouter:
     def __init__(self,chat,runtime,bindings,*,private=None,live=None):
@@ -17,6 +18,7 @@ class ChatRouter:
                 reply_seq INTEGER REFERENCES chat_messages(seq))""")
             db.execute("""CREATE TABLE IF NOT EXISTS chat_context_denials(
                 event_seq INTEGER PRIMARY KEY REFERENCES chat_routes(event_seq))""")
+            ensure_schema(db)
 
     async def handle(self,event):
         # Never trust the event object as authority; resolve persisted event and message.
@@ -54,10 +56,14 @@ class ChatRouter:
                 raise Conflict("route binding changed")
             if route is None:
                 db.execute("INSERT INTO chat_routes VALUES(?,?,?,?,NULL)",(seq,target,name,provider.model))
-            # History is bounded and ends at the triggering message, never a different room.
+            boundary=db.execute("SELECT message_boundary FROM chat_identity_boundaries WHERE room=? AND target=?",(m["room"],target)).fetchone()
+            floor=boundary[0] if boundary else 0
+            if m["seq"]<=floor:
+                return {"skipped":"prior identity context"}
+            # History is bounded by identity cutover and triggering message.
             rows=db.execute("""SELECT x.seq,x.body,x.sender,s.name FROM chat_messages x
-                JOIN chat_members s ON s.id=x.sender WHERE x.room=? AND x.seq<=?
-                ORDER BY x.seq DESC LIMIT 20""",(m["room"],m["seq"])).fetchall()
+                JOIN chat_members s ON s.id=x.sender WHERE x.room=? AND x.seq>? AND x.seq<=?
+                ORDER BY x.seq DESC LIMIT 20""",(m["room"],floor,m["seq"])).fetchall()
             room,message_seq,requester=m["room"],m["seq"],m["sender"]
             target_name=m["target_name"]
             table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_cognition_context'").fetchone()
@@ -65,7 +71,7 @@ class ChatRouter:
         messages=[]
         remaining=16000
         for row in rows:
-            content=row["name"]+": "+row["body"]
+            content=row["body"] if row["sender"]==target else row["name"]+": "+row["body"]
             if len(content)>remaining:
                 content=content[:remaining]
             if not content:
@@ -87,7 +93,7 @@ class ChatRouter:
         else:
             reply=await self.runtime.respond(name,messages,event_seq=seq,slot="room-reply")
         # Posting is separately idempotent. No automatic target on an AI reply.
-        posted=self.chat.send(room,target,reply.text,"ai-event-"+str(seq),message_seq,required_member=requester,exact_members=(requester,target) if scoped_reply else None)
+        posted=self.chat.send(room,target,reply_body(reply.text,target_name),"ai-event-"+str(seq),message_seq,required_member=requester,exact_members=(requester,target) if scoped_reply else None)
         with self.chat.store.transaction() as db:
             db.execute("UPDATE chat_routes SET reply_seq=? WHERE event_seq=?",(posted["seq"],seq))
         return {"reply_seq":posted["seq"]}
