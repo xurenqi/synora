@@ -1462,3 +1462,67 @@ impact-aware review and vocabulary-bound claim adapter, retain original
 model result and historical receipts. Offline tests first, then new
 held-out bounded real inference only if separately justified and
 authorized. Keep production 5b5983bd/v1 frozen; no deployment.
+
+
+## Bounded AI vocabulary discovery candidate — 2026-12-03
+
+Added synora/vocabulary_discovery.py at 353c6527afa0de666b7c06c5033dcc47c4545a4c,
+tests/test_vocabulary_discovery.py at 5e9bdb8436d0477bfc4406f4df2ebdf70927e9f0.
+Reuses VocabularyNativeReview, VocabularyImpactReview, ScopeVocabulary,
+native strict envelopes and existing CallLedger. Trusted caller may request
+one additional discovery inference per admitted, already returned native
+proposal, only for newly proposed individually unmapped condition pairs.
+No per-chat hook or automatic scheduling. Bounded eight distinct pairs,
+32 KiB input, 512 output tokens, fixed slot; provider deepseek-flash,
+temperature 0.1, thinking disabled. Relevant vocabulary topics, observation,
+affected proposed claims and unknown pairs only; request identity binds
+source/admission, native result hash, vocabulary head and review digest.
+No unrelated private cognition or approval tools in request.
+Exact single native envelope with one disposition per pair: dimension_alias,
+value_alias, new_dimension, new_value or uncertain. Non-uncertain proposals
+require verbatim nonempty observation quote and rationale; quote membership
+is not proof of semantic equivalence. Reject out-of-scope, invented quotes,
+extra fields, duplicate/missing pairs, undeclared value mapping and alias
+collisions. Existing canonical vocabulary remains additive-only. Uncertain
+disposition blocks impact preview; malformed results terminal, transport
+uncertainty cannot resend. Revalidate request fingerprint and candidate,
+produce impact preview with source event and discovery result SHA256 bound
+to trusted reviewer evidence. Model never supplies reviewer authority.
+Existing trusted impact commit and vocabulary-bound claim apply remain
+separate approvals. Claim proposal and native result remain unchanged.
+
+Actual isolated job 4895f99d-a461-4b2b-8a9a-97856103c761 succeeded/exit0,
+workspace /home/ubuntu/synora-vocab-discovery.H1c1eU. Source blob
+4ee0cdb7a4f062e5f0d36a123112414759d815ad, test blob
+c05b677eb852107d55945acf26d166e57c598ca3. All nine new tests passed
+in 0.757s: alias discovery to approved impact and claim apply with original
+receipt preserved; new dimension/value; value alias; uncertainty; invented
+quote/unrelated pair/permission injection invalid; no unknown no call;
+denial/uncertain transport no resend; stale vocabulary during discovery;
+incomplete disposition/mixed output invalid. Fixture responses only,
+zero external model calls, five formal services active. No earlier
+test reruns, no production changes, deployment, migration or permission
+expansion.
+
+Limitations: no live provider schema or semantic acceptance yet. The
+current adapter does not discover unknowns solely in historical records,
+nor handle fully mapped contradictory pairs, nor combine new dimension
+alias with new value alias for one pair; these need explicit review.
+One slot per admission means a stale discovery cannot automatically be
+resent. The impact preview binds the source result hash as evidence, but
+the separate existing trusted impact commit does not revalidate that
+discovery call inside its write transaction; prior authority boundary
+and immutable-result assumption remain. No independent AI semantic
+review or automatic approval, no mandatory production gate. Known
+structural and historical review limitations retained.
+
+Next: prioritize a small frozen, new synthetic held-out semantic evaluation
+with explicit reference answers (exact synonym, genuinely new concept,
+ambiguous wording, near-synonym/non-equivalence), no reference labels in
+model input. First verify offline request and envelope contract, then
+separately justify and authorize bounded real discovery inference; assess
+correct mappings vs false merges vs appropriate abstention, actual token
+usage, and end-to-end isolated re-review. Do not rerun old S01-S05
+pairs, increase ordinary chat calls, or deploy. Production 5b5983bd and
+v1 default remain frozen. Server-side project documentation remains
+unsynchronized.
