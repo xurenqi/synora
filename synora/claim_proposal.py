@@ -26,6 +26,23 @@ PROMPT=(
     "scope identifiers; from/until/at are offset-aware ISO timestamps, until may "
     "be null. No invented source IDs, additional fields, tools or markdown."
 )
+# Candidate only: retain V1 for reproducible comparisons.
+PROMPT_V2=PROMPT+(
+    " Keep each independently applicable assertion in its own record, with its "
+    "essential qualifications. For a new scoped exception to a still-valid default, "
+    "keep the default untouched and ADD a separate record with the SAME logical "
+    "key and topic, nonempty exact conditions, and only the scoped value. "
+    "Do not close the default or merge multiple condition-dependent values into "
+    "one unconditional text. Reuse existing scope identifiers where applicable; "
+    "for a new dimension use clear, stable, lowercase identifiers. "
+    "A correction within one scope changes only that scope. Do not turn a one-off "
+    "request into a durable exception. If a scope cannot be expressed faithfully "
+    "as exact conjunctive conditions, preserve the limitation explicitly rather "
+    "than inventing a broader rule. The epistemic label alone is insufficient: "
+    "keep stated uncertainty, who reported it, lack of verification or measurement, "
+    "and relevant limitations in the claim text itself. Never upgrade a report "
+    "or inference to an established fact. Preserve only qualifiers actually supplied."
+)
 MAX_OUTPUT=16384
 MAX_EDITS=8
 
