@@ -8,6 +8,7 @@ class ChatChoices:
     def __init__(self,chat,policy,identity,*,admit=None):
         self.chat=chat
         self.admit=admit
+        self.autonomy=None
         self.store=chat.store
         self.room,self.human,self.identity=policy["room"],policy["human"],identity
         self.after=policy["after_chat_event"]
@@ -44,7 +45,10 @@ class ChatChoices:
                 raise PermissionError("only own addressed messages can be selected")
             old=db.execute("SELECT * FROM chat_cognition_choices WHERE message_seq=?",(message_seq,)).fetchone()
             if revoke:
-                if old is None:return {"status":"not_selected"}
+                if old is None:
+                    if self.autonomy is not None and self.autonomy.revoke_unselected(db,msg):
+                        return {"status":"revoked"}
+                    return {"status":"not_selected"}
                 db.execute("UPDATE chat_cognition_choices SET status='revoked' WHERE message_seq=?",(message_seq,))
                 return {"status":"revoked"}
             self._scope(db,room,human,msg["target"])
@@ -86,7 +90,12 @@ class ChatChoices:
         if self.admit is not None:self.admit(db,target,self.policy_hash)
         db.execute("INSERT INTO chat_cognition_context VALUES(?,?)",(message_seq,self.policy_hash))
 
+    def source_allowed(self,seq):
+        return self.selected(seq) and (self.autonomy is None or self.autonomy.source_allowed(seq))
+
     def context_allowed(self,room,human,target,message_seq):
+        if self.autonomy is not None and self.autonomy.context_allowed(room,human,target,message_seq):
+            return True
         with self.store.transaction(write=False) as db:
             try:self._scope(db,room,human,target)
             except PermissionError:return False
