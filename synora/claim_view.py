@@ -76,6 +76,31 @@ def _edit_batch(records,edits,*,prefix,provenance,closure_provenance):
         else:raise ValueError("unknown review operation")
     return items,changes
 
+def select_records(records,*,topics,at,context=None,limit=32):
+    """Pure selection over supplied reviewed or experimental records.
+
+    No authority or semantic classification is established here.
+    """
+    if not isinstance(topics,(list,tuple)) or not topics or len(topics)>32:
+        raise ValueError("explicit topics required")
+    topics=set(_name(t) for t in topics)
+    if type(limit) is not int or not 1<=limit<=128:raise ValueError("bounded limit required")
+    when=_date(at);context={} if context is None else context
+    if not isinstance(context,dict) or len(context)>8:raise ValueError("bounded context required")
+    for k,v in context.items():_name(k);_name(v)
+    groups={}
+    for r in records:
+        if r["topic"] not in topics or _date(r["from"])>when or (r["until"] and when>=_date(r["until"])):continue
+        if any(context.get(k)!=v for k,v in r["conditions"].items()):continue
+        groups.setdefault(r["key"],[]).append(r)
+    chosen=[];conflicts=[]
+    for key,rows in sorted(groups.items()):
+        best=[r for r in rows if not any(set(r["conditions"].items())<set(other["conditions"].items()) for other in rows)]
+        if len(best)==1:chosen.append(best[0])
+        else:conflicts.append({"key":key,"records":[r["record"] for r in best]})
+    return {"claims":deepcopy(chosen[:limit]),"conflicts":conflicts,
+            "omitted":max(0,len(chosen)-limit),"semantic_relevance":"not_evaluated"}
+
 class ClaimView:
     """In-memory reviewed projection of a single state's ordered revision history.
 
@@ -129,23 +154,6 @@ class ClaimView:
         are surfaced as conflict instead of silently choosing. Unrelated
         topics are excluded. Limit reports omission rather than hiding it.
         """
-        if not isinstance(topics,(list,tuple)) or not topics or len(topics)>32:
-            raise ValueError("explicit topics required")
-        topics=set(_name(t) for t in topics)
-        if type(limit) is not int or not 1<=limit<=128:raise ValueError("bounded limit required")
-        when=_date(at);context={} if context is None else context
-        if not isinstance(context,dict) or len(context)>8:raise ValueError("bounded context required")
-        for k,v in context.items():_name(k);_name(v)
-        groups={}
-        for r in self._items:
-            if r["topic"] not in topics or _date(r["from"])>when or (r["until"] and when>=_date(r["until"])):continue
-            if any(context.get(k)!=v for k,v in r["conditions"].items()):continue
-            groups.setdefault(r["key"],[]).append(r)
-        chosen=[];conflicts=[]
-        for key,rows in sorted(groups.items()):
-            best=[r for r in rows if not any(set(r["conditions"].items())<set(other["conditions"].items()) for other in rows)]
-            if len(best)==1:chosen.append(best[0])
-            else:conflicts.append({"key":key,"records":[r["record"] for r in best]})
-        return {"claims":deepcopy(chosen[:limit]),"conflicts":conflicts,
-                "omitted":max(0,len(chosen)-limit),"projection_revision":self._revision,
-                "complete":self._revision==len(self._sources),"semantic_relevance":"not_evaluated"}
+        return {**select_records(self._items,topics=topics,at=at,context=context,limit=limit),
+                "projection_revision":self._revision,
+                "complete":self._revision==len(self._sources)}
