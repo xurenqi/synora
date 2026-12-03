@@ -1208,3 +1208,46 @@ ScopeVocabulary over longer prompts or extra classifier calls. First
 offline design and replay of existing outputs, no more paid calls on
 these frozen cases; new held-out validation only after a distinct
 candidate is defined. Formal version 5b5983bd remains frozen.
+
+
+## Detached minimal-change review signals — 2026-12-03
+
+Candidate 30786882fd29fa3c8c4a166c031bf5fcdda1551c introduces
+synora/claim_change_review.py, tests at caffd73bdd0a6f1a6ad34e524c7f40972e3c4502.
+Reuses V5 preview and ScopeVocabulary; no changes to native transport,
+model prompts, existing application or production. Flags unknown scope
+of new or closed records, closing a broader scope while adding a narrower
+same-key/topic rule at the same boundary, and exact redundant replacements.
+Does not guess aliases, complements or semantic equivalence; flags
+require review, never automatic correction or approval. Explicit
+reviewed vocabulary may be used for comparisons. Reports are bound to
+proposal, before/after and vocabulary digests. No structural signal is
+not a statement of semantic correctness. Legitimate wider closures can
+require review; signals are deliberately not a universal prohibition.
+
+Actual isolated job 0744a804-7ad4-4662-9afb-cd0f316b7c45 exit0,
+workspace /home/ubuntu/synora-change-review.1HbeDF; 5/5 new tests pass,
+including all five manually specified reference proposals, narrower
+addition with broader closure, exact duplicate replacement, reviewed
+alias, and no automatic semantic approval. Blob hashes
+58c89a24eabc6fd7676ceae6c4b0485680f311f6 and
+9f2c299b0c3ee7581ee969a0483270399a5f1af4. Offline replay of ten
+previously returned real proposals, verified original receipt hashes
+and both original review files: S01 both arms flagged unmapped_new_scope
+and wider_scope_closed_with_narrower_addition; scope-v2 additionally
+unchanged_rule_replaced. S05 both arms flagged unmapped_new_scope,
+cleared only in separate explicit reviewed alias diagnostic. S02/S03/S04
+both arms no structural signal. Four review_required, six no signal.
+Neither S01 nor S05 original results were edited or applied.
+Replay SHA256 dc9995780f1e14ffdbfc6e692a745ee5b2902ee382571a89ca630e86d0c7d9b6,
+file real-replay-review.json in isolated workspace. Zero new provider
+calls, five services active. Prior tests not rerun.
+
+Next: evaluate false positives and missed risks with independent offline
+cases (legitimate scope retirement/replacement, different effective times,
+reviewed alias collisions, contradictory/unknown dimension values).
+Then design a versioned vocabulary and explicit review binding to native
+application; require authorized vocabulary revisions and preserve old
+receipts. No automatic commit, repair, production integration or additional
+paid calls on frozen cases. Existing v1 default and production 5b5983bd
+unchanged. The replay measures detection on known failures, not generalization.
