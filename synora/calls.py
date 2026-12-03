@@ -36,6 +36,20 @@ def normalize_usage(raw):
             "cache_hit_tokens":hit,"cache_miss_tokens":miss,"cache_hit_ratio":ratio}
 
 
+def call_fingerprint(provider,messages):
+    """Exact existing call identity; native adapters may pass a full fixed payload."""
+    payload = {"model":provider.model,"endpoint":getattr(provider,"endpoint",None),
+               "messages":messages}
+    if getattr(provider,"max_tokens",None) is not None:
+        payload["max_tokens"]=provider.max_tokens
+    if hasattr(provider,"structured"):
+        payload["structured"]=provider.structured
+    if hasattr(provider,"envelope_contract"):
+        payload["envelope_contract"]=provider.envelope_contract
+    return hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,
+                          allow_nan=False,separators=(",",":")).encode()).hexdigest()
+
+
 class CallLedger:
     """The local key identifies one provider request, not provider-side exactly once."""
     def __init__(self, store):
@@ -52,16 +66,7 @@ class CallLedger:
     def begin(self, event_seq, provider, slot, messages):
         if not isinstance(slot, str) or not slot.strip() or len(slot)>128:
             raise ValueError("invalid call slot")
-        payload = {"model":provider.model,"endpoint":getattr(provider,"endpoint",None),
-                   "messages":messages}
-        if getattr(provider,"max_tokens",None) is not None:
-            payload["max_tokens"]=provider.max_tokens
-        if hasattr(provider,"structured"):
-            payload["structured"]=provider.structured
-        if hasattr(provider,"envelope_contract"):
-            payload["envelope_contract"]=provider.envelope_contract
-        digest=hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,
-                              allow_nan=False,separators=(",",":")).encode()).hexdigest()
+        digest=call_fingerprint(provider,messages)
         key=(event_seq,provider.name,slot)
         with self.store.transaction() as db:
             old=db.execute("SELECT * FROM model_calls WHERE event_seq=? AND provider=? AND slot=?",key).fetchone()
