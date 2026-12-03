@@ -58,6 +58,8 @@ class CallLedger:
             payload["max_tokens"]=provider.max_tokens
         if hasattr(provider,"structured"):
             payload["structured"]=provider.structured
+        if hasattr(provider,"envelope_contract"):
+            payload["envelope_contract"]=provider.envelope_contract
         digest=hashlib.sha256(json.dumps(payload,ensure_ascii=False,sort_keys=True,
                               allow_nan=False,separators=(",",":")).encode()).hexdigest()
         key=(event_seq,provider.name,slot)
@@ -82,7 +84,12 @@ class CallLedger:
                 raise Conflict("invalid call ticket")
             raw=reply.usage if reply is not None else {}
             usage={"raw":raw,"normalized":normalize_usage(raw)}
-            result=encode({"text":reply.text,"usage":raw}) if reply is not None else None
+            if reply is not None:
+                value={"text":reply.text,"usage":raw}
+                if reply.decision_detail is not None:
+                    value.update(remember=reply.remember,decision_detail=reply.decision_detail)
+                result=encode(value)
+            else:result=None
             status="done" if reply is not None else "uncertain"
             db.execute("UPDATE model_calls SET status=?,ticket=NULL,result=? WHERE event_seq=? AND provider=? AND slot=?",
                        (status,result,*key))
