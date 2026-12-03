@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from .local_model_probe import clean_response, _private_dir
 
+ENVELOPE_MODES=("synora_reply_v1:forced","synora_reply_v1:strict")
 MAX_INPUT=65536
 MAX_RESPONSE=65536
 WORKER="synora-chat-worker.service"
@@ -61,12 +62,15 @@ def authorized_peer(conn,uid,unit=WORKER):
         return False
 
 def validate(data,model):
-    if not isinstance(data,dict) or set(data)!={"id","model","messages","max_tokens","structured"}:
+    base={"id","model","messages","max_tokens","structured"}
+    if not isinstance(data,dict) or set(data) not in (base,base|{"decision_envelope"}):
         raise ValueError("invalid gateway request")
     if not isinstance(data["id"],str) or not re.fullmatch("[a-f0-9]{32}",data["id"]):
         raise ValueError("invalid request ID")
     if data["model"]!=model or type(data["max_tokens"]) is not int or not 1<=data["max_tokens"]<=1024 or type(data["structured"]) is not bool:
         raise ValueError("invalid model or output budget")
+    if "decision_envelope" in data and (data["decision_envelope"] not in ENVELOPE_MODES or data["structured"] is not False):
+        raise ValueError("invalid decision envelope")
     msgs=data["messages"]
     if not isinstance(msgs,list) or not 1<=len(msgs)<=24 or any(
         not isinstance(m,dict) or set(m)!={"role","content"} or
@@ -77,7 +81,10 @@ def validate(data,model):
     return data
 
 class GatewayLedger:
-    def __init__(self,root,model,complete,enabled):
+    def __init__(self,root,model,complete,enabled,*,envelope_mode=None,envelope_complete=None):
+        if (envelope_mode is None and envelope_complete is not None) or (envelope_mode is not None and (envelope_mode not in ENVELOPE_MODES or not callable(envelope_complete))):
+            raise ValueError("explicit envelope capability required")
+        self.envelope_mode,self.envelope_complete=envelope_mode,envelope_complete
         self.root=Path(root);_private_dir(self.root)
         self.model=model;self.complete=complete;self.enabled=enabled
         self.path=self.root/"receipts.db"
@@ -97,6 +104,9 @@ class GatewayLedger:
         return sqlite3.connect(self.path,timeout=5)
     def handle(self,data):
         validate(data,self.model)
+        mode=data.get("decision_envelope")
+        if mode is not None and mode!=self.envelope_mode:
+            raise PermissionError("envelope capability unavailable")
         if not self.enabled():raise PermissionError("gateway disabled")
         digest=hashlib.sha256(_encode(data).encode()).hexdigest()
         with closing(self._connect()) as db, db:
@@ -113,7 +123,14 @@ class GatewayLedger:
         try:
             # Do not call after a revoked grant; admitted calls may finish in flight.
             if not self.enabled():raise PermissionError("gateway disabled")
-            result=clean_gateway_response(self.complete(payload))
+            if mode is None:
+                result=clean_gateway_response(self.complete(payload))
+            else:
+                from .decision_envelope import request_fields,decode_result
+                payload.update(request_fields(strict=mode.endswith(":strict")))
+                reply=decode_result(self.envelope_complete(payload))
+                result={"text":reply.text,"usage":reply.usage,"remember":reply.remember,"decision_detail":reply.decision_detail}
+                result=clean_envelope_response(result)
         except BaseException:
             with closing(self._connect()) as db,db:
                 db.execute("UPDATE requests SET state='uncertain' WHERE id=? AND state='pending'",(data["id"],))
@@ -122,10 +139,10 @@ class GatewayLedger:
             db.execute("UPDATE requests SET state='done',result=? WHERE id=? AND state='pending'",(_encode(result),data["id"]))
         return result
 
-def start(root,model,complete,grant,*,peer=authorized_peer):
+def start(root,model,complete,grant,*,peer=authorized_peer,envelope_mode=None,envelope_complete=None):
     import fcntl
     root=Path(root);_private_dir(root)
-    ledger=GatewayLedger(root,model,complete,lambda:grant_active(grant))
+    ledger=GatewayLedger(root,model,complete,lambda:grant_active(grant),envelope_mode=envelope_mode,envelope_complete=envelope_complete)
     path=root/"provider.sock"
     # A held lock identifies the live gateway across crashes and restarts.
     lock=os.open(root/"listener.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
@@ -160,6 +177,9 @@ def start(root,model,complete,grant,*,peer=authorized_peer):
                         data=json.loads(raw)
                         if data=={"status":True} and grant_active(grant):
                             result={"ok":True,"model":model}
+                        elif (isinstance(data,dict) and set(data)=={"status","decision_envelope"} and data["status"] is True
+                              and data["decision_envelope"] in ENVELOPE_MODES and data["decision_envelope"]==ledger.envelope_mode and grant_active(grant)):
+                            result={"ok":True,"model":model,"decision_envelope":ledger.envelope_mode}
                         else:
                             result={"ok":True,"result":ledger.handle(data)}
                     except Exception:
@@ -174,14 +194,18 @@ def start(root,model,complete,grant,*,peer=authorized_peer):
     t=threading.Thread(target=loop,name="synora-shared-model",daemon=True);t.start()
     return stop,t
 
-def probe(path,model):
+def probe(path,model,*,envelope=None):
     """Authorized, no-inference readiness check. Fail closed on a busy/dead listener."""
+    if envelope is not None and envelope not in ENVELOPE_MODES:return False
+    query={"status":True}
+    expected={"ok":True,"model":model}
+    if envelope is not None:query["decision_envelope"]=expected["decision_envelope"]=envelope
     try:
         with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as conn:
             conn.settimeout(1)
-            conn.connect(str(path));conn.sendall(b'{"status":true}\n')
+            conn.connect(str(path));conn.sendall(_encode(query).encode()+b"\n")
             with conn.makefile("rb") as f:raw=f.readline(1025)
-        return len(raw)<=1024 and raw.endswith(b"\n") and json.loads(raw)=={"ok":True,"model":model}
+        return len(raw)<=1024 and raw.endswith(b"\n") and json.loads(raw)==expected
     except (OSError,ValueError):
         return False
 
@@ -195,11 +219,23 @@ def request(path,data):
     result=json.loads(raw)
     if not isinstance(result,dict) or set(result)!={"ok","result"} or result["ok"] is not True:
         raise RuntimeError("gateway response unconfirmed")
+    if "decision_envelope" in data:return clean_envelope_response(result["result"])
     return clean_gateway_response(result["result"])
+
+def clean_envelope_response(result):
+    from .decision_envelope import _body,_usage
+    if not isinstance(result,dict) or set(result)!={"text","usage","remember","decision_detail"}:
+        raise ValueError("invalid envelope receipt")
+    detail=result["decision_detail"]
+    if detail not in ("yes","no","missing","invalid") or type(result["remember"]) is not bool or result["remember"]!=(detail=="yes"):
+        raise ValueError("inconsistent envelope receipt")
+    if not isinstance(result["text"],str) or _body(result["text"])!=result["text"] or not isinstance(result["usage"],dict):
+        raise ValueError("invalid envelope body or usage")
+    return {**result,"usage":_usage(result)}
 
 class SharedGatewayProvider:
     """Trusted worker adapter; the runtime's durable ticket identifies the request."""
-    def __init__(self,name,model,path,*,max_tokens=512,structured=False):
+    def __init__(self,name,model,path,*,max_tokens=512,structured=False,decision_envelope=None):
         if not isinstance(name,str) or not name or len(name)>128 or not isinstance(model,str) or not re.fullmatch(r"[A-Za-z0-9._-]{1,128}",model):
             raise ValueError("explicit binding required")
         if type(max_tokens) is not int or not 1<=max_tokens<=1024 or type(structured) is not bool:
@@ -210,10 +246,23 @@ class SharedGatewayProvider:
         self.name,self.model,self.path=name,model,path
         self.endpoint="unix:"+str(path)
         self.max_tokens,self.structured=max_tokens,structured
+        if decision_envelope is not None and decision_envelope not in ENVELOPE_MODES:raise ValueError("unsupported envelope capability")
+        self.decision_envelope=decision_envelope
+
+    def for_envelope(self,mode):
+        if mode not in ENVELOPE_MODES or mode!=self.decision_envelope or self.structured:
+            raise PermissionError("envelope capability not configured")
+        provider=SharedGatewayProvider(self.name,self.model,self.path,max_tokens=self.max_tokens,decision_envelope=mode)
+        provider.envelope_contract=mode
+        return provider
 
     async def complete_once(self,messages,*,request_id):
         import asyncio
         from .runtime import Reply
-        result=await asyncio.to_thread(request,self.path,{"id":request_id,"model":self.model,
-            "messages":messages,"max_tokens":self.max_tokens,"structured":self.structured})
+        data={"id":request_id,"model":self.model,
+              "messages":messages,"max_tokens":self.max_tokens,"structured":self.structured}
+        if hasattr(self,"envelope_contract"):data["decision_envelope"]=self.envelope_contract
+        result=await asyncio.to_thread(request,self.path,data)
+        if "decision_envelope" in data:
+            return Reply(result["text"],result["usage"],result["remember"],result["decision_detail"])
         return Reply(result["choices"][0]["message"]["content"],result["usage"])
