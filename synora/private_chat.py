@@ -70,7 +70,7 @@ class PrivateChat:
                 if cached:
                     current=self.context_reader(db,room,requester,target,message_seq) if self.context_reader else None
                     if current is None or cached!=[{"role":"system","content":marker+encode(current)}]:
-                        raise Conflict("previous dynamic context is no longer authorized")
+                        raise ContextRevoked("previous dynamic context is no longer authorized")
             else:
                 selected=[]
                 for item in self.selection.get(target,{}).get(room,[]):
