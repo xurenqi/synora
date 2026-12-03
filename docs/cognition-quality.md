@@ -1977,3 +1977,60 @@ alias/new-value expressibility and separate transaction behavior remain
 explicit limitations. No reruns of frozen paid cases, deployment,
 migration or expanded permissions; production 5b5983bd and v1 default
 remain frozen. Server-side documentation remains unsynchronized.
+
+
+## Detached independent semantic second-opinion contract — 2026-12-03
+
+Added synora/vocabulary_semantic_review.py at
+56ebc65acf477d7a0730e2bda98b30ba7b5cfa03; tests
+1bc97c340e9d6c1331b7b671e3747c4c7380fd48.
+Pure detached prepare/decode, no transport, ledger, commit integration,
+provider selection or authority. Revalidate exact normalized discovery
+candidate using existing _extend. Reviewer sees original observation,
+relevant known vocabulary, each candidate mapping (including proposed
+quote, excluding proposer rationale to reduce anchoring), and full
+conditions/text of all affected added claims in discovery input.
+Complete unknown-pair coverage required; max eight affected claims,
+32KiB request, 512 output tokens, temperature 0.1, thinking off.
+Exact target IDs, closed strict agree/reject/uncertain variants,
+one judgement per target, verbatim nonempty observation quote and bounded
+rationale for agree/reject; uncertain rationale without quote.
+Bind complete candidate digest including hidden rationale, exact input
+and rebuilt request digest. Invalid response retains no raw output,
+returns uncertain and no judgements. Aggregate rejects if structural
+unresolved/contradictory scope or any reject; otherwise uncertainty in
+candidate or reviewer prevents agreement. All outputs advisory,
+applied false, authority none. Does not certify semantic correctness.
+
+Actual isolated job 7486fc33-8ff0-4f13-aede-ed00a0e1ef57 succeeded/exit0,
+workspace /home/ubuntu/synora-semantic-review.rO0SBT.
+Source blob 2289fa9b4ad8bf05d539ed087389b73a3598d76e, tests
+95fc1c970bb492ccd16eba2fe628bbf9fa1697be. Ten new synthetic adversarial
+tests passed (0.027s): complete input and hidden proposer rationale;
+five frozen reference shapes (no paid replays); plausible wrong alias
+can receive rejection, but simulated erroneous agreement still carries
+no authority; normalized contradiction overrides unanimous agreement;
+incidental mapping cannot promote candidate uncertainty; reviewer
+uncertainty; malformed/duplicate/missing target, false quote and authority
+field rejection; raw nonretention; exact request and full candidate pins;
+missing affected claims and tampered candidate spec rejection.
+Five formal services active. Zero new external API calls. No production
+data, deployment, migration or permission changes.
+
+Limitations: fixture reviewer responses do not demonstrate independent
+model judgement or provider acceptance. The request includes candidate
+mapping/quote and normalized scope, so it is not blind; only proposer
+rationale withheld. Unresolved scope currently conservatively classified
+as aggregate reject even if original candidate is explicitly uncertain;
+review judgements retain uncertainty. Scope includes affected added claims,
+not every native edit or historical claim; existing broader impact review
+remains separate. No live reviewer or trusted commit integration yet.
+Next freeze a small new adversarial semantic-review holdout with correct,
+plausibly wrong, insufficient-evidence and contradictory-combination
+candidates; assess per-target and aggregate reviewer judgments, false
+agreement/false rejection/abstention and token costs. Include ambiguity
+and multi-pair cases. First offline reference/preflight; only then consider
+separately bounded authorized live second-opinion inference using an
+existing supported model/provider, not new gateways or a call every chat.
+Do not rerun frozen paid cases. Production 5b5983bd/v1 default frozen;
+server documentation remains unsynchronized.
