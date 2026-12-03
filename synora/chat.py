@@ -261,7 +261,7 @@ class Chat:
             return [dict(r) for r in db.execute("""SELECT m.id,m.name,m.kind,coalesce(o.member=m.id,0) AS is_owner FROM chat_members m
                 JOIN chat_memberships x ON x.member=m.id LEFT JOIN chat_room_owners o ON o.room=x.room WHERE x.room=? ORDER BY m.name,m.id""",(room,))]
 
-    def send(self,room,sender,body,request,reply_to=None,*,target=None,required_member=None,admit=None):
+    def send(self,room,sender,body,request,reply_to=None,*,target=None,required_member=None,admit=None,context_choice=None,exact_members=None):
         body=text(body,12000)
         request=text(request,128)
         if reply_to is not None and (type(reply_to) is not int or reply_to<1):
@@ -270,6 +270,8 @@ class Chat:
             self._check(db,room,sender)
             if required_member is not None:
                 self._check(db,room,required_member)
+            if exact_members is not None and {r[0] for r in db.execute('SELECT member FROM chat_memberships WHERE room=?',(room,))}!=set(exact_members):
+                raise PermissionError('private reply audience changed')
             if target is not None:
                 if not isinstance(target,str):
                     raise ValueError("invalid target")
@@ -282,6 +284,12 @@ class Chat:
             if old:
                 if old["body"]!=body or old["reply_to"]!=reply_to or old["target"]!=target:
                     raise Conflict("request reused with different message")
+                if context_choice is not None:
+                    context_choice(db,old["seq"],True)
+                else:
+                    table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_cognition_context'").fetchone()
+                    if table and db.execute("SELECT 1 FROM chat_cognition_context WHERE message_seq=?",(old["seq"],)).fetchone():
+                        raise Conflict("request reused with changed context choice")
                 return dict(old)
             if target is not None and admit is not None:
                 admit(db,target)
@@ -290,6 +298,8 @@ class Chat:
             now=time.time()
             seq=db.execute("INSERT INTO chat_messages(room,sender,body,request,reply_to,created,target) VALUES(?,?,?,?,?,?,?)",
                        (room,sender,body,request,reply_to,now,target)).lastrowid
+            if context_choice is not None:
+                context_choice(db,seq,False)
             # Message and event commit together. No model call here.
             self.store._event(db,"chat.message",{"room":room,"message_seq":seq,"sender":sender,"target":target},sender)
             return dict(db.execute("SELECT * FROM chat_messages WHERE seq=?",(seq,)).fetchone())
