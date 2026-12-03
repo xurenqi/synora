@@ -3162,3 +3162,37 @@ release; do not register or activate a route to achieve the blocked
 maintenance effect. No new protocol iterations required by this
 result. Original source TTL unchanged; prior lifecycle receipt is
 historical. Formal release frozen, no deployment.
+
+
+## Detached contract and existing intake lifecycle integration — 2026-12-04
+
+Tests-only commit 30c6e91ef2bab9fcfe84d07eaadae7bdd76cb315,
+tests/test_claim_chat_native_intake.py blob
+5d6eb995ebb1738fa47472a5d94e357942dbe879; existing pure contract
+blob 72ab364ce5692b2c2c3a9f51b93e7d01182fd405 unchanged.
+Two new synthetic lifecycle scenarios use the real isolated persisted
+source and native request builder: check fixed contract reconstruction
+against the authorized admitted snapshot using a mock transport,
+inspect result without implicit approval, deny a cached inference
+request without its independent model grant, reject application and
+inference after simulated source expiry, drain the expired item
+and retain the original done ledger and unchanged claim state.
+A separate test admits two sequential distinct human observations and
+rejects cross-source request substitution; second native call remains
+not_started. This is not cryptographic source authentication or
+real transport authorization.
+
+Actual task cf456ae0-6f8e-41b0-952f-cbcc5f746ab5 succeeded/exit0,
+workspace /home/ubuntu/synora-native-contract-integration.wfYD9N.
+9/9 native intake tests (2.209s), including two new, and 9/9 detached
+contract tests (0.011s), total 18/18. Five formal services active,
+zero real API calls. Existing application, gateway, permissions and
+production code unchanged. No original pending trial modification,
+no rerun or bypass of blocked operation. No new capability registered.
+
+Stop additional synthetic contract iteration: the remaining blocker
+is a supported, independently authorized real model-owner transport,
+not this local lifecycle or schema. Owner review proposal remains
+unimplemented, and actual identity/grant binding and supported release
+are not established. The original pending task's last TTL report is
+historical; do not extend or reuse expired consent. No deployment.
