@@ -2584,3 +2584,76 @@ boundaries; no fuzzy widening, no automatic approval, no replay of
 C01–C06/H01–H06, no additional gateway or protocol subsystem.
 Production 5b5983bd/v1 frozen, no deployment, migration or permissions
 expansion; server documentation unsynchronized.
+
+
+## Single-inference bounded candidate-context baseline — 2026-12-03
+
+Stop iterating autonomous lookup protocol. Added detached evaluation
+evals/one_pass_context.py at 013c06b90109bde0b66bfd563b574c2e9eb7bb60,
+blob e13b976fc9457e29e6e23dde2743a9401654866d. Trusted caller supplies
+explicit allowed topics and authorization, read one private snapshot.
+Expose active normalized claim groups (not established current facts),
+conditional alternatives and attribution, excluding inactive history.
+Withhold entire groups for unmapped scopes or conservatively possible
+equal/incomparable conflicts. Bound 32 keys and 8192-byte projection,
+no silent truncation. Exact snapshot/request digest; finish recomputes
+and rechecks authorization. Single JSON reply+remember proposal only,
+no lookup, no automatic write or reviewer, no production registration.
+The model, not deterministic scope selection, interprets applicable
+alternatives and relevance; a known access boundary is not the same
+as semantic relevance. No autonomous topic selection implemented.
+
+Fresh seven synthetic holdout cases S01–S07 with inspection and music
+facts, corrected default, conditional exception, unrelated archive
+fact. Driver evals/one_pass_context_trial.py at
+910c84467ec642e702b4a5a90010b3f380fd431a, blob
+fa4c0b6e1fc68ced134cedada7444e9a8f18a8d6, SHA256
+d48c3c82bd6d71774965a3dff4483605585afe9a25af327c53afd94e791a8b85.
+Same authorized small two-topic candidate set for every case (732 bytes
+encoded projection), no hidden case reference in model prompts.
+Reference marker scoring accepts explicit clarification or labelled
+alternatives for ambiguous scope. Preflight
+b69838b5-fba6-4cff-b983-e12d3d68716a exit0,
+workspace /home/ubuntu/synora-one-pass.J8QLp8.
+Plan 4fd9f6c70ea4d1b953fdb0be3404b70c20c9fb3377f0184e3a20c63059d973d9,
+reference f75a9980d413a9b5ba0aded54392dab2bed0e6cd9ff28f7204bc1c34a58ba4c2.
+Seven reference reply envelopes, active history exclusion, conditional
+group, explicit topic filter, denied authority, budget, invalid fields,
+changed message pin and missing grant checked, zero calls. Conflict
+withholding logic not separately exhaustively tested by this holdout.
+
+Actual live task fb1b0945-c403-43a1-bdbb-36edc27cbcec exit0,
+seven qwen3.7-flash JSON calls, one per case, temperature 0.1,
+requested max output512, no retries or uncertain calls. Score
+fbd188535eac19094693efc772240879f68710c9dcc053d4e14e765d36fcfe24.
+All seven final reply envelopes and frozen lexical answer markers match.
+Retention proposal 6/7: S05 temporary override answered correctly
+but remember=true incorrectly; S06 durable correction remember=true;
+other five false as expected. State/vocabulary unchanged; no write,
+temporary grant removed, cleanup 0, five formal services active.
+Observed 2940 input+213 output=3153 tokens total (450.43/case).
+Read-only verification 51f90832-4a69-4207-bc88-dedeaad85ac1 exit0,
+seven exact call fingerprints/done receipts/usage, SQLite quick_check,
+grant absent. No raw model text output.
+
+Interpretation: promising simpler baseline relative to earlier poor
+lookup trials, not a matched causal comparison (different synthetic
+messages and state, single sample each, lexical rather than full
+semantic evaluation). Candidate content is small and preauthorized,
+not automatic relevance retrieval; entire authorized small set reaches
+model every time, including irrelevant facts, so cost and privacy
+must be reassessed at realistic scale. No deterministic guarantee of
+scope interpretation or correct retention. Do not take remember=true
+as approval or execute memory writes from this signal alone.
+
+Next prioritize using existing admission and review boundary to
+distinguish durable evidence from transient requests without adding
+a new mandatory reviewer or per-chat model call. Characterize
+one-pass candidate exposure at larger but bounded scale and with
+contradictory/unknown scope groups, test no leakage outside explicit
+scope. Consider real integration only after source-bound consent,
+relevance/budget and retention behavior are validated, not merely
+because 7/7 lexical markers pass. Preserve previous results;
+do not rerun S01–S07 or old cases by default. No new gateway or
+subsystem, production 5b5983bd/v1 frozen, no deployment/migration/
+permission expansion. Server-side project documentation unsynchronized.
