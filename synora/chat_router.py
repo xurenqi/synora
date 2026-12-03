@@ -68,6 +68,10 @@ class ChatRouter:
             room,message_seq,requester=m["room"],m["seq"],m["sender"]
             target_name=m["target_name"]
             table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_cognition_context'").fetchone()
+            auto_table=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='chat_autonomy_requests'").fetchone()
+            if self.autonomy is None and auto_table and db.execute("SELECT 1 FROM chat_autonomy_requests WHERE event_seq=?",(seq,)).fetchone():
+                db.execute("INSERT OR IGNORE INTO chat_context_denials VALUES(?)",(seq,))
+                return {"skipped":"cognitive context revoked"}
             autonomous=bool(self.autonomy and self.autonomy.plan(db,seq,m,new_route=route is None))
             scoped_reply=autonomous or bool(table and db.execute("SELECT 1 FROM chat_cognition_context WHERE message_seq=?",(message_seq,)).fetchone())
         messages=[]
