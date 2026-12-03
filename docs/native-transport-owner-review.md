@@ -93,3 +93,44 @@ of a supported model-owner capability under the existing security controls.
 If that capability cannot be approved, retain the existing working chat
 system and experimental cognitive candidates without deploying the native
 inference route.
+
+
+## Frozen handoff inventory — 2026-12-04
+
+Candidate code baseline de583d1625d96d74cd9436b7d51bf9f4b982ac13.
+Production 5b5983bd remains separate and frozen. No release is approved
+by this inventory.
+
+Reuse the following rather than rebuilding:
+
+| Component | Existing implementation |
+|---|---|
+| Observation provenance, queue and expiry | synora/claim_chat_intake.py, synora/chat_observation.py |
+| Native request and fixed output decoder | synora/claim_native_contract.py |
+| Local durable model admission | synora/claim_native_application.py, synora/calls.py |
+| Vocabulary-aware approval and atomic application | synora/claim_vocabulary_review.py, synora/claim_application.py |
+| Isolated context experiment | evals/one_pass_context.py |
+| Detached contract check (not authorization) | synora/native_transport_contract_review.py |
+
+Relevant test evidence is in docs/cognition-quality.md. The synthetic
+intake, native review, scope, and fixed contract suites have passed
+previous targeted runs; this does not qualify production transport or
+authorize deployment. The real reply-to-intake experiment consumed
+378 tokens and stopped before native inference.
+
+Actual lifecycle readback 459dc33a-7327-4fb4-ad07-c6abb54e2026 exit0:
+original task admitted, 906 seconds remaining at observation, source valid,
+one completed room reply, no native attempt, revision 1. Do not extend
+expiry, replay the original reply, or treat this historical report as a
+current grant. No original task mutation this turn.
+
+A full local regression of the pinned candidate was submitted under
+job dd31ec6c-4d4e-40c6-bfd3-10374a9b98d3. Read the actual job receipt
+before asserting its outcome; this inventory is not a pass receipt.
+
+Outstanding work is owner review of a supported native capability,
+not further claim protocol development. The blocked maintenance operation
+must not be repeated or circumvented. Preserve existing authorized
+boundaries and do not enable a new route solely to perform that operation.
+If no supported independently approved capability is available, leave
+the experimental candidate undeployed and keep production operational.
