@@ -151,6 +151,8 @@ class ChatObservationQueue:
                 if msg is None or self._digest(msg)!=row["digest"]:
                     status="expired" if reason=="expired_source" else "revoked"
                     reason=reason or "source_changed"
+                elif self.choices is not None and self._state_for_scope(db) is None:
+                    status,reason="revoked","state_scope_invalid"
                 else:
                     db.execute("SAVEPOINT observation_admit")
                     try:
@@ -179,6 +181,8 @@ class ChatObservationQueue:
             if (row is None or row["status"]!="admitted" or row["policy_hash"]!=self.policy_hash
                 or time.time()>=row["expires"]):
                 return False
+            if self.choices is not None and self._state_for_scope(db) is None:
+                return False
             spec=event["payload"]["spec"]
             if (spec["principal"]!=row["principal"] or spec["principal"] not in self.admission.principals
                 or spec["target"]!=self.admission.target or spec["keys"]!=[self.admission.target,row["evidence_id"]]):
@@ -204,10 +208,8 @@ class ChatObservationQueue:
         self.choices.mark(row["event_seq"],"captured" if receipt["status"] in ("pending","admitted") else "rejected")
         return receipt
 
-    def chat_context(self,db,room,human,target,message_seq):
-        """Only the current state derived entirely from this approved room's selections."""
-        if self.choices is None or not self.choices.context_allowed(room,human,target,message_seq):
-            return None
+    def _state_for_scope(self,db):
+        """An initially empty target whose revisions all derive from this policy."""
         key=self.admission.target
         block=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(key,)).fetchone())
         initial=db.execute("SELECT snapshot FROM revisions WHERE block_id=? AND revision=1",(key,)).fetchone()
@@ -215,7 +217,7 @@ class ChatObservationQueue:
         first=json.loads(initial["snapshot"])
         if first["kind"]!="state" or first["body"] or first["attrs"]:
             return None
-        if block["revision"]==1:return None
+        if block["revision"]==1:return block
         rows=db.execute("""SELECT i.chat_event,i.policy_hash,x.receipt FROM chat_observation_intake i
             JOIN cognitive_experiments x ON x.event_seq=i.feedback_seq
             WHERE json_extract(x.receipt,'$.status')='applied'
@@ -230,6 +232,14 @@ class ChatObservationQueue:
         # Never inject a manual or unrelated policy's update, even if a later model overwrote it.
         if revisions!=set(range(2,block["revision"]+1)):
             return None
+        return block
+
+    def chat_context(self,db,room,human,target,message_seq):
+        """Only the current state derived entirely from this approved room's selections."""
+        if self.choices is None or not self.choices.context_allowed(room,human,target,message_seq):
+            return None
+        block=self._state_for_scope(db)
+        if block is None or block["revision"]==1:return None
         result={k:block[k] for k in ("id","kind","body","revision")}
         if len(encode(result).encode("utf-8"))>4096:
             return None
