@@ -129,3 +129,66 @@ if __name__ == '__main__':
         self.assertIn("# SYNORA_SHARED_GATEWAY_V1",candidate)
         self.assertTrue(candidate.endswith("    HTTPServer(('127.0.0.1',8000), Handler).serve_forever()\n"))
         with self.assertRaises(ValueError):integrate(candidate,root="/synthetic/model",release="/synthetic/release",grant="/etc/synora/grant")
+
+
+    async def test_native_capability_denial_and_receipt_reopen(self):
+        from synora.shared_model_gateway import ENVELOPE_MODES
+        import json
+        mode=ENVELOPE_MODES[0]
+        d={**data(),"decision_envelope":mode}
+        with self.assertRaises(PermissionError):
+            GatewayLedger(self.root,MODEL,self.complete,lambda:True).handle(d)
+        self.assertEqual(self.calls,[])
+        def envelope(payload):
+            self.calls.append(payload)
+            return {"choices":[{"finish_reason":"tool_calls","message":{"content":None,
+                "tool_calls":[{"id":"fixture","type":"function","function":{"name":"synora_reply_v1",
+                "arguments":json.dumps({"reply":"answer","remember":True})}}]}}],"usage":{"total_tokens":20}}
+        def open_ledger():
+            return GatewayLedger(self.root,MODEL,self.complete,lambda:self.enabled,
+                                 envelope_mode=mode,envelope_complete=envelope)
+        ledger=open_ledger()
+        for invalid in ({**d,"tools":[]},{**d,"structured":True},{**d,"decision_envelope":ENVELOPE_MODES[1]},
+                        {**d,"decision_envelope":"arbitrary"}):
+            with self.assertRaises((ValueError,PermissionError)):ledger.handle(invalid)
+        self.assertEqual(self.calls,[])
+        result=ledger.handle(d)
+        self.assertEqual(result,{"text":"answer","remember":True,"decision_detail":"yes","usage":{"total_tokens":20}})
+        self.assertEqual(open_ledger().handle(d),result)
+        self.assertEqual(len(self.calls),1)
+        with self.assertRaises(ValueError):open_ledger().handle(data())
+        self.enabled=False
+        with self.assertRaises(PermissionError):open_ledger().handle(d)
+        self.assertEqual(len(self.calls),1)
+
+    async def test_native_invalid_and_timeout_no_implicit_fallback(self):
+        mode="synora_reply_v1:forced"
+        def envelope(payload):
+            self.calls.append(payload)
+            if len(self.calls)==1:
+                return {"choices":[{"finish_reason":"stop","message":{"content":"我记下了。"}}],"usage":{"total_tokens":10}}
+            raise TimeoutError("fixture")
+        def ledger():
+            return GatewayLedger(self.root,MODEL,self.complete,lambda:True,
+                                 envelope_mode=mode,envelope_complete=envelope)
+        a={**data(),"decision_envelope":mode}
+        b={**data("b"*32),"decision_envelope":mode}
+        self.assertEqual(ledger().handle(a),{"text":"我记下了。","remember":False,"decision_detail":"missing","usage":{"total_tokens":10}})
+        self.assertEqual(ledger().handle(a)["decision_detail"],"missing")
+        with self.assertRaises(TimeoutError):ledger().handle(b)
+        with self.assertRaises(RuntimeError):ledger().handle(b)
+        self.assertEqual(len(self.calls),2)
+        self.assertTrue(all("tools" in p for p in self.calls))
+
+    async def test_native_socket_peer_denied(self):
+        mode="synora_reply_v1:forced"
+        with patch("synora.shared_model_gateway.grant_active",return_value=True):
+            stop,t=start(self.root,MODEL,self.complete,self.root/"grant",peer=lambda *a:False,
+                         envelope_mode=mode,envelope_complete=self.complete)
+            try:
+                from synora.shared_model_gateway import probe
+                self.assertFalse(probe(self.root/"provider.sock",MODEL,envelope=mode))
+                with self.assertRaises((OSError,RuntimeError)):
+                    await asyncio.to_thread(request,self.root/"provider.sock",{**data(),"decision_envelope":mode})
+            finally:stop.set();t.join(3)
+        self.assertEqual(self.calls,[])
