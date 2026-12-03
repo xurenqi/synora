@@ -124,9 +124,14 @@ one completed room reply, no native attempt, revision 1. Do not extend
 expiry, replay the original reply, or treat this historical report as a
 current grant. No original task mutation this turn.
 
-A full local regression of the pinned candidate was submitted under
-job dd31ec6c-4d4e-40c6-bfd3-10374a9b98d3. Read the actual job receipt
-before asserting its outcome; this inventory is not a pass receipt.
+Full local regression job dd31ec6c-4d4e-40c6-bfd3-10374a9b98d3
+succeeded/exit0, workspace /home/ubuntu/synora-candidate-regression.czLSy0,
+62 test files parsed, approximately 49s overall, five formal services active.
+The returned stderr is incomplete at the tail; exact pass/skip totals are
+not available. Independent discovery-only job
+418100ef-fa15-4c84-8617-1ef83e2c4f82 exit0 found 438 cases and zero
+loader errors. Do not claim 438 individually passed tests from this receipt.
+No real model calls or formal deployment.
 
 Outstanding work is owner review of a supported native capability,
 not further claim protocol development. The blocked maintenance operation
