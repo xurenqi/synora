@@ -109,6 +109,8 @@ async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=
             feedback_receipt=await feedback.poll() if feedback is not None and processed<max_events and not stop.is_set() else None
             if feedback_receipt is not None:
                 processed+=1
+            if queue is not None:
+                queue.publish_outcomes()
             if receipt is not None or feedback_receipt is not None or intake is not None or captured is not None:
                 continue
             if not follow:
