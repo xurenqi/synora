@@ -37,8 +37,9 @@ def parse_decision(raw):
         return "这次回复格式异常，请重新发送消息。",False
 
 class Autonomy:
-    def __init__(self,choices):
+    def __init__(self,choices,*,admit=None):
         self.choices=choices
+        self.admit=admit
         self.store=choices.store
         self.policy=choices.policy_hash
         with self.store.transaction() as db:
@@ -71,7 +72,8 @@ class Autonomy:
         with self.store.transaction() as db:
             if enabled:
                 self.choices._scope(db,room,human,self.choices.identity)
-                if self.choices.admit is not None:self.choices.admit(db,self.choices.identity,self.policy)
+                if self.admit is not None:self.admit(db,self.choices.identity,self.policy)
+                elif self.choices.admit is not None:self.choices.admit(db,self.choices.identity,self.policy)
             old=self._grant(db)
             if old and bool(old["enabled"])==enabled:
                 return {"enabled":enabled,"generation":old["generation"]}
