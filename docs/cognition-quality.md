@@ -873,3 +873,44 @@ Only after integrated real inference + persistence/retrieval acceptance
 consider a separately authorized production migration/worker wiring.
 Legacy global Mio Core documentation paths remain unresolved; maintain
 specialist records and continuation without creating guessed copies.
+
+
+## Native application bridge recovery and replacement regression — 2026-12-03
+
+Recovered already-saved integration candidate 56cd69594b3ec0132786e1f343db71a354861dae
+rather than reimplementing it. Existing ClaimApplication._apply supports a
+trusted transaction-bound native_call binding, and
+synora/claim_native_application.py reuses CallLedger, fixed V5 native
+request schema, exact admitted observation/base/evidence/policy fingerprint,
+one call reservation, validated normalized proposal and allowlisted usage.
+Review binds the completed call result digest and exact application preview;
+commit binds the native receipt to the state update in the same transaction.
+Previously saved test_claim_native_application.py has nine tests covering
+cache/exact replay, malformed/uncertain results, pre/during-inference
+revocation, stale state, fingerprint mismatch, no-change and rollback.
+These are saved test definitions, not a new verified pass count.
+
+Code inspection identified a missing private closure field on replacement:
+_case had been built from the reduced model-visible claim projection;
+the native decoder's detached preview uses _edit_batch, whose close
+operation requires the stored closed_by field. A replacement could thus
+be rejected even when valid. Minimal fix c123f9be899eaed95d0772969be01e9b008bf9ab
+uses the already validated full visible records for internal preview;
+the original request_payload still exports only record plus seven claim
+fields, so provenance and closure metadata are not sent to the model.
+Added targeted replacement test in 40d399454e4a7ab6d1d149ae2c5d240216c22bde:
+persist one claim, replace via a mock native response, verify projected and
+applied revision, closed old record, actual new observation provenance,
+immutable evidence, and exact model-visible field set.
+
+Attempt to execute the earlier candidate's isolated regression on Tencent
+was blocked by the tool safety check; no job ID or execution receipt.
+Not retried through another route. No new paid request, deployment,
+production database write or maintenance in this turn. The fix and ten
+test definitions are saved on GitHub; their execution is NOT confirmed.
+Next: validate the fixed candidate's ten native bridge tests through
+the authorized test workflow after the blocker is resolved, then verify
+one fresh synthetic native inference plus reviewed application, actual
+receipt and cross-process selection. No replay of N01. Server specialist
+document sync is not confirmed this turn; legacy global document location
+also unresolved.
