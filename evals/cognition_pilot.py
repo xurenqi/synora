@@ -95,8 +95,11 @@ async def run(suite,root,provider,*,run_id,allow_model_calls=False):
     return await _run_plan(plan(suite),root,provider,run_id=run_id,
                            allow_model_calls=allow_model_calls,claim_prompts={"claims":PROMPT})
 
-async def _run_plan(p,root,provider,*,run_id,allow_model_calls,claim_prompts):
+async def _run_plan(p,root,provider,*,run_id,allow_model_calls,claim_prompts,claim_previews=None):
     """Internal fixed-plan execution; public runners own the plan."""
+    claim_previews={} if claim_previews is None else claim_previews
+    if not isinstance(claim_previews,dict) or any(k not in claim_prompts or not callable(v) for k,v in claim_previews.items()):
+        raise ValueError("explicit preview decoder required")
     max_calls=p["max_calls"]
     if (type(max_calls) is not int or not 1<=max_calls<=MAX_CALLS
         or sum(len(c["arms"]) for c in p["cases"])!=max_calls
@@ -160,7 +163,7 @@ async def _run_plan(p,root,provider,*,run_id,allow_model_calls,claim_prompts):
             raw={"text":reply.text,"usage":reply.usage}
             try:
                 if arm=="whole":status,after,proposal=_whole(reply.text,before)
-                else:status,after,proposal=_claims(reply.text,c,event)
+                else:status,after,proposal=claim_previews.get(arm,_claims)(reply.text,c,event)
             except (ValueError,TypeError,UnicodeError,RecursionError,Conflict):
                 status,after,proposal="invalid_proposal",deepcopy(before),None
             result={"id":c["id"],"arm":arm,"status":status,"before":before,"after":after,
