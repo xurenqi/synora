@@ -262,6 +262,27 @@ class ChatObservationQueue:
             return (block["revision"]==1 and block["kind"]=="evidence.observation"
                     and block["body"]==_PREFIX+msg["body"] and block["attrs"].get("source")==_SOURCE)
 
+    def publish_outcomes(self):
+        """Project terminal receipt metadata, never private content or proposed state."""
+        if self.choices is None:return 0
+        pending=self.choices.pending_outcomes()
+        outcomes=[]
+        with self.store.transaction(write=False) as db:
+            for seq in pending:
+                row=db.execute("""SELECT i.status,x.receipt,d.status AS delivery
+                    FROM chat_observation_intake i
+                    LEFT JOIN cognitive_experiments x ON x.event_seq=i.feedback_seq
+                    LEFT JOIN event_deliveries d ON d.seq=i.feedback_seq AND d.consumer='cognitive-feedback-v1'
+                    WHERE i.chat_event=? AND i.policy_hash=?""",(seq,self.policy_hash)).fetchone()
+                if row is None:continue
+                if row["status"] in ("expired","revoked","rejected"):
+                    outcomes.append((seq,"rejected"))
+                elif row["status"]=="admitted" and row["receipt"] and row["delivery"]=="done":
+                    status=json.loads(row["receipt"])["status"]
+                    outcomes.append((seq,status if status in ("applied","no_change") else "rejected"))
+        for seq,outcome in outcomes:self.choices.publish_outcome(seq,outcome)
+        return len(outcomes)
+
     def capture_selected(self):
         if self.choices is None:return None
         row=self.choices.next_selection()
