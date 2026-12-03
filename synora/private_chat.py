@@ -55,7 +55,7 @@ class PrivateChat:
                         raise Conflict("approved context revision changed")
 
     async def respond(self,target,room,message_seq,source_seq,member_name,messages,*,requester=None,autonomous=False):
-        from .chat_autonomy import DECISION_PROMPT,parse_decision,parse_legacy_decision
+        from .chat_autonomy import DECISION_PROMPT,DECISION_PROMPT_V2,parse_prefix_decision,parse_decision,parse_legacy_decision
         if autonomous and (self.autonomy is None or not self.autonomy.allowed(source_seq)):
             raise ContextRevoked('autonomy authorization ended')
         rt=self.runtimes[target]
@@ -104,7 +104,9 @@ class PrivateChat:
             raise ContextRevoked("autonomy authorization ended")
         # Previously saved requests retain their exact transport contract.
         # New autonomous replies use ordinary text to avoid upstream JSON blanking.
-        legacy=autonomous and not any(m["role"]=="system" and m["content"]==DECISION_PROMPT for m in request)
+        prefix=autonomous and any(m["role"]=="system" and m["content"]==DECISION_PROMPT for m in request)
+        trailer=autonomous and any(m["role"]=="system" and m["content"]==DECISION_PROMPT_V2 for m in request)
+        legacy=autonomous and not prefix and not trailer
         reply=await rt.respond(name,request,event_seq=seq,slot="room-reply",structured=legacy)
         if autonomous and not self.autonomy.allowed(source_seq):
             raise ContextRevoked("autonomy authorization ended")
@@ -117,6 +119,9 @@ class PrivateChat:
                     raise ContextRevoked("context changed during inference")
         if autonomous:
             from .runtime import Reply
+            if prefix:
+                body,detail=parse_prefix_decision(reply.text)
+                return Reply(body,reply.usage,detail=="yes",detail)
             body,remember=(parse_legacy_decision if legacy else parse_decision)(reply.text)
-            return Reply(body,reply.usage,remember)
+            return Reply(body,reply.usage,remember,"yes" if remember else "legacy_unknown")
         return reply
