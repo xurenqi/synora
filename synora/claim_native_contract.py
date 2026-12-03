@@ -30,6 +30,23 @@ PROMPT_NATIVE += (
     "Follow its exact schema. In claim arguments use until=\"\" for an open "
     "interval, never null. No arbitrary extra properties."
 )
+# Candidate only: retain the exact original prompt for existing receipts.
+PROMPT_NATIVE_SCOPE_V2 = PROMPT_NATIVE + (
+    " One claim must express exactly one durable rule with exactly one scope. "
+    "Never put a conditional exception into the text of an unconditional claim. "
+    "When the same observation changes a default AND introduces an exception, "
+    "use separate operations: replace the old default with only the new default "
+    "(conditions=[]), then add a separate same-key/topic claim containing only "
+    "the exception, with its nonempty conditions list. This also applies if "
+    "both rules appear in a single sentence. For example, default color blue "
+    "changed to green, but outdoor items use orange: replace default with green; "
+    "add orange with conditions=[{key:environment,value:outdoor}]. "
+    "Do not combine green and orange in either claim. Keep independent unchanged "
+    "rules unchanged. Before returning, check each proposed claim's text against "
+    "its structured scope; if another durable rule has a different scope, "
+    "represent it separately, never hide that scope inside the text."
+)
+
 def _object(properties):
     return {"type":"object","properties":properties,
             "required":list(properties),"additionalProperties":False}
@@ -58,12 +75,14 @@ def request_fields():
              "strict":True,"parameters":schema}}],
             "tool_choice":{"type":"function","function":{"name":FUNCTION_NAME}}}
 
-def request_payload(case):
+def request_payload(case, *, prompt_variant="v1"):
     """Fixed synthetic request builder; does not call a provider."""
+    prompts={"v1":PROMPT_NATIVE,"scope-v2":PROMPT_NATIVE_SCOPE_V2}
+    if prompt_variant not in prompts:raise ValueError("unknown native prompt variant")
     data={"at":case["at"],"observation":case["message"],"claims":[
         {k:deepcopy(r[k]) for k in ("record","key","topic","text","epistemic","conditions","from","until")}
         for r in case["claims"]]}
-    payload={"messages":[{"role":"system","content":PROMPT_NATIVE},
+    payload={"messages":[{"role":"system","content":prompts[prompt_variant]},
               {"role":"user","content":json.dumps(data,ensure_ascii=False,allow_nan=False)}],
               "max_tokens":512,"thinking":False,"temperature":0.1,**request_fields()}
     if len(json.dumps(payload,ensure_ascii=False,allow_nan=False).encode("utf-8"))>32768:
