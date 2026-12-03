@@ -185,6 +185,8 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                             if choices.autonomy is not None:
                                 result["autonomy_room"]=choices.room
                                 result["autonomy"]=choices.autonomy.status(choices.room,member)
+                                with chat.store.transaction(write=False) as db:
+                                    result["autonomy_ready"]=bool(live.autonomy_ready(db,choices.identity,choices.policy_hash))
                     elif url.path=="/api/rooms":
                         result=chat.rooms(member)
                     elif url.path=="/api/invitations":
@@ -352,7 +354,10 @@ def main():
                     raise AIUnavailable("cognition policy unavailable")
             choices=ChatChoices(chat,policy,config["feedback"]["identity"],admit=admit_cognition)
             from .chat_autonomy import Autonomy
-            choices.autonomy=Autonomy(choices)
+            def admit_autonomy(db,target,policy_hash):
+                if not live.autonomy_ready(db,target,policy_hash):
+                    raise AIUnavailable("autonomy unavailable")
+            choices.autonomy=Autonomy(choices,admit=admit_autonomy)
         with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup,live=live,choices=choices)) as server:
             server.serve_forever()
 
