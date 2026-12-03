@@ -1,6 +1,7 @@
 """Authenticated chat choices. Only metadata is stored in the shared database."""
 from __future__ import annotations
 import json
+import hashlib
 from .store import Conflict
 
 class ChatChoices:
@@ -9,13 +10,15 @@ class ChatChoices:
         self.store=chat.store
         self.room,self.human,self.identity=policy["room"],policy["human"],identity
         self.after=policy["after_chat_event"]
+        self.policy_hash=hashlib.sha256(json.dumps({**policy,"identity":identity,"principals":sorted(policy["principals"])},sort_keys=True,ensure_ascii=False,allow_nan=False,separators=(",",":")).encode()).hexdigest()
         with self.store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS chat_cognition_choices(
                 message_seq INTEGER PRIMARY KEY REFERENCES chat_messages(seq),
                 event_seq INTEGER UNIQUE NOT NULL REFERENCES events(seq),
+                policy_hash TEXT NOT NULL,
                 status TEXT NOT NULL CHECK(status IN ('selected','captured','revoked','rejected')))""")
             db.execute("""CREATE TABLE IF NOT EXISTS chat_cognition_context(
-                message_seq INTEGER PRIMARY KEY REFERENCES chat_messages(seq))""")
+                message_seq INTEGER PRIMARY KEY REFERENCES chat_messages(seq), policy_hash TEXT NOT NULL)""")
 
     def _scope(self,db,room,human,target):
         # A response is visible to the room, so do not use private state in groups.
@@ -44,19 +47,21 @@ class ChatChoices:
                 db.execute("UPDATE chat_cognition_choices SET status='revoked' WHERE message_seq=?",(message_seq,))
                 return {"status":"revoked"}
             self._scope(db,room,human,msg["target"])
-            if old:return {"status":old["status"]}
+            if old:
+                if old["policy_hash"]!=self.policy_hash:raise Conflict("choice belongs to another policy")
+                return {"status":old["status"]}
             event=db.execute("""SELECT seq FROM events WHERE topic='chat.message' AND actor=?
                 AND json_extract(payload,'$.message_seq')=? ORDER BY seq LIMIT 1""",(human,message_seq)).fetchone()
             if event is None or event[0]<=self.after:
                 raise PermissionError("historical message")
-            db.execute("INSERT INTO chat_cognition_choices VALUES(?,?,'selected')",(message_seq,event[0]))
+            db.execute("INSERT INTO chat_cognition_choices VALUES(?,?,?,'selected')",(message_seq,event[0],self.policy_hash))
             return {"status":"selected"}
 
     def next_selection(self):
         with self.store.transaction(write=False) as db:
             row=db.execute("""SELECT c.* FROM chat_cognition_choices c JOIN chat_messages m ON m.seq=c.message_seq
-                WHERE c.status='selected' AND m.room=? AND m.sender=? AND m.target=? ORDER BY c.event_seq LIMIT 1""",
-                (self.room,self.human,self.identity)).fetchone()
+                WHERE c.status='selected' AND c.policy_hash=? AND m.room=? AND m.sender=? AND m.target=? ORDER BY c.event_seq LIMIT 1""",
+                (self.policy_hash,self.room,self.human,self.identity)).fetchone()
             return dict(row) if row else None
 
     def mark(self,seq,status):
@@ -66,16 +71,21 @@ class ChatChoices:
 
     def selected(self,seq):
         with self.store.transaction(write=False) as db:
-            row=db.execute("SELECT status FROM chat_cognition_choices WHERE event_seq=?",(seq,)).fetchone()
+            row=db.execute("SELECT status FROM chat_cognition_choices WHERE event_seq=? AND policy_hash=?",(seq,self.policy_hash)).fetchone()
             return row is not None and row[0] in ("selected","captured") and self.available(self.room,self.human)
 
-    def record_context(self,db,room,human,target,message_seq):
+    def record_context(self,db,room,human,target,message_seq,replay):
+        if replay:
+            row=db.execute("SELECT policy_hash FROM chat_cognition_context WHERE message_seq=?",(message_seq,)).fetchone()
+            if row is None or row[0]!=self.policy_hash:
+                raise Conflict("request reused with changed context choice")
+            return
         self._scope(db,room,human,target)
-        db.execute("INSERT INTO chat_cognition_context VALUES(?)",(message_seq,))
+        db.execute("INSERT INTO chat_cognition_context VALUES(?,?)",(message_seq,self.policy_hash))
 
     def context_allowed(self,room,human,target,message_seq):
         with self.store.transaction(write=False) as db:
             try:self._scope(db,room,human,target)
             except PermissionError:return False
             return db.execute("""SELECT 1 FROM chat_cognition_context c JOIN chat_messages m ON m.seq=c.message_seq
-                WHERE c.message_seq=? AND m.room=? AND m.sender=? AND m.target=?""",(message_seq,room,human,target)).fetchone() is not None
+                WHERE c.message_seq=? AND c.policy_hash=? AND m.room=? AND m.sender=? AND m.target=?""",(message_seq,self.policy_hash,room,human,target)).fetchone() is not None
