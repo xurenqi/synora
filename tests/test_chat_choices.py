@@ -1,0 +1,194 @@
+import asyncio
+import json
+import tempfile
+import threading
+import unittest
+from http.client import HTTPConnection
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+from synora.chat import Chat
+from synora.chat_choices import ChatChoices
+from synora.chat_observation import ChatObservationQueue
+from synora.chat_worker import configure, serve
+from synora.chat_web import make_handler
+from synora.cognition import CognitiveSpaces
+from synora.events import EventConsumer
+from synora.feedback import FeedbackWorker
+from synora.runtime import Reply
+from synora.store import Conflict, Store
+
+class Provider:
+    model="fixture"
+    max_tokens=128
+    def __init__(self,name):
+        self.name=name
+        self.requests=[]
+        self.on_chat=None
+    async def complete(self,messages):
+        self.requests.append(messages)
+        if messages[0]["content"].startswith("This is an explicit shared-state experiment"):
+            data=json.loads(messages[-1]["content"])
+            return Reply(json.dumps({"body":data["blocks"][1]["body"],"attrs":{}}),{})
+        if self.on_chat:self.on_chat()
+        return Reply("chat reply",{})
+
+class ChoiceTests(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        tmp=tempfile.TemporaryDirectory();self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        self.chat=Chat(Store(self.root/"chat.db"))
+        self.human=self.chat.member("Human")
+        self.other=self.chat.member("Other")
+        self.ai=self.chat.member("AI","ai")
+        self.room=self.chat.room("private",[self.human,self.ai])
+        self.other_room=self.chat.room("other",[self.human,self.other,self.ai])
+        self.spaces=CognitiveSpaces(self.chat,self.root/"private");self.spaces.provision(self.ai)
+        self.cap=self.spaces.bind(self.ai,"operator",writable=True)
+        self.state=self.cap.create("state","",{})
+        self.a,self.b=Provider("a"),Provider("b")
+        self.config={"providers":{"a":{"kind":"mock"},"b":{"kind":"mock"}},
+            "bindings":{self.ai:"a"},"cognition":{"root":str(self.root/"private"),"rooms":{}},
+            "feedback":{"identity":self.ai,"principals":{"a":"a","b":"b"},"targets":[self.state["id"]],"reads":[]}}
+        self.policy={"after_chat_event":0,"room":self.room,"human":self.human,"target":self.state["id"],
+            "principals":["a","b"],"max_input_bytes":8192,"max_output_tokens":128,
+            "ttl_seconds":3600,"max_pending":4,"max_message_bytes":2048}
+        self.reopen()
+        self.counter=0
+
+    def reopen(self):
+        with patch("synora.chat_worker.MockProvider",side_effect=[self.a,self.b]):
+            self.router=configure(self.chat,self.config)
+        self.choices=ChatChoices(self.chat,self.policy,self.ai)
+        self.queue=ChatObservationQueue(self.chat,self.router.feedback,self.policy,choices=self.choices)
+        self.router.chat_observations=self.queue
+        self.router.private.context_reader=self.queue.chat_context
+        self.consumer=EventConsumer(self.chat.store,"test-cognition-chat")
+
+    def message(self,body,*,room=None,human=None,use=False,request=None):
+        self.counter+=1
+        r=room or self.room;h=human or self.human
+        consent=(lambda db,seq,replay:self.choices.record_context(db,r,h,self.ai,seq,replay)) if use else None
+        return self.chat.send(r,h,body,request or str(self.counter),target=self.ai,context_choice=consent)
+
+    def event(self,msg):
+        return next(e for e in self.chat.store.events() if e["topic"]=="chat.message" and e["payload"]["message_seq"]==msg["seq"])
+
+    async def process(self):
+        await serve(self.consumer,self.router,max_events=100)
+
+    def context_messages(self):
+        return [m for req in self.a.requests+self.b.requests for m in req
+                if m["role"]=="system" and m["content"].startswith("User-selected current cognitive state")]
+
+    async def test_selection_to_feedback_and_opted_in_chat(self):
+        first=self.message("I like tea")
+        self.assertEqual(self.choices.select(self.room,self.human,first["seq"]),{"status":"selected"})
+        self.assertEqual(self.choices.select(self.room,self.human,first["seq"]),{"status":"selected"})
+        self.reopen()
+        await self.process()
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],2)
+        self.assertIn("I like tea",self.cap.get(self.state["id"])["body"])
+        self.assertEqual(self.context_messages(),[])
+        self.message("ordinary question");await self.process()
+        self.assertEqual(self.context_messages(),[])
+        self.message("opted-in question",use=True);await self.process()
+        self.assertEqual(len(self.context_messages()),1)
+        self.assertIn("I like tea",self.context_messages()[0]["content"])
+        second=self.message("I prefer coffee")
+        self.choices.select(self.room,self.human,second["seq"]);await self.process()
+        self.message("read latest",use=True);await self.process()
+        self.assertIn("I prefer coffee",self.context_messages()[-1]["content"])
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],3)
+        self.assertEqual(len(self.cap.list(kind="evidence.observation")),2)
+        self.assertEqual(self.chat.store.usage(),[])
+
+    async def test_revoke_before_capture_and_after_apply(self):
+        m=self.message("cancelled before capture")
+        self.choices.select(self.room,self.human,m["seq"])
+        self.choices.select(self.room,self.human,m["seq"],revoke=True)
+        await self.process()
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
+        self.assertEqual(self.cap.list(kind="evidence.observation"),[])
+        m=self.message("then revoked")
+        self.choices.select(self.room,self.human,m["seq"]);await self.process()
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],2)
+        self.choices.select(self.room,self.human,m["seq"],revoke=True)
+        self.message("opt-in after revoke",use=True);await self.process()
+        self.assertEqual(self.context_messages(),[])
+        next_m=self.message("new statement")
+        self.choices.select(self.room,self.human,next_m["seq"]);await self.process()
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],2)
+        self.assertEqual(self.choices.select(self.room,self.human,m["seq"]),{"status":"revoked"})
+
+    async def test_scope_and_idempotent_send(self):
+        m=self.message("outside",room=self.other_room)
+        with self.assertRaises(PermissionError):self.choices.select(self.other_room,self.human,m["seq"])
+        with self.assertRaises(PermissionError):self.message("outside",room=self.other_room,use=True)
+        m=self.message("private",use=True,request="same")
+        self.assertEqual(self.message("private",use=True,request="same"),m)
+        with self.assertRaises(Conflict):self.message("private",request="same")
+        with self.assertRaises(PermissionError):self.choices.select(self.room,self.other,m["seq"])
+        self.chat.add_member(self.room,self.other)
+        with self.assertRaises(PermissionError):self.choices.select(self.room,self.human,m["seq"])
+        with self.assertRaises(PermissionError):self.message("group now",use=True)
+
+    async def test_revoke_after_admission_no_model_call(self):
+        m=self.message("before call")
+        self.choices.select(self.room,self.human,m["seq"])
+        self.queue.capture_selected()
+        receipt=self.queue.drain_one()
+        self.choices.select(self.room,self.human,m["seq"],revoke=True)
+        for _ in range(30):
+            if await self.router.feedback.poll() is None:break
+        self.assertEqual(self.router.feedback.status(receipt["feedback_event"])["receipt"]["status"],"outside_scope_before_call")
+        self.assertEqual(self.a.requests+self.b.requests,[])
+
+    async def test_publication_fence_when_audience_changes(self):
+        m=self.message("state source");self.choices.select(self.room,self.human,m["seq"]);await self.process()
+        m=self.message("read state",use=True)
+        self.a.on_chat=lambda:self.chat.add_member(self.room,self.other)
+        with self.assertRaises(PermissionError):
+            await self.router.handle(self.event(m))
+        history=self.chat.history(self.room,self.human)
+        self.assertFalse(any(x["reply_to"]==m["seq"] for x in history))
+
+    async def test_manual_state_update_not_injected(self):
+        self.cap.update(self.state["id"],1,body="unrelated secret")
+        self.message("read",use=True);await self.process()
+        self.assertEqual(self.context_messages(),[])
+        self.assertFalse(any("unrelated secret" in m["content"] for req in self.a.requests for m in req))
+
+    async def test_http_choice_requires_authenticated_owner_and_origin(self):
+        outer=self
+        class Access:
+            def authenticate(self,headers):
+                caller=headers.get("X-Fixture-User")
+                if caller not in (outer.human,outer.other):raise PermissionError()
+                return {"id":caller,"name":"fixture","kind":"human"}
+        class Live:
+            def admit(self,db,target):pass
+        server=ThreadingHTTPServer(("127.0.0.1",0),make_handler(self.chat,8767,"https://fixture.invalid",
+            access=Access(),live=Live(),choices=self.choices))
+        thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
+        def request(path,body,caller,origin="https://fixture.invalid"):
+            c=HTTPConnection("127.0.0.1",server.server_address[1],timeout=5)
+            headers={"Host":"fixture.invalid","Origin":origin,"Content-Type":"application/json"}
+            if caller:headers["X-Fixture-User"]=caller
+            c.request("POST",path,json.dumps(body),headers)
+            r=c.getresponse();data=json.loads(r.read());c.close();return r.status,data
+        try:
+            m=self.message("selected by browser")
+            body={"room":self.room,"message_seq":m["seq"],"revoke":False}
+            self.assertEqual(request("/api/cognition/choice",body,None)[0],401)
+            self.assertEqual(request("/api/cognition/choice",body,self.other)[0],403)
+            self.assertEqual(request("/api/cognition/choice",body,self.human,"https://other.invalid")[0],403)
+            self.assertEqual(request("/api/cognition/choice",body,self.human),(200,{"status":"selected"}))
+            payload={"room":self.room,"body":"use state","request":"http-opt-in","target":self.ai,"use_cognition":True}
+            status,out=request("/api/messages",payload,self.human)
+            self.assertEqual(status,200,out)
+            self.assertTrue(self.choices.context_allowed(self.room,self.human,self.ai,out["seq"]))
+            self.assertEqual(request("/api/messages",{**payload,"use_cognition":False},self.human)[0],409)
+        finally:
+            server.shutdown();server.server_close();thread.join(timeout=2)
