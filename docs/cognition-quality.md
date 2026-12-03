@@ -956,3 +956,37 @@ actual pass receipts, plan a separate fresh real native inference and
 reviewed application acceptance. Do not reuse N01 or present this mock
 fixture as a real model result. Server documentation sync and legacy
 global document location remain unresolved.
+
+
+## Native application offline staged acceptance preparation — 2026-12-03
+
+Read back the existing native bridge and replacement fix. During review
+the branch advanced to e29a8b48fc20c996323cc3092a72633515f17d18 with an
+already-saved offline fixture and its two tests. A create attempt returned
+a file-exists conflict; the existing implementation was fetched and
+preserved, not overwritten. evals/claim_native_application_fixture.py
+defines five explicit process stages: prepare, mock, review, apply,
+verify. Fixed synthetic training material HTML-to-PDF default, editor
+DOCX exception, preserve original images, one-time PNG preview excluded.
+The fixture uses real private SQLite persistence and CallLedger with
+a human-authored deterministic mock response, no network transport.
+Usage absent in mock; do not interpret it as observed provider usage.
+Application requires the exact review digest. The tests define separate
+Python-process execution, idempotent mock and application replay,
+wrong approval rejection, evidence preservation and explicit scoped
+selection after reopen. No actual test execution has been verified.
+
+Added targeted test at 7f189ea03e7333e1ba6638220b9a6cacbf869904:
+a changed normalized proposal after preview must invalidate the earlier
+approval without changing state; an altered completed result/usage
+after commit must invalidate exact receipt replay. Changes are restricted
+to a temporary synthetic test database. Current candidate contains
+eleven bridge and two staged fixture test definitions (13 total).
+No new production code change, provider call, deployment or service
+maintenance in this turn. Earlier server execution safety blocker has
+not been resolved; no repeat or alternative execution path attempted.
+No claim of 13 passed tests. Next: authorized execution of these saved
+tests, then one new real integrated native inference and reviewed
+persistent application only after test acceptance and appropriate
+authorization. Do not replay N01. Server specialist docs not synchronized
+this turn; legacy global doc location unresolved.
