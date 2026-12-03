@@ -110,5 +110,5 @@ class ChatRouter:
             return {"skipped":"cognitive context revoked"}
         with self.chat.store.transaction() as db:
             db.execute("UPDATE chat_routes SET reply_seq=? WHERE event_seq=?",(posted["seq"],seq))
-            if autonomous:self.autonomy.complete(db,seq,reply.remember)
+            if autonomous:self.autonomy.complete(db,seq,reply.remember,reply.decision_detail)
         return {"reply_seq":posted["seq"]}
