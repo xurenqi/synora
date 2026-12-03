@@ -26,9 +26,11 @@ class Provider:
         self.name=name
         self.requests=[]
         self.on_chat=None
+        self.on_feedback=None
     async def complete(self,messages):
         self.requests.append(messages)
         if messages[0]["content"].startswith("This is an explicit shared-state experiment"):
+            if self.on_feedback:self.on_feedback()
             data=json.loads(messages[-1]["content"])
             return Reply(json.dumps({"body":data["blocks"][1]["body"],"attrs":{}}),{})
         if self.on_chat:self.on_chat()
@@ -149,8 +151,7 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
         m=self.message("state source");self.choices.select(self.room,self.human,m["seq"]);await self.process()
         m=self.message("read state",use=True)
         self.a.on_chat=lambda:self.chat.add_member(self.room,self.other)
-        with self.assertRaises(PermissionError):
-            await self.router.handle(self.event(m))
+        self.assertEqual(await self.router.handle(self.event(m)),{"skipped":"cognitive context revoked"})
         history=self.chat.history(self.room,self.human)
         self.assertFalse(any(x["reply_to"]==m["seq"] for x in history))
 
@@ -192,3 +193,85 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(request("/api/messages",{**payload,"use_cognition":False},self.human)[0],409)
         finally:
             server.shutdown();server.server_close();thread.join(timeout=2)
+
+    async def test_reset_rebuilds_only_from_fresh_selected_events(self):
+        m=self.message("old secret")
+        self.choices.select(self.room,self.human,m["seq"]);await self.process()
+        self.choices.select(self.room,self.human,m["seq"],revoke=True)
+        old=self.message("unprocessed before reset")
+        self.choices.select(self.room,self.human,old["seq"]);self.queue.capture_selected()
+        before=self.router.feedback.experiment.store.usage()
+        receipt=self.queue.reset("a"*32)
+        self.assertEqual(receipt["revision"],3)
+        self.assertEqual(self.cap.get(self.state["id"])["body"],"")
+        self.assertEqual(self.router.feedback.experiment.store.usage(),before)
+        self.assertEqual(len(self.cap.list(kind="evidence.observation")),2)
+        self.reopen()
+        self.assertEqual(self.queue.reset("a"*32),receipt)
+        self.assertEqual(self.queue.capture(self.event(old)["seq"])["status"],"revoked")
+        fresh=self.message("new authorized fact")
+        self.choices.select(self.room,self.human,fresh["seq"]);await self.process()
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],4)
+        self.message("read clean state",use=True);await self.process()
+        self.assertIn("new authorized fact",self.context_messages()[-1]["content"])
+        self.assertNotIn("old secret",self.context_messages()[-1]["content"])
+        self.assertEqual(len(self.cap.history(self.state["id"])),4)
+        self.assertEqual(self.queue.reset("a"*32),receipt)
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],4)
+
+    async def test_reset_refuses_unfinished_feedback(self):
+        m=self.message("pending")
+        self.choices.select(self.room,self.human,m["seq"])
+        self.queue.capture_selected()
+        self.queue.drain_one()
+        with self.assertRaises(Conflict):self.queue.reset("a"*32)
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
+        self.assertEqual(self.router.feedback.experiment.store.usage(),[])
+
+    async def test_revocation_during_feedback_discards_proposal(self):
+        m=self.message("selected then revoked")
+        self.choices.select(self.room,self.human,m["seq"]);self.queue.capture_selected()
+        receipt=self.queue.drain_one()
+        self.a.on_feedback=lambda:self.choices.select(self.room,self.human,m["seq"],revoke=True)
+        for _ in range(30):
+            if await self.router.feedback.poll() is None:break
+        result=self.router.feedback.status(receipt["feedback_event"])
+        self.assertEqual(result["receipt"],{"status":"outside_scope_after_call"})
+        self.assertEqual(result["delivery"],"done")
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
+        self.assertEqual(len(self.a.requests),1)
+
+    async def test_revocation_during_chat_does_not_publish_or_resend(self):
+        source=self.message("state source")
+        self.choices.select(self.room,self.human,source["seq"]);await self.process()
+        m=self.message("read state",use=True)
+        self.a.on_chat=lambda:self.choices.select(self.room,self.human,source["seq"],revoke=True)
+        e=self.event(m)
+        self.assertEqual(await self.router.handle(e),{"skipped":"cognitive context revoked"})
+        calls=len(self.a.requests)
+        self.assertEqual(await self.router.handle(e),{"skipped":"cognitive context revoked"})
+        self.assertEqual(len(self.a.requests),calls)
+        self.assertFalse(any(x["reply_to"]==m["seq"] for x in self.chat.history(self.room,self.human)))
+
+    async def test_reset_cli_requires_exclusive_lock_and_existing_activation(self):
+        import subprocess,sys
+        from synora.activation_migration import activation_lock
+        from synora.chat_activation import Activation,CONSUMER
+        config=self.root/"config.json";config.write_text(json.dumps(self.config))
+        policy=self.root/"policy.json"
+        # CLI uses bounded shared adapters, but admission/reset does not connect.
+        cfg={**self.config,"providers":{n:{"kind":"shared","model":n,
+             "socket":str(self.root/n/"provider.sock"),"max_tokens":128} for n in ("a","b")}}
+        config.write_text(json.dumps(cfg))
+        policy.write_text(json.dumps(self.policy))
+        Activation(self.chat.store).initialize(EventConsumer(self.chat.store,CONSUMER),cfg)
+        # Protected shared policy cannot be installed by the unprivileged test.
+        # The lock must deny reset before configuration or network is touched.
+        base=[sys.executable,"-B","-m","synora.chat_worker","--db",str(self.chat.store.path),
+              "--config",str(config),"--allow-network","--live-grant",str(self.root/"absent"),
+              "--chat-observation-policy",str(policy),"--reset-chat-cognition","a"*32]
+        with activation_lock(self.chat.store.path):
+            r=subprocess.run(base,capture_output=True,text=True,timeout=10)
+        self.assertNotEqual(r.returncode,0)
+        self.assertIn("activation transition or worker is active",r.stderr)
+        self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
