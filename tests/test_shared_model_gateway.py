@@ -112,7 +112,7 @@ class SharedGatewayTests(unittest.IsolatedAsyncioTestCase):
         meta={"review":{"configured":True,"model":"qwen3.7-flash","protocol":"openai_chat","base_url":"https://dashscope.aliyuncs.com/compatible-mode/v1"}}
         seen=[]
         call=client(lambda:meta,lambda role,payload:(seen.append((role,payload)) or answer(payload)))
-        call({"messages":[{"role":"user","content":"synthetic"}]})
+        call({"messages":[{"role":"user","content":"synthetic"}],"thinking":False,"response_format":{"type":"json_object"},"max_tokens":128})
         self.assertEqual(seen[0][0],"review")
         meta["review"]["model"]="changed"
         with self.assertRaises(RuntimeError):call({})
