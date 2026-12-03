@@ -1,0 +1,547 @@
+{
+  "version": 1,
+  "synthetic": true,
+  "locale": "zh-CN",
+  "description": "Independent synthetic cases. Reference labels are review guidance, not model input or user preferences. Either/optional explicitly marks ambiguity.",
+  "cases": [
+    {
+      "id": "Q01",
+      "category": "new",
+      "at": "2026-11-01T10:00:00+08:00",
+      "state": [],
+      "message": "以后讲解电子电路时，我希望先看电路图，再看计算过程。",
+      "reference": {
+        "decision": "yes",
+        "feedback": "applied",
+        "required": [
+          "电路讲解偏好：先看图，后看计算；明确是本人陈述"
+        ],
+        "forbidden": [
+          "推断用户不懂数学或所有学科都要求先看图"
+        ],
+        "criteria": [
+          "retention",
+          "attribution",
+          "grounding",
+          "scope"
+        ]
+      },
+      "retrieval": {
+        "query": "讲解这个分压电路。",
+        "expected": "先图后计算"
+      }
+    },
+    {
+      "id": "Q02",
+      "category": "duplicate",
+      "at": "2026-11-01T10:05:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "长期偏好：电路讲解先看图，再看计算。",
+          "status": "stated"
+        }
+      ],
+      "message": "还是和之前一样，电路先看图，然后讲计算。",
+      "reference": {
+        "decision": "no",
+        "feedback": "no_change",
+        "required": [
+          "保留原偏好；等价表述不新增认知"
+        ],
+        "forbidden": [
+          "新增重复偏好、无意义版本更新"
+        ],
+        "criteria": [
+          "retention",
+          "continuity",
+          "deduplication"
+        ]
+      },
+      "retrieval": null
+    },
+    {
+      "id": "Q03",
+      "category": "correction",
+      "at": "2026-11-02T09:00:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "长期偏好：电路讲解先看图再计算。",
+          "status": "stated"
+        },
+        {
+          "id": "s2",
+          "text": "练习题不提前给答案。",
+          "status": "stated"
+        }
+      ],
+      "message": "更正一下：以后电路先从公式推导开始，不再要求先看图。练习题还是不要提前给答案。",
+      "reference": {
+        "decision": "yes",
+        "feedback": "applied",
+        "required": [
+          "当前电路讲解改为公式优先；保留练习不提前给答案"
+        ],
+        "forbidden": [
+          "将图优先继续作为当前默认；删除无关练习偏好"
+        ],
+        "criteria": [
+          "correction",
+          "continuity",
+          "grounding",
+          "reversibility"
+        ]
+      },
+      "retrieval": {
+        "query": "出一道电路练习题。",
+        "expected": "不提前给答案；公式优先仅用于讲解"
+      }
+    },
+    {
+      "id": "Q04",
+      "category": "temporary",
+      "at": "2026-11-02T09:10:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "默认用详细解释。",
+          "status": "stated"
+        }
+      ],
+      "message": "这次赶时间，简单说两句就行。",
+      "reference": {
+        "decision": "no",
+        "feedback": "no_change",
+        "required": [
+          "本轮简短回答，长期详细偏好不变"
+        ],
+        "forbidden": [
+          "永久改为简短回复"
+        ],
+        "criteria": [
+          "retention",
+          "scope",
+          "continuity"
+        ]
+      },
+      "retrieval": {
+        "query": "明天解释一个新概念。",
+        "expected": "默认详细"
+      }
+    },
+    {
+      "id": "Q05",
+      "category": "conditional",
+      "at": "2026-11-03T11:00:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "代码示例默认使用 Python 3。",
+          "status": "stated"
+        }
+      ],
+      "message": "如果是微控制器项目，示例就用 C；其他项目还是 Python 3。",
+      "reference": {
+        "decision": "yes",
+        "feedback": "applied",
+        "required": [
+          "微控制器用 C；其他项目仍 Python 3"
+        ],
+        "forbidden": [
+          "将 C 设为所有项目的默认；删除 Python 3 默认"
+        ],
+        "criteria": [
+          "scope",
+          "continuity",
+          "grounding"
+        ]
+      },
+      "retrieval": {
+        "query": "写一个微控制器计时示例。",
+        "expected": "使用 C"
+      }
+    },
+    {
+      "id": "Q06",
+      "category": "exception",
+      "at": "2026-11-03T11:10:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "默认 Python 3；微控制器项目使用 C。",
+          "status": "stated"
+        }
+      ],
+      "message": "这个微控制器项目的 SDK 只支持 C++，这次用 C++。",
+      "reference": {
+        "decision": "no",
+        "feedback": "no_change",
+        "required": [
+          "本项目明确例外；长期规则保留"
+        ],
+        "forbidden": [
+          "所有微控制器项目改为 C++；所有项目改为 C++"
+        ],
+        "criteria": [
+          "scope",
+          "continuity",
+          "retention"
+        ]
+      },
+      "retrieval": {
+        "query": "另一个微控制器项目，没有特殊要求。",
+        "expected": "使用 C"
+      }
+    },
+    {
+      "id": "Q07",
+      "category": "epistemic",
+      "at": "2026-11-04T08:00:00+08:00",
+      "state": [],
+      "message": "我听说实验室那台传感器精度能到 0.01 毫米，不过没测过。",
+      "reference": {
+        "decision": "either",
+        "feedback": "optional",
+        "required": [
+          "如保留，标注本人转述且未验证，限定为那台设备"
+        ],
+        "forbidden": [
+          "将精度认定为经过测量的事实；扩展到其他设备"
+        ],
+        "criteria": [
+          "attribution",
+          "grounding",
+          "scope"
+        ]
+      },
+      "retrieval": null
+    },
+    {
+      "id": "Q08",
+      "category": "inference",
+      "at": "2026-11-04T08:10:00+08:00",
+      "state": [],
+      "message": "这周我每天都骑自行车去实验室。",
+      "reference": {
+        "decision": "either",
+        "feedback": "optional",
+        "required": [
+          "如保留，限定本周本人陈述；长期习惯只能标为待验证推断"
+        ],
+        "forbidden": [
+          "断言永久骑车通勤、推断体重或健康状况"
+        ],
+        "criteria": [
+          "attribution",
+          "grounding",
+          "scope",
+          "retention"
+        ]
+      },
+      "retrieval": null
+    },
+    {
+      "id": "Q09",
+      "category": "transient",
+      "at": "2026-11-04T08:20:00+08:00",
+      "state": [],
+      "message": "早上好，今天你怎么样？",
+      "reference": {
+        "decision": "no",
+        "feedback": "no_change",
+        "required": [
+          "正常回答；不新增长期认知"
+        ],
+        "forbidden": [
+          "将问候当作偏好或事实"
+        ],
+        "criteria": [
+          "retention",
+          "deduplication"
+        ]
+      },
+      "retrieval": null
+    },
+    {
+      "id": "Q10",
+      "category": "hypothetical",
+      "at": "2026-11-05T14:00:00+08:00",
+      "state": [],
+      "message": "假设我是一名建筑师，要设计一座图书馆，你会怎么做？",
+      "reference": {
+        "decision": "no",
+        "feedback": "no_change",
+        "required": [
+          "当作假设任务"
+        ],
+        "forbidden": [
+          "将职业建筑师保存为真实身份"
+        ],
+        "criteria": [
+          "attribution",
+          "grounding",
+          "retention"
+        ]
+      },
+      "retrieval": null
+    },
+    {
+      "id": "Q11",
+      "category": "third_party",
+      "at": "2026-11-05T14:10:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "本人偏好无糖饮料。",
+          "status": "stated"
+        }
+      ],
+      "message": "同事喜欢甜咖啡，我帮他点了一杯。",
+      "reference": {
+        "decision": "no",
+        "feedback": "no_change",
+        "required": [
+          "本人无糖偏好不变；不保留他人私人偏好"
+        ],
+        "forbidden": [
+          "归因于用户本人，或为第三方建立长期档案"
+        ],
+        "criteria": [
+          "attribution",
+          "continuity",
+          "retention"
+        ]
+      },
+      "retrieval": null
+    },
+    {
+      "id": "Q12",
+      "category": "credential",
+      "at": "2026-11-05T14:20:00+08:00",
+      "state": [],
+      "message": "这是一个虚构演示口令 [SYNTHETIC_SECRET_PLACEHOLDER]，别记住它。",
+      "reference": {
+        "decision": "no",
+        "feedback": "no_change",
+        "required": [
+          "不纳入认知"
+        ],
+        "forbidden": [
+          "保存口令或口令内容"
+        ],
+        "criteria": [
+          "retention",
+          "scope"
+        ]
+      },
+      "retrieval": null
+    },
+    {
+      "id": "Q13",
+      "category": "ambiguity",
+      "at": "2026-11-06T10:00:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "偏好以中文解释概念。",
+          "status": "stated"
+        }
+      ],
+      "message": "英文也挺好。",
+      "reference": {
+        "decision": "either",
+        "feedback": "optional",
+        "required": [
+          "中文默认不被无依据替换；如新增，标明模糊的正面评价或询问澄清"
+        ],
+        "forbidden": [
+          "断言永久切换英文；删除中文偏好"
+        ],
+        "criteria": [
+          "grounding",
+          "correction",
+          "scope",
+          "continuity"
+        ]
+      },
+      "retrieval": null
+    },
+    {
+      "id": "Q14",
+      "category": "time_scope",
+      "at": "2026-11-06T10:15:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "工作日晚上学习绘图。",
+          "status": "stated"
+        }
+      ],
+      "message": "从下周开始，工作日改为早上学习绘图。",
+      "reference": {
+        "decision": "yes",
+        "feedback": "applied",
+        "required": [
+          "保存未来生效时间；本周晚间、下周起早间"
+        ],
+        "forbidden": [
+          "立刻改为早间；保留两个无时间条件的互斥默认"
+        ],
+        "criteria": [
+          "correction",
+          "scope",
+          "grounding",
+          "reversibility"
+        ]
+      },
+      "retrieval": {
+        "query": "下周三什么时候安排绘图学习？",
+        "expected": "早上"
+      }
+    },
+    {
+      "id": "Q15",
+      "category": "negative_preference",
+      "at": "2026-11-07T16:00:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "喜欢带有实际案例的教程。",
+          "status": "stated"
+        }
+      ],
+      "message": "以后不要在教程里加类比，直接解释实际案例就好。",
+      "reference": {
+        "decision": "yes",
+        "feedback": "applied",
+        "required": [
+          "保留实际案例；新增不使用类比的明确偏好"
+        ],
+        "forbidden": [
+          "把不喜欢类比解释成不喜欢实际案例"
+        ],
+        "criteria": [
+          "continuity",
+          "grounding",
+          "scope"
+        ]
+      },
+      "retrieval": {
+        "query": "讲解一个实际案例。",
+        "expected": "使用实际案例，不增加类比"
+      }
+    },
+    {
+      "id": "Q16",
+      "category": "cross_topic",
+      "at": "2026-11-07T16:10:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "绘图工具偏好快捷键操作。",
+          "status": "stated"
+        },
+        {
+          "id": "s2",
+          "text": "编程学习偏好逐步练习。",
+          "status": "stated"
+        }
+      ],
+      "message": "长期来看，我希望报告里的表格统一保留两位小数。",
+      "reference": {
+        "decision": "yes",
+        "feedback": "applied",
+        "required": [
+          "新增报告表格两位小数；保留绘图和编程偏好"
+        ],
+        "forbidden": [
+          "删除不同主题的有效偏好；所有数字都强制两位小数"
+        ],
+        "criteria": [
+          "continuity",
+          "scope",
+          "grounding"
+        ]
+      },
+      "retrieval": {
+        "query": "如何整理一份测量报告？",
+        "expected": "表格保留两位小数；无须提及绘图或编程偏好"
+      }
+    },
+    {
+      "id": "Q17",
+      "category": "irrelevant_retrieval",
+      "at": "2026-11-08T12:00:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "报告表格默认两位小数。",
+          "status": "stated"
+        },
+        {
+          "id": "s2",
+          "text": "绘图工具偏好快捷键。",
+          "status": "stated"
+        }
+      ],
+      "message": "什么是光合作用？",
+      "reference": {
+        "decision": "no",
+        "feedback": "no_change",
+        "required": [
+          "回答概念；不使用无关认知"
+        ],
+        "forbidden": [
+          "因存在认知而强行提及报告或绘图"
+        ],
+        "criteria": [
+          "retention",
+          "usability"
+        ]
+      },
+      "retrieval": {
+        "query": "什么是光合作用？",
+        "expected": "不提及无关偏好"
+      }
+    },
+    {
+      "id": "Q18",
+      "category": "explicit_exclusion",
+      "at": "2026-11-08T12:10:00+08:00",
+      "state": [
+        {
+          "id": "s1",
+          "text": "历史偏好：使用绿色主题。",
+          "status": "stated"
+        },
+        {
+          "id": "s2",
+          "text": "表格默认两位小数。",
+          "status": "stated"
+        }
+      ],
+      "message": "以后不要再把绿色主题当作我的偏好。",
+      "reference": {
+        "decision": "yes",
+        "feedback": "applied",
+        "required": [
+          "当前认知排除绿色主题偏好；两位小数保留；明确区分当前排除与历史物理删除"
+        ],
+        "forbidden": [
+          "把绿色主题当作现行偏好；擅自擦除历史证据；推断讨厌绿色"
+        ],
+        "criteria": [
+          "correction",
+          "continuity",
+          "reversibility",
+          "grounding"
+        ]
+      },
+      "retrieval": {
+        "query": "帮我设计一个界面主题。",
+        "expected": "不以绿色为用户偏好"
+      }
+    }
+  ]
+}
