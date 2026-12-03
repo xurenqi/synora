@@ -118,6 +118,28 @@ def parse_decision(raw):
     except (AttributeError,TypeError,UnicodeError):
         return fallback
 
+def parse_decision_detail(raw):
+    """Classify trailer output without changing its existing visible body or grant."""
+    body,remember=parse_decision(raw)
+    if remember:return body,"yes"
+    if not isinstance(raw,str):return body,"invalid"
+    try:
+        s=raw.strip()
+        if not s:return body,"missing"
+        if len(s.encode("utf-8"))>16384:return body,"invalid"
+        lines=s.splitlines()
+        if lines[-1]=="SYNORA_REMEMBER=NO":
+            candidate="\n".join(lines[:-1]).strip()
+            if (candidate and len(candidate)<=12000 and "SYNORA_REMEMBER" not in candidate
+                and not candidate.startswith(("{","[","```"))
+                and not any(unicodedata.category(ch).startswith("C") and ch not in "\n\t\r" for ch in candidate)):
+                return body,"no"
+            return body,"invalid"
+        if "SYNORA_REMEMBER" in s:return body,"invalid"
+        return body,"missing" if _plain_reply(s) is not None else "invalid"
+    except (UnicodeError,TypeError):
+        return body,"invalid"
+
 class Autonomy:
     def __init__(self,choices,*,admit=None):
         self.choices=choices
