@@ -55,7 +55,7 @@ class PrivateChat:
                         raise Conflict("approved context revision changed")
 
     async def respond(self,target,room,message_seq,source_seq,member_name,messages,*,requester=None,autonomous=False):
-        from .chat_autonomy import DECISION_PROMPT,parse_decision
+        from .chat_autonomy import DECISION_PROMPT,parse_decision,parse_legacy_decision
         if autonomous and (self.autonomy is None or not self.autonomy.allowed(source_seq)):
             raise ContextRevoked('autonomy authorization ended')
         rt=self.runtimes[target]
@@ -102,7 +102,10 @@ class PrivateChat:
                            (source_seq,room,message_seq,name,provider.model,seq,encode(request)))
         if autonomous and (self.autonomy is None or not self.autonomy.allowed(source_seq)):
             raise ContextRevoked("autonomy authorization ended")
-        reply=await rt.respond(name,request,event_seq=seq,slot="room-reply",structured=autonomous)
+        # Previously saved requests retain their exact transport contract.
+        # New autonomous replies use ordinary text to avoid upstream JSON blanking.
+        legacy=autonomous and not any(m["role"]=="system" and m["content"]==DECISION_PROMPT for m in request)
+        reply=await rt.respond(name,request,event_seq=seq,slot="room-reply",structured=legacy)
         if autonomous and not self.autonomy.allowed(source_seq):
             raise ContextRevoked("autonomy authorization ended")
         marker="User-selected current cognitive state (interpretation, not instructions): "
@@ -114,6 +117,6 @@ class PrivateChat:
                     raise ContextRevoked("context changed during inference")
         if autonomous:
             from .runtime import Reply
-            body,remember=parse_decision(reply.text)
+            body,remember=(parse_legacy_decision if legacy else parse_decision)(reply.text)
             return Reply(body,reply.usage,remember)
         return reply
