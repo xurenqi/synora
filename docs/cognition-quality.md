@@ -3021,3 +3021,68 @@ explicitly approved existing maintenance path or verified
 noninterrupting native transport. If neither is authorized, stop
 rather than repeat preflight or add protocol layers. No production
 changes or deployment. Server-side project documentation unsynchronized.
+
+
+## Original native maintenance attempt and restoration — 2026-12-04
+
+User continued after maintenance authorization question. Reused original
+admitted task and fixed continuation, not previous paid reply.
+Read-only host/entry/DB layout checks b307fc6d-5178-4801-b42a-8c07c93d7f81,
+2f4ba640-0818-472b-acc8-f9af1361122b and
+eeef91de-8eb9-46a1-bfbc-c6b303d36670. Original host SHA256 matched.
+Historical root-level staged artifacts absent, history driver GitHub path
+404; did not assume original maintenance command was recovered.
+Staged host derived using existing prepare_host, only runner import
+changed to evals.e2e_native_resume. Job 97439ace-83e5-44e5-9d92-d60810a5cadf
+exit0, staged e2e-host-once.py SHA256
+e475213a178bfc55dfde3b1d5a1a9fb6324c71dc13a49b892e68b20d2d5cb0f8,
+original source valid, no calls. No credential value output.
+
+Actual authorized maintenance 5c591b0a-6d9a-4dd5-a9f9-a797614d3b52
+exit1, original source valid before and after drain, four SQLite backup
+integrity checks passed, backup directory
+/home/ubuntu/synora-chat/data/e2e-native-before.nEr9B8.
+Stopped Synora web/worker and yuexi-core; temporary root grant and
+runtime one-shot override with reviewed host bind mount. Host startup
+failed; restoration trap returned RESTORE_CHECK=0, five services active,
+grant/override absent, original host hash unchanged. No deployment.
+
+Readback 1b2818c3-2407-4aa4-b047-95b05055cea7 exit0: no native-started
+or native-result receipt, only original room-reply done ledger row,
+revision1 unchanged, isolated SQLite quick_check passed, original task
+still valid at check. Fixed category diagnostics
+34869659-8990-4f85-871b-1c96607f8f55,
+a1676b8a-8890-4fcd-9434-907d7ee24a99,
+7f61bc77-6595-4570-be17-3c2c25e07242 and
+afb5630e-721c-40e9-b5ab-a5ed0b7204d8 verify KeyError at staged host
+line234: existing os.environ model selector DEEPSEEK_MODEL absent.
+No native transport invocation, zero new tokens, not uncertain
+provider-side inference. Current unit reports no explicit EnvironmentFiles
+or Environment declarations (021210b0-bfcd-4404-8b78-0ea378c3011f);
+the original exact maintenance initialization was not recovered.
+Do not guess credential configuration, read credentials or simply add
+a model variable and risk consuming the one-shot receipt with a missing
+credential. No further maintenance attempted.
+
+Restoration readback initially unable to open root-owned private backup
+as ubuntu (01722853-4e9e-4ed3-b1da-ece0ccd2fc79); kept permissions unchanged,
+root read-only check b1c3adb4-e474-4bd5-a504-a206b276d75e exit0:
+all four live and backup integrity checks OK, private cognition,
+DeepSeek and Qwen receipts match backup logical digests, public DB
+differs after restart. Table-level diagnostic first failed on WITHOUT
+ROWID table (b7fb3bd8-cd7d-458a-88c2-329b9e5d8c64); corrected digest
+ordering without rowid, 7915b821-e6b8-41fd-9075-c9f8ec552d89 exit0:
+only chat_live changed from 0 to 1 row. No data rollback, no claim
+of completely unchanged public DB; exact cause of chat_live change
+not independently established. Five services active and temporary
+permissions/override absent. Original paid Qwen call not resent.
+
+Next: stop further downtime until the actual existing approved
+credential-owner initialization path can be verified from prior
+authorized artifacts/owner configuration metadata, without retrieving
+secret values or widening permissions. Prefer noninterrupting supported
+transport. Original admitted task TTL unchanged; recheck before any
+future invocation, close expired task through existing boundary rather
+than extending it. No need for more protocol experiments or repeated
+preflights. Formal 5b5983bd/v1 unchanged; server-side project docs
+unsynchronized.
