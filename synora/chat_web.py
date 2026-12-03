@@ -177,9 +177,11 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                 if method=="GET":
                     if url.path=="/api/me":
                         result=dict(identity)
-                        if choices is not None and member==choices.human:
-                            result["cognition_room"]=choices.room
-                            result["cognition_target"]=choices.identity
+                        if choices is not None and member==choices.human and choices.available(choices.room,member):
+                            with chat.store.transaction(write=False) as db:
+                                if live.cognition_ready(db,choices.identity,choices.policy_hash):
+                                    result["cognition_room"]=choices.room
+                                    result["cognition_target"]=choices.identity
                     elif url.path=="/api/rooms":
                         result=chat.rooms(member)
                     elif url.path=="/api/invitations":
@@ -334,7 +336,10 @@ def main():
             from .chat_worker import read_source_policy
             from .chat_choices import ChatChoices
             policy=read_source_policy(args.chat_observation_policy,protected=True)
-            choices=ChatChoices(chat,policy,config["feedback"]["identity"])
+            def admit_cognition(db,target,policy_hash):
+                if not live.cognition_ready(db,target,policy_hash):
+                    raise AIUnavailable("cognition policy unavailable")
+            choices=ChatChoices(chat,policy,config["feedback"]["identity"],admit=admit_cognition)
         with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup,live=live,choices=choices)) as server:
             server.serve_forever()
 
