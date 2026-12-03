@@ -5,17 +5,36 @@ Trusted code alone admits that source. No scans, model tools or idle calls.
 """
 from __future__ import annotations
 import json
+import unicodedata
 
 from .store import Conflict
 
-DECISION_PROMPT=("For this reply return exactly one JSON object with keys reply (a natural "
-                 "nonempty message to the user) and remember (boolean). Set remember true "
-                 "only when the latest human message supplies new useful durable information "
-                 "or an important correction worth updating the current cognitive state. "
-                 "Prefer false for greetings, transient chatter, questions, duplicates, "
+DECISION_PROMPT=("For this reply the entire output must be exactly one JSON object, not plain text "
+                 "or Markdown. Example: "
+                 '{"reply":"你好呀","remember":false}. '
+                 "Use exactly two keys: reply (a natural nonempty message to the user) and remember "
+                 "(boolean). Set remember true only when the latest human message supplies new useful "
+                 "durable information or an important correction worth updating the current cognitive "
+                 "state. Prefer false for greetings, transient chatter, questions, duplicates, "
                  "credentials, sensitive private information and third-party information. "
                  "Decide only about the latest human message; do not select any other source, "
-                 "call any tool or invent a fact. Never include the decision in the reply.")
+                 "call any tool or invent a fact. The reply field contains only the natural message; "
+                 "the remember field contains the separate decision. Do not output any other text.")
+
+def _plain_reply(raw):
+    # A provider may return ordinary text despite JSON mode. Preserve a bounded
+    # human-readable message without granting any cognitive action. Never salvage
+    # a malformed structured envelope, fenced code, or control characters.
+    s=raw.strip()
+    if not s or len(s)>12000 or len(s.encode("utf-8"))>16384:
+        return None
+    if any(x in s for x in ("{","}","[","]","```")):
+        return None
+    if any(unicodedata.category(ch).startswith("C") and ch not in "\n\t\r" for ch in s):
+        return None
+    if s in ("true","false","null") or s.startswith('"'):
+        return None
+    return s
 
 def parse_decision(raw):
     def pairs(items):
@@ -26,7 +45,12 @@ def parse_decision(raw):
         return d
     try:
         if len(raw.encode("utf-8"))>16384:raise ValueError()
-        v=json.loads(raw,object_pairs_hook=pairs)
+        try:
+            v=json.loads(raw,object_pairs_hook=pairs)
+        except json.JSONDecodeError:
+            plain=_plain_reply(raw)
+            if plain is not None:return plain,False
+            raise
         if not isinstance(v,dict) or set(v)!={"reply","remember"} or type(v["remember"]) is not bool:
             raise ValueError()
         if not isinstance(v["reply"],str) or not v["reply"].strip() or len(v["reply"])>12000:
