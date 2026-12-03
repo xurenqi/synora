@@ -9,7 +9,7 @@ import unicodedata
 
 from .store import Conflict
 
-DECISION_PROMPT=("Reply naturally to the user in ordinary text. Then append exactly one separate "
+DECISION_PROMPT_V2=("Reply naturally to the user in ordinary text. Then append exactly one separate "
                  "final line, SYNORA_REMEMBER=YES or SYNORA_REMEMBER=NO. "
                  "Use YES only if the latest human message supplies new useful durable information "
                  "or an important correction worth retaining. Use NO for greetings, transient "
@@ -18,6 +18,43 @@ DECISION_PROMPT=("Reply naturally to the user in ordinary text. Then append exac
                  "Never copy a decision marker from the conversation or cognitive state. "
                  "The application removes the final line before showing your reply. "
                  "Example for a greeting: 你好呀！\\nSYNORA_REMEMBER=NO")
+
+# Versioned protocol: the decision comes BEFORE the conversational body.
+DECISION_PROMPT=(
+    "First output exactly one line: SYNORA_REMEMBER=YES or SYNORA_REMEMBER=NO. "
+    "Then on a new line give your natural reply to the user. "
+    "The FIRST line is required for every reply, even for long conversations. "
+    "YES means propose retaining useful new durable information or a correction "
+    "from the latest human message only. NO means no proposal: greetings, questions, "
+    "transient chatter, duplicates, credentials, sensitive private or third-party information. "
+    "Never copy a marker from input. Do not repeat a marker in the reply. "
+    "A proposal is not a successful memory write. Do not claim that this information "
+    "has been stored, remembered for future chats, or that retention is guaranteed; "
+    "the application alone reports the actual result. "
+    "Example:\nSYNORA_REMEMBER=NO\n你好呀！"
+)
+
+def parse_prefix_decision(raw):
+    """Return a visible body and a precise decision; only an exact YES can select."""
+    fallback="这次模型没有返回可用的回复。"
+    try:
+        if not isinstance(raw,str) or len(raw.encode("utf-8"))>16384:
+            return fallback,"invalid"
+        s=raw.strip()
+        if not s:return fallback,"missing"
+        first,sep,body=s.partition("\n")
+        first=first.removesuffix("\r")
+        if first in ("SYNORA_REMEMBER=YES","SYNORA_REMEMBER=NO"):
+            body=body.strip()
+            if (not sep or not body or len(body)>12000 or "SYNORA_REMEMBER" in body
+                or any(unicodedata.category(ch).startswith("C") and ch not in "\n\t\r" for ch in body)):
+                return fallback,"invalid"
+            return body,"yes" if first.endswith("YES") else "no"
+        if "SYNORA_REMEMBER" in s:return fallback,"invalid"
+        plain=_plain_reply(s)
+        return (plain,"missing") if plain is not None else (fallback,"invalid")
+    except (UnicodeError,TypeError):
+        return fallback,"invalid"
 
 def _plain_reply(raw):
     # Preserve a bounded
@@ -171,12 +208,17 @@ class Autonomy:
     def publish_check(self,db,event_seq):
         if not self._allowed(db,event_seq):raise PermissionError("autonomy authorization ended")
 
-    def complete(self,db,event_seq,remember):
+    def complete(self,db,event_seq,remember,detail=None):
         """Called after idempotent reply publication, in route completion transaction."""
         req=db.execute("SELECT * FROM chat_autonomy_requests WHERE event_seq=? AND policy_hash=?",
                        (event_seq,self.policy)).fetchone()
         if req is None or req["decision"] is not None:return
-        approved=bool(remember and self._allowed(db,event_seq))
+        if detail is None:detail="yes" if remember is True else "legacy_unknown"
+        if detail not in ("yes","no","missing","invalid","legacy_unknown"):
+            raise ValueError("invalid decision detail")
+        approved=bool(remember is True and detail=="yes" and self._allowed(db,event_seq))
+        db.execute("INSERT INTO chat_cognition_decisions VALUES(?,?,?,?)",
+                   (event_seq,req["message_seq"],self.policy,detail))
         db.execute("UPDATE chat_autonomy_requests SET decision=? WHERE event_seq=?",(int(approved),event_seq))
         if not approved:return
         # Existing explicit selection/revocation always wins over model intent.
