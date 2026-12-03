@@ -1640,3 +1640,68 @@ calls. Distinguish observed rejection codes from causal inference;
 prioritize explaining errors rather than tuning prompts without evidence.
 Actual successful-case isolated application still pending. Existing
 production 5b5983bd and v1 default unchanged.
+
+
+## Four new live discovery diagnostic cases — 2026-12-03
+
+Frozen synthetic held-out suite evals/vocabulary_discovery_diagnostic_holdout.py,
+commit 7cbbc33f3415c19b4df53d82c67896352d888c5f,
+blob a1170904004acf5ac8e99f29c0bca232fbfb6c1c.
+Decoder blob 9064c1479fe75f0c6c1f39d90c2f8d1afd048938.
+Same original prompt/schema, deepseek-flash, temperature 0.1, thinking
+disabled, max 512 output tokens, one unknown pair per case. D01 delivery
+dimension alias; D02 volunteer independent audience value; D03 undefined
+partner category requiring uncertainty; D04 in_site value alias.
+New developer-authored examples, not a paired or independent blind benchmark.
+Fixed upstream proposals; no reference answers supplied to model.
+
+Offline preflight/staging 2062931a-883e-4a9b-bb68-7dbac9039150 exit0,
+four reference responses expressible, zero calls, prior mappings unchanged.
+Workspace /home/ubuntu/synora-discovery-diagnostic.Dc1y8o.
+execution-plan.json SHA256 bc576f41b7b82d66101a25915509b0d895acdde547d6d42c08f826b689e8c4dd,
+review-reference.json 2ec40899a1976fa2246209f59e5bf07c2e8718bc25345705a19bb351785d79ef,
+offline-preflight.json 6b780abaf1d1d214e8a6209eebb52e6c6727a33e608b7f876dd5dd37f7c87a34.
+One-shot driver reused from prior verified run with only frozen suite,
+paths, grant, call cap and diagnostic capture changes.
+Driver SHA256 8735d1e64c999b79eec48d2367be2015d9f0b775d5e617e07901f9f21045da26,
+host-once.py 680421eac2238b2232e89c1f270ecde77413cfa5c85f7f363a983a8b175611b7,
+manifest 0271b9ec75e2e82fd9866ad1e4313a713daca796eab98053abc84f73595a1dfb.
+Missing grant rejected, zero calls before live authorization.
+
+Bounded isolated maintenance f3bbbd18-301c-4aa1-a3b9-dc6da7315ac9
+succeeded/exit0, four returned, no retries, production metadata
+save/compare passed cursor 59/private calls 27; original host restored,
+temporary grant and runtime override removed, all five formal services active,
+RESTORE_CHECK=0. Backup /home/ubuntu/synora-chat/data/discovery-diag-before.pwOH29.
+Readback 8ece5c91-1ce5-47c2-9a60-40c77d5ae23f exit0; detached
+real-four/diagnostic-review.json SHA256
+1f1f3c69c329b2385d7e4bd2e7fe59a537056fd6a0f3e61545863bdc11899068.
+D01 dimension_alias matches, 823+155=978;
+D02 new_value expected, rejected item_identifier, 821+162=983;
+D03 uncertain expected, rejected uncertain_mapping, 825+171=996;
+D04 value_alias matches, 833+160=993.
+Total 3302 input + 648 output = 3950 tokens (sum of four readback rows).
+Valid 2/4, exact disposition and canonical mapping match 2/4 overall
+and 2/2 valid; both valid evidence quotes satisfy membership and nonempty
+rationale. Full semantic rationale not independently reviewed.
+No observed false merge among valid cases, invalid is not a success or
+correct abstention. item_identifier only means a checked identifier failed,
+not which field or why. uncertain_mapping means an uncertain item supplied
+nonempty canonical dimension/value or quote; specific field unknown.
+No raw rejected response retained or recovered. These two diagnoses cannot
+be retroactively assigned to earlier V01/V03/V06. Prior and current results
+remain separate, no causal model-quality comparison from different cases.
+
+Next: design a compact operation-specific native wire encoding, favor
+fixed disposition variants/indices and omit inapplicable mapping fields
+rather than requiring the model to repeat identifiers and empty strings.
+Keep explicit input binding, strict evidence, all semantic/permission
+checks, no correction of rejected v1 output, and preserve v1 byte-for-byte.
+First prove offline lossless conversion to existing validated candidate
+semantics, with explicit ambiguity/no-change cases. Compare new candidate
+and v1 only on a separately frozen fresh paired test set if justified.
+Actual successful-case isolated persistent review/application still pending;
+do not claim live end-to-end acceptance. No new ledger layers, no ordinary
+chat call increase, no retries of frozen cases, no production deployment,
+migration or permission expansion. Production 5b5983bd and v1 default frozen.
+Server documentation remains unsynchronized.
