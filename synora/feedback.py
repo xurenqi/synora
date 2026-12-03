@@ -112,7 +112,8 @@ class FeedbackWorker:
         if self.ready is not None and not await self.ready(self.principals[spec["principal"]]):
             # No call was sent. A new explicit request is required to try again.
             return self.experiment.stop_before_call(event["seq"],"unavailable_before_call")
-        return await self.experiment.step(event["seq"])
+        return await self.experiment.step(event["seq"],
+            authorize_after=(lambda: bool(self.dynamic_authorize and self.dynamic_authorize(event))) if dynamic else None)
 
     def status(self,seq):
         """Trusted caller: query a particular private event, not just the queue tail."""
