@@ -1,5 +1,7 @@
 import copy
 import json
+import subprocess
+import sys
 import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
@@ -31,6 +33,7 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
         d=tempfile.TemporaryDirectory()
         self.addCleanup(d.cleanup)
         root=Path(d.name)
+        self.root=root
         self.chat=Chat(Store(root/"chat.db"))
         self.ai=self.chat.member("AI","ai")
         self.spaces=CognitiveSpaces(self.chat,root/"private")
@@ -98,6 +101,10 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_forged_duplicate_event_does_not_amplify(self):
         store=self.worker.experiment.store
+        history_replay=store.emit("block.changed",{"id":self.old["id"],"revision":1},"external:sensor")
+        self.assertEqual(self.admission.admit(history_replay),{"status":"ignored","reason":"historical_event"})
+        early_duplicate=store.emit("block.changed",{"id":self.one["id"],"revision":1},"external:sensor")
+        self.assertEqual(self.admission.admit(early_duplicate),{"status":"ignored","reason":"not_original_observation_event"})
         first=self.admission.admit(self.seq(self.one))
         duplicate=store.emit("block.changed",{"id":self.one["id"],"revision":1},"external:sensor")
         self.assertEqual(self.admission.admit(duplicate),first)
@@ -145,3 +152,29 @@ class AdmissionTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.admission.admit(self.seq(self.two))["status"],"deferred")
         await self.drain()
         self.assertEqual(self.admission.admit(self.seq(self.two))["status"],"admitted")
+
+    async def test_trusted_cli_only_admits_and_never_calls_gateway(self):
+        from synora.chat_activation import Activation, CONSUMER
+        from synora.events import EventConsumer
+        config={"providers":{name:{"kind":"shared","model":name,"socket":str(self.root/name/"provider.sock"),"max_tokens":128}
+                             for name in ("a","b")},
+                "bindings":{self.ai:"a"},"cognition":{"root":str(self.root/"private"),"rooms":{}},
+                "feedback":self.config}
+        # Deliberately nonexistent sockets/grant: admission must not call either model.
+        cfg=self.root/"worker.json";cfg.write_text(json.dumps(config))
+        policy=self.root/"policy.json";policy.write_text(json.dumps(self.policy))
+        Activation(self.chat.store).initialize(EventConsumer(self.chat.store,CONSUMER),config)
+        base=[sys.executable,"-B","-m","synora.chat_worker","--db",str(self.chat.store.path),"--config",str(cfg),
+              "--allow-network","--live-grant",str(self.root/"no-grant")]
+        def run(*args):return subprocess.run(base+list(args),capture_output=True,text=True,timeout=15)
+        args=["--feedback-observation",str(self.seq(self.one)),"--observation-policy",str(policy)]
+        first=run(*args)
+        self.assertEqual(first.returncode,0,first.stderr)
+        result=json.loads(first.stdout)
+        self.assertEqual(result["status"],"admitted")
+        again=run(*args)
+        self.assertEqual(again.returncode,0,again.stderr)
+        self.assertEqual(json.loads(again.stdout),result)
+        self.assertEqual(run("--feedback-observation",str(self.seq(self.two))).returncode,2)
+        self.assertEqual(self.worker.experiment.store.usage(),[])
+        self.assertEqual(self.worker.status(result["feedback_event"])["delivery"],"queued")
