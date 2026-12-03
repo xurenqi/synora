@@ -55,7 +55,7 @@ $("target").disabled=previewMode||!!pending||me.kind!=="human";
 }
 function cognitionRoom(){return !!(me&&room&&room===me.cognition_room&&me.cognition_target)}
 function autonomyControls(){const show=!!(me&&room&&me.autonomy_room===room&&me.autonomy&&!previewMode);
-const b=$("autonomyToggle");b.hidden=!show;if(show){b.textContent=me.autonomy.enabled?"自主认知：开启":"自主认知：关闭";b.disabled=!me.autonomy.enabled&&!cognitionRoom()}}
+const b=$("autonomyToggle");b.hidden=!show;if(show){b.textContent=me.autonomy.enabled?"自主认知：开启":"自主认知：关闭";b.disabled=!me.autonomy.enabled&&(!cognitionRoom()||!me.autonomy_ready)}}
 async function toggleAutonomy(){if(!me||!room||me.autonomy_room!==room||busy||pending||managementBusy)return;
 const enable=!me.autonomy.enabled;
 if(!confirm(enable?"允许 Synora 在此会话自动参考已有认知，并判断今后发给它的新消息是否值得纳入认知？每条选中消息最多额外触发一次模型反馈，可能保存至私有认知库并消耗 API。旧消息不会自动纳入。可随时关闭。":"关闭自主认知？停止新的自动选择与读取，尚未完成的自动反馈将被阻止；已有记录不会删除。"))return;
