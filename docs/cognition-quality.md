@@ -1526,3 +1526,78 @@ usage, and end-to-end isolated re-review. Do not rerun old S01-S05
 pairs, increase ordinary chat calls, or deploy. Production 5b5983bd and
 v1 default remain frozen. Server-side project documentation remains
 unsynchronized.
+
+
+## Frozen discovery holdout and first live inference — 2026-12-03
+
+New six developer-authored synthetic cases in
+evals/vocabulary_discovery_holdout.py, commit
+98e951cac029cc154104bbfd086d455a1f70897d, blob
+5e68a3b1890e8951e8c2a936a24a4e0d2cf0462a. Fixed synthetic upstream claims,
+not natural-language claim extraction or blind benchmark. No change to
+existing discovery prompt, schema or decoder. V01 dimension alias,
+V02 value alias, V03 distinct contractor value, V04 new binding dimension,
+V05 near-synonym display_draft distinct from display, V06 undefined liaison
+category requiring abstention. Each case independent with one unknown pair.
+Preflight 55e191b3-54c8-45e5-931e-bf3702c66f91 exit0, all six reference
+dispositions expressible, prior canonical mappings unchanged. Model payload
+contains only observation, proposed claims, unknown pair and vocabulary;
+reference disposition, rationale and evaluator labels excluded.
+Workspace /home/ubuntu/synora-discovery-holdout.KzMEXV.
+execution-plan.json SHA256
+888cd2e80c4fa7ecdbcdf7825b651c8c84083d8df4d9b3b46945e9c32c3ff37b,
+review-reference.json
+1ecd0e20cffebf3bb40b8198d9a1a591b9eef03536af32cf48bb0bb743f9ed14,
+offline-preflight.json
+c44e76e4e09cd25622fd9c3585461164e11df05f259b6c72343bea0ca06be0ab.
+Stage cef8d140-e559-43e9-b6fb-ce838f193764 exit0, isolated real-six,
+driver SHA256 096e8c0050d7c935ae1f102cacd54548423604c9d1c57ceaafc56dd21bfc6209,
+host copy ebf8548ca40e136ec1eb8408be4dad01de610f4dfb8b7cfd1965f92af70fd79b,
+manifest 990043302b60a45e042056f80fb8cbc0752e3c16a1825b2980c3537af7f9f1b7,
+missing grant denied, zero calls.
+
+Authorized short isolated maintenance job
+96601ebf-78b8-49f7-a8f6-7a32bf47f37e succeeded/exit0. All six frozen
+requests returned, no retries, original credential owner restored,
+temporary grant and runtime override removed, all five services active,
+production metadata compare passed (cursor 59/private calls 27).
+Backup /home/ubuntu/synora-chat/data/vocab-discovery-before.UONxCj.
+deepseek-flash, temperature 0.1, thinking disabled, 512 maximum output
+per request. Detached provider response/decoder test only, not production
+discovery ledger, application, persistent vocabulary or autonomous review.
+Readback 0fa7a615-249d-4b96-a534-deeecae275cb exit0, disposition-review.json
+SHA256 ed180af9acd36d9e802ad08d0ea7fd92e292c7aba3e34ca974c9b15a4936e31e.
+Some output lines were security-filtered; only fixed categories, booleans
+and numeric aggregates obtained by readback
+45bdb6f1-5bf2-46f3-8bb7-b2e90ca5e6cf exit0, no recovery of filtered text.
+
+V01 expected dimension_alias -> invalid, 826+162=988;
+V02 value_alias -> matching value_alias, 827+161=988;
+V03 new_value -> invalid, 818+153=971;
+V04 new_dimension -> matching new_dimension, 826+173=999;
+V05 new_value -> matching new_value, 834+181=1015;
+V06 uncertain -> invalid, 828+154=982.
+Total 4959 input + 984 output = 5943 tokens, six paid calls.
+Structural validity 3/6, exact reference disposition/mapping match
+3/6 overall and 3/3 valid. Valid three have nonempty rationale and
+verbatim quote membership; full rationale semantic correctness not
+independently evaluated. No wrong merge observed among valid results;
+invalid results not scored as correct mappings or abstentions.
+Current decoder collapses failures to invalid and intentionally does
+not retain unrestricted raw responses, so the precise failure causes
+cannot be established from retained evidence. Do not infer that these
+were all syntax errors, quote failures or model misunderstanding.
+No vocabulary or claims applied. Original six receipts preserved.
+
+Next: prioritize bounded non-sensitive decoder failure categories and
+offline tests (envelope, missing/extra fields, exact-pair mismatch,
+quote mismatch, invalid canonical relation, unknown/ambiguous mapping).
+Preserve existing strict acceptance rules and old invalid outcomes;
+do not repair rejected proposals, retain unrestricted model output,
+or immediately repeat V01/V03/V06. Use new frozen examples and a
+separately bounded/authorized live run only after diagnostic candidate
+passes offline validation. Existing end-to-end isolated fixture
+acceptance is not live semantic acceptance; actual re-review/application
+of new successful cases remains pending. Production 5b5983bd and
+v1 default unchanged; no production deployment, migration or expansion
+of permissions. Server-side documentation remains unsynchronized.
