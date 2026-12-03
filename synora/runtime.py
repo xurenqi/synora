@@ -19,6 +19,7 @@ class Reply:
     text: str
     usage: dict
     remember: bool = False
+    decision_detail: str | None = None
 
 class CompatibleProvider:
     """OpenAI-compatible endpoint configured by the operator, never by a model."""
