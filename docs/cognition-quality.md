@@ -1304,3 +1304,48 @@ review; test concurrent stale approval and alias-induced conflicts.
 Also consider time-aware coverage diagnostics and explicit closure
 justification with semantic review, rather than automatically rejecting
 every close. No model-generated authorization or production migration.
+
+
+## Isolated persistent vocabulary history — 2026-12-03
+
+Prototype synora/scope_vocabulary_store.py at 13c845ba8a944bf7bdacbc410998b4ad9e4f08c7,
+tests beb6d28079f7e5881a1210f2c280cbd88d4e5cb9. Reuse the existing
+per-AI CognitiveSpaces/Store, VocabularyHistory and ScopeVocabulary.
+One explicitly initialized vocabulary history per provisioned AI, with
+head and revision tables separate from model-accessible blocks. Genesis
+requires exact approved digest and trusted authorization; initialization
+cannot overwrite an existing or incomplete schema. Each extension
+checks the old head, exact separately supplied approval digest and
+authorization in a BEGIN IMMEDIATE transaction. Revision, audit event
+and current head advance atomically, with rollback on failure.
+Readback checks history chain, identity, snapshot hashes, audit event
+payload and local head/genesis pins; optional independently supplied
+expected head guards against stale data. A database-local head is not
+protection against an attacker controlling the entire database. No
+model tool registration, external authentication or persistent trusted
+external anchor is added.
+
+Actual isolated job ac113e40-393b-4027-a050-4316b6867e09 exit0;
+workspace /home/ubuntu/synora-vocabulary-store.ABDrgr; source blob
+9d5d67ad08468bdb28e317bb6f31ba321f506631, tests blob
+2f5bffecbcd32d01255e9c0cda02adc12a5ba38f. Nine new tests passed in
+0.458s: explicit genesis, nonmutating preview and authorization denial,
+atomic commit/historical mapping, independent Python process reopen,
+concurrent submissions via two independent adapter instances and threads
+(one applied/one stale), revocation before write, forced audit/revision
+insert failure rollback, cross-identity isolation, event mismatch
+rejection. Independent process reopen is not OS/service restart.
+No API calls, five formal services active, no formal data or deployment.
+Prior tests not repeated.
+
+Next: isolated vocabulary-bound native claim review adapter, reuse the
+same private DB transaction for checking current vocabulary head and
+claim admission/preview. Bind approval to vocabulary revision/hash,
+native result, evidence, state and review signals; reject stale
+vocabulary approval, unresolved aliases and semantic rejection without
+rewriting the original proposal. Preserve old receipts and retry
+semantics; explicitly test alias-induced conflict, no-change,
+revocation, stale claim and vocabulary concurrency. Trusted operator
+review still required; no claim or vocabulary model self-authorization.
+Consider bounded history read cost and external trusted anchor separately.
+Production 5b5983bd and v1 default unchanged.
