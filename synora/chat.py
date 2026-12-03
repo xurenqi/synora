@@ -261,7 +261,7 @@ class Chat:
             return [dict(r) for r in db.execute("""SELECT m.id,m.name,m.kind,coalesce(o.member=m.id,0) AS is_owner FROM chat_members m
                 JOIN chat_memberships x ON x.member=m.id LEFT JOIN chat_room_owners o ON o.room=x.room WHERE x.room=? ORDER BY m.name,m.id""",(room,))]
 
-    def send(self,room,sender,body,request,reply_to=None,*,target=None,required_member=None,admit=None,context_choice=None,exact_members=None):
+    def send(self,room,sender,body,request,reply_to=None,*,target=None,required_member=None,admit=None,context_choice=None,exact_members=None,publish_check=None):
         body=text(body,12000)
         request=text(request,128)
         if reply_to is not None and (type(reply_to) is not int or reply_to<1):
@@ -272,6 +272,7 @@ class Chat:
                 self._check(db,room,required_member)
             if exact_members is not None and {r[0] for r in db.execute('SELECT member FROM chat_memberships WHERE room=?',(room,))}!=set(exact_members):
                 raise PermissionError('private reply audience changed')
+            if publish_check is not None:publish_check(db)
             if target is not None:
                 if not isinstance(target,str):
                     raise ValueError("invalid target")
