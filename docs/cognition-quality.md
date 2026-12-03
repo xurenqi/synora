@@ -606,3 +606,58 @@ transport separately, within existing authorization and credential boundaries;
 do not claim V4 already uses strict API. Keep production frozen until
 semantic validity and actual state integration pass; no automatic deployment.
 Legacy global Mio Core doc path still unresolved; specialist docs maintained.
+
+
+## V5 explicit replacement and nonpersistent dispositions — 2026-12-03
+
+Fixed candidate 62765e06db7c1ec5ac448e555e4faf5bb1fcf3f0. Added
+synora/claim_proposal_v5.py, tests/test_claim_proposal_v5.py and
+evals/claim_replacement_regression.py. The experimental envelope has exactly
+edits and nonpersistent fields. Unique nonpersistent labels
+(current_turn, redundant, excluded, uncertain) carry no text or edit payload.
+An empty durable edit list means no change; no empty durable group ambiguity.
+The labels are message-level assertions, not per-fragment evidence bindings
+or proof that a model identified every part correctly.
+
+Explicit replace names one supplied record and a complete new claim.
+Replacement must preserve exact key, topic, conditions and end-time field;
+new from closes the old interval, then adds the new claim. Reuses prior
+parser and atomic batch semantics; no implicit reordering of legacy
+add/close, no widening scope or lifetime, no silent correction of invalid
+conditions. Expanded primitive edit count <=8, replacement counts twice.
+Duplicate closure across replace/close, unknown targets, malformed JSON,
+duplicate fields, extra authority fields, retroactive edits, overlapping
+same-scope intervals and invalid types still rejected. Other versions
+unchanged. Pure detached preview; no new authorization, model calls,
+production runtime/storage changes or native strict API integration.
+Semantic misclassification remains possible, so do not consider a valid
+V5 envelope sufficient for autonomous write approval.
+
+Actual server job e107596d-9fe1-4867-97ee-116abb6255a7 exit0,
+workspace /home/ubuntu/synora-claim-v5.PtwuAG. Ten new offline tests passed.
+Reused prior D01 actual V2/V4 invalid outputs and verified corresponding
+two local done receipts, exact text, SQLite quick_check, no applied
+revisions. Original V2 add-before-close and V4 empty durable group still
+rejected by their original decoders. Explicit reviewed case-specific
+mapping into V5 replace(s1) and nonpersistent=[redundant,current_turn]
+produced valid detached preview: closes s1 at observation time, preserves
+unrelated s2, creates one new claim with observation-event provenance.
+Two expanded primitive edits, three historical/current records.
+No generic translator/fallback or model-generated V5 result.
+Original run result fingerprint unchanged; saved private
+manual-replacement-regression.json, review canonical SHA256
+7882b872bf654b48132e5c15e7e5e69db3be09cc2fb7d153273667b1c54433fa.
+Five production services active, zero new paid inference calls,
+no production changes. No new V5 semantic accuracy measurement.
+
+Next: separately inspect suitability of a fixed API-native schema for
+V5's operations, conditions and dispositions under the existing shared
+gateway authorization. Use a bounded fixed-field representation if
+dynamic condition keys are unsupported; preserve strict local validation
+and reject duplicates/unknown fields without silent coercion. Do not
+modify the live gateway merely to test a schema; first build isolated
+transport mock/contract checks, then choose a bounded authorized real
+comparison on new cases. Stop repetitive prompt-only experiments when
+they do not improve actual state quality. Retain V2/V4/V5 and previous
+receipts, keep production frozen at 5b5983bd. Global Mio Core legacy
+documentation path remains unresolved; specialist records maintained.
