@@ -150,3 +150,64 @@ retrieval; define exact update inputs and post-state mapping before any
 bounded live evaluation. Review the rubric for ambiguity and add independently
 written holdout cases before claiming generalization. No repeat of previously
 accepted paid fixture calls. Production stays frozen at 5b5983bd.
+
+
+## Detached claim view — 2026-12-03
+
+Candidate fe5e53610af360215fbd1a271ba125934159f16d adds
+synora/claim_view.py and tests/test_claim_view.py, not a production migration.
+A trusted reviewer supplies explicit add/close edits to a detached in-memory
+projection of one complete audited state history. Each claim has logical key,
+topic, text, epistemic attribution (stated/reported/inferred), exact conditions
+and offset-aware effective interval. Record identity and revision/feedback
+event are derived from the audited sequence, not the model's self-authored
+reference. This is revision-level input lineage, not claim-level proof or an
+authorization token. The operator must keep audit and edits in the same
+trusted scope and independently review meaning. No automatic extraction,
+model tool, scheduling, production storage write or new evidence database.
+
+A batch is atomic, ordered by the next applied observation-linked revision.
+Same key and same condition scope cannot overlap in time; logical key cannot
+change topic. Closing a named record shortens its interval and preserves the
+original record, previous end and closure event. Explicit conditions allow
+specific matching scopes to override general defaults of the same key;
+incomparable matching scopes return a conflict, not a guessed winner.
+Explicit topic selection excludes unrelated topics, and limit reports omitted
+count. Selection is deterministic scope/time matching, not natural-language
+semantic relevance; 'complete' refers to projected revisions, not retrieval
+coverage. Current prototype requires complete empty-initial audited history,
+cannot automatically migrate pre-existing nonempty initial state, handle
+resets/unlinked revisions or cancel a future claim before its start. These
+are limitations to revisit, not silent deletion or migration policies.
+Effective-time views use the currently reviewed record set; they are not
+as-known-at-time historical snapshots. A reference discrepancy alone does
+not invalidate a correctly linked underlying observation.
+
+Actual task 64d73104-49b3-4c47-a465-d5aa02b60556 exit0, workspace
+/home/ubuntu/synora-claim-view.X8Q5Y6. Eight targeted offline tests passed:
+independent correction, atomic rollback on bad/duplicate edits, scoped and
+temporary exceptions, incomparable scopes, explicit exclusion, provenance
+fields and defensive copies, incomplete/dirty history refusal, temporal
+validation and omission. Reused original synthetic V5 fixture read-only.
+Read actual four admitted observation texts and source timestamps, then
+manually mapped five records: V2 project-first, V3 independent practice
+and one-problem pacing, V4 closes project-first and adds syntax-first,
+V5 C++17 default with project exception retained in text. Four current
+claims link to feedback events 18/13/13/25 respectively; five historical
+records, no conflicts or omission, unrelated topic selection empty.
+V3 self-authored reference discrepancy does not alter correct event13 linkage.
+The standard exception is textual in this mapping, not automatically
+resolved from project requirements. Private reviewed-projection.json is
+explicitly labelled manual synthetic reviewer, not a model output.
+Original fixture integrity OK, five services active, zero paid calls,
+no production changes; production remains 5b5983bd.
+
+Next: define constrained, model-produced proposed edits against the same
+pre-state in isolated fixtures, with source receipt assigned by trusted code.
+Compare whole-state and structured candidate using identical selected v1
+inputs and independently reviewed expected semantics. First check proposal
+validation and exact patch effects offline; retain ambiguity rather than
+automatically converting free text to facts, preserve time and epistemic
+scope. Separate explicit selector tests from actual semantic retrieval.
+Agree a bounded paid evaluation only after runner and budgets are defined;
+do not rerun already paid history. No live integration yet.
