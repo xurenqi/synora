@@ -3086,3 +3086,43 @@ future invocation, close expired task through existing boundary rather
 than extending it. No need for more protocol experiments or repeated
 preflights. Formal 5b5983bd/v1 unchanged; server-side project docs
 unsynchronized.
+
+
+## Original launcher recovered; maintenance submission blocked — 2026-12-04
+
+No further executed maintenance or model inference in this turn.
+Read-only task 905b9c76-2551-4ccc-96e1-9d8c0e008951 exit0 located
+the actual existing yuexi-core service launcher
+/usr/local/lib/yuexi-core/launch.py, not direct server.py execution.
+Recovered historical staged host at
+/home/ubuntu/synora-discovery-pairs.kY4r0o/real-pairs/host-once.py
+and historical manifest in the same directory.
+Task b0ab2f16-833a-4472-b434-9a3c1c5d1493 exit0 verified launcher
+SHA256 934e1eba2d7de267a2104da69b165d814022828a6902bd75dadd90330317f485,
+historical host SHA256 189c0400c6623f19d85526466ce7515d37e8786224d7296cb266eaade6412d92
+matches historical record, new/old non-main AST identical, each
+has one probe invocation. Original source still valid and native
+not started at checks. Structural check 6685780d-5be7-4aa2-b4b4-f18d30bc23e1
+confirmed existing launcher loads allowlisted settings into environment
+before runpy dispatch to server.py. No actual configuration values
+or credentials exposed. This accounts for prior missing model selector
+when direct server.py was substituted for original ExecStart.
+
+Offline synthetic check a6df3be0-bbc5-41fe-b06d-5341d73fd065 exit0:
+executed only extracted existing settings loop and dispatch with
+synthetic settings, fake environment and mock run_path; initialization
+before dispatch verified, no real settings read, zero model calls,
+original native plan unchanged and still valid, five services active.
+Does not exercise full real credential-owner initialization.
+
+A revised maintenance submission intended to preserve original ExecStart
+while retaining prior bounded isolation and restoration was blocked by
+the tool's safety check; no job ID or execution receipt returned.
+Do not bypass or resubmit that blocked operation. No successful native
+inference, semantic review, claim apply or subsequent reply claimed.
+Do not imply corrected maintenance was executed. Source TTL unchanged;
+latest valid check is historical. No deployment or production change
+confirmed in this turn; formal release remains frozen.
+Next: preserve existing receipts and recover only through a supported,
+authorized execution path. If the original source expires, close it
+under existing boundary; do not extend TTL or resend completed reply.
