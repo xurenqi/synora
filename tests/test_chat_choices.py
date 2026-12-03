@@ -36,9 +36,9 @@ class Provider:
             data=json.loads(messages[-1]["content"])
             return Reply(json.dumps({"body":data["blocks"][1]["body"],"attrs":{}}),{})
         if self.on_chat:self.on_chat()
-        from synora.chat_autonomy import DECISION_PROMPT
-        if any(m["content"]==DECISION_PROMPT for m in messages):
-            return Reply(self.raw_decision if self.raw_decision is not None else "SYNORA_REMEMBER="+("YES" if self.remember else "NO")+"\nchat reply",{})
+        from synora.chat_autonomy import DECISION_PROMPT_V2
+        if any(m["content"]==DECISION_PROMPT_V2 for m in messages):
+            return Reply(self.raw_decision if self.raw_decision is not None else "chat reply\nSYNORA_REMEMBER="+("YES" if self.remember else "NO"),{})
         return Reply("chat reply",{})
 
 class ChoiceTests(unittest.IsolatedAsyncioTestCase):
@@ -398,7 +398,7 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
 
 
     async def test_autonomy_plain_text_fallback_does_not_select_source(self):
-        from synora.chat_autonomy import DECISION_PROMPT, parse_decision
+        from synora.chat_autonomy import DECISION_PROMPT_V2, parse_decision
         a=self.attach_autonomy();a.set_enabled(self.room,self.human,True)
         self.a.raw_decision="中午好呀！我不需要吃饭，你吃了吗？"
         self.message("中午好");await self.process()
@@ -406,7 +406,7 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.a.requests),1)
         self.assertEqual(self.cap.get(self.state["id"])["revision"],1)
         system=[m["content"] for m in self.a.requests[0] if m["role"]=="system"]
-        self.assertIn(DECISION_PROMPT,system)
+        self.assertIn(DECISION_PROMPT_V2,system)
         self.assertFalse(any("Return only your message body" in x for x in system))
         self.assertEqual(parse_decision("valid\nSYNORA_REMEMBER=YES"),("valid",True))
         self.assertEqual(parse_decision("hello\nSYNORA_REMEMBER=NO"),("hello",False))
@@ -422,17 +422,17 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(any("Return only your message body" in m["content"] for m in self.a.requests[-1] if m["role"]=="system"))
 
 
-    async def test_prefix_decisions_distinguish_missing_invalid_and_no(self):
+    async def test_trailer_decisions_distinguish_missing_invalid_and_no(self):
         from synora.chat_autonomy import parse_prefix_decision
         a=self.attach_autonomy();a.set_enabled(self.room,self.human,True)
         cases=[
             ("这条我记下了。","missing"),
-            ("SYNORA_REMEMBER=NO\n你好呀！","no"),
+            ("你好呀！\nSYNORA_REMEMBER=NO","no"),
             ("SYNORA_REMEMBER=YES\nreply\nSYNORA_REMEMBER=NO","invalid"),
-            ("reply\nSYNORA_REMEMBER=YES","invalid"),
+            ("SYNORA_REMEMBER=YES\nreply","invalid"),
             ("SYNORA_REMEMBER=YES","invalid"),
             (" "*36,"missing"),
-            ("SYNORA_REMEMBER=YES\n独立练习偏好。","yes"),
+            ("独立练习偏好。\nSYNORA_REMEMBER=YES","yes"),
         ]
         for raw,detail in cases:
             self.a.raw_decision=raw
@@ -471,7 +471,7 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.a.requests)+len(self.b.requests),before)
 
 
-    async def test_prefix_preserves_cached_trailer_transport(self):
+    async def test_observability_preserves_cached_trailer_transport(self):
         import synora.chat_autonomy as module
         from synora.chat_autonomy import DECISION_PROMPT_V2
         a=self.attach_autonomy();a.set_enabled(self.room,self.human,True)
