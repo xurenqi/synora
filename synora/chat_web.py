@@ -177,9 +177,9 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                 if method=="GET":
                     if url.path=="/api/me":
                         result=dict(identity)
-                        if choices is not None and member==choices.human and choices.available(choices.room,member):
+                        if choices is not None and member==choices.human:
                             with chat.store.transaction(write=False) as db:
-                                if live.cognition_ready(db,choices.identity,choices.policy_hash):
+                                if choices.available(choices.room,member) and live.cognition_ready(db,choices.identity,choices.policy_hash):
                                     result["cognition_room"]=choices.room
                                     result["cognition_target"]=choices.identity
                             if choices.autonomy is not None:
