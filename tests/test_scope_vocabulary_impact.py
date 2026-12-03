@@ -26,7 +26,7 @@ class VocabularyImpactTests(unittest.TestCase):
         self.v.initialize(BASE,VocabularyHistory(self.ai,BASE).head(),approved=True,authorize=yes)
         self.impact=VocabularyImpactReview(self.v)
 
-    def target(self):
+    def new_target(self):
         t=self.cap.create(KIND,"",EMPTY)["id"]
         return ClaimApplication(self.spaces,self.ai,target=t,sources=["fixture"],after_event=0)
 
@@ -75,7 +75,7 @@ class VocabularyImpactTests(unittest.TestCase):
         self.assertEqual(audit["review_digest"],p["review_digest"])
 
     def test_collision_in_second_target_blocks_all_changes(self):
-        other=self.target()
+        other=self.new_target()
         self.seed({"audience":"audit"},app=other)
         self.seed({"recipient":"audit"},"审计报告使用PDF",app=other)
         before=self.v.read(authorize=yes);state=other.store.get(other.target)
@@ -112,7 +112,7 @@ class VocabularyImpactTests(unittest.TestCase):
     def test_stale_state_and_new_target_rejected(self):
         p=self.preview();self.seed({"purpose":"archive"})
         with self.assertRaises(Conflict):self.commit(p)
-        p=self.preview();self.target()
+        p=self.preview();self.new_target()
         with self.assertRaises(Conflict):self.commit(p)
         self.assertEqual(self.counts(),[1,0])
 
