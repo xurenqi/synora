@@ -63,10 +63,14 @@ def configure(chat, config, *, allow_network=False, live=None):
         from .feedback import FeedbackWorker
         ready=None
         if live is not None:
-            from .shared_model_gateway import grant_active, probe
+            from .shared_model_gateway import SharedGatewayProvider, grant_active, probe
             async def ready(name):
                 provider=runtime.providers[name]
-                return grant_active(live.grant) and await asyncio.to_thread(probe,provider.path,provider.model)
+                return (isinstance(provider,SharedGatewayProvider) and grant_active(live.grant)
+                        and await asyncio.to_thread(probe,provider.path,provider.model))
+            if any(not isinstance(runtime.providers.get(name),SharedGatewayProvider)
+                   for name in config["feedback"]["principals"].values()):
+                raise ValueError("live feedback requires shared model providers")
         router.feedback=FeedbackWorker(private,config["feedback"],ready=ready)
     return router
 
