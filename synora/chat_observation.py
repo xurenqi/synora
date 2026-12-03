@@ -23,12 +23,22 @@ class ChatObservationQueue:
               "max_output_tokens","ttl_seconds","max_pending","max_message_bytes"}
         if not isinstance(policy,dict) or set(policy)!=keys:
             raise ValueError("explicit chat observation policy required")
+        self.worker=worker
+        self._configure(chat,policy,choices=choices,store=worker.experiment.store,identity=worker.identity)
+        self.admission=ObservationAdmission(worker,{"after_event":0,"sources":[_SOURCE],
+            **{k:policy[k] for k in ("target","principals","max_input_bytes","max_output_tokens")}})
+        self.policy_hash=hashlib.sha256(json.dumps({**policy,"identity":self.identity,
+            "principals":sorted(policy["principals"])},sort_keys=True,ensure_ascii=False,
+            allow_nan=False,separators=(",",":")).encode()).hexdigest()
+        self._initialize_tables()
+        worker.dynamic_authorize=self.authorize
+
+    def _configure(self,chat,policy,*,choices,store,identity):
         self.chat=chat
         self.choices=choices
-        self.worker=worker
-        self.store=worker.experiment.store
+        self.store=store
         self.room,self.human=policy["room"],policy["human"]
-        self.identity=worker.identity
+        self.identity=identity
         if any(not isinstance(x,str) or not _ID.fullmatch(x) for x in (self.room,self.human,self.identity)):
             raise ValueError("exact room and speaker IDs required")
         for key,lo,hi in (("after_chat_event",0,2**63-1),("ttl_seconds",1,86400),
@@ -39,11 +49,8 @@ class ChatObservationQueue:
         self.ttl=policy["ttl_seconds"]
         self.max_pending=policy["max_pending"]
         self.max_message_bytes=policy["max_message_bytes"]
-        self.admission=ObservationAdmission(worker,{"after_event":0,"sources":[_SOURCE],
-            **{k:policy[k] for k in ("target","principals","max_input_bytes","max_output_tokens")}})
-        self.policy_hash=hashlib.sha256(json.dumps({**policy,"identity":self.identity,
-            "principals":sorted(policy["principals"])},sort_keys=True,ensure_ascii=False,
-            allow_nan=False,separators=(",",":")).encode()).hexdigest()
+
+    def _initialize_tables(self):
         with self.store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS chat_observation_intake(
                 message_seq INTEGER PRIMARY KEY, chat_event INTEGER UNIQUE NOT NULL,
@@ -58,7 +65,16 @@ class ChatObservationQueue:
                 policy_hash TEXT NOT NULL, revision INTEGER NOT NULL,
                 chat_boundary INTEGER NOT NULL, event_seq INTEGER UNIQUE NOT NULL REFERENCES events(seq),
                 UNIQUE(target,revision))""")
-        worker.dynamic_authorize=self.authorize
+
+    def _check_intake_mode(self,db):
+        # Structured intake and legacy feedback must not consume each
+        # other's durable observations. No schema migration required.
+        structured=self.policy_hash.startswith("claim-v1:")
+        if db.execute("""SELECT 1 FROM chat_observation_intake
+            WHERE (substr(policy_hash,1,9)='claim-v1:')!=? LIMIT 1""",
+            (int(structured),)).fetchone():
+            raise Conflict("mixed observation intake modes refused")
+
 
     def _checkpoint(self,db):
         return db.execute("""SELECT * FROM chat_cognition_resets WHERE target=?
@@ -75,6 +91,7 @@ class ChatObservationQueue:
         if not self.choices.available(self.room,self.human):
             raise PermissionError("private two-member room required")
         with self.store.transaction() as db:
+            self._check_intake_mode(db)
             previous=db.execute("SELECT * FROM chat_cognition_resets WHERE request_key=?",(request_key,)).fetchone()
             if previous:
                 if previous["target"]!=self.admission.target or previous["policy_hash"]!=self.policy_hash:
@@ -165,6 +182,7 @@ class ChatObservationQueue:
         if type(seq) is not int or seq<1:
             raise ValueError("positive chat event sequence required")
         with self.store.transaction() as db:
+            self._check_intake_mode(db)
             old=db.execute("SELECT * FROM chat_observation_intake WHERE chat_event=?",(seq,)).fetchone()
             if old:
                 if old["policy_hash"]!=self.policy_hash:
@@ -198,6 +216,7 @@ class ChatObservationQueue:
     def drain_one(self):
         """Persist one admission or terminal refusal; deferred work stays queued."""
         with self.store.transaction() as db:
+            self._check_intake_mode(db)
             row=db.execute("SELECT * FROM chat_observation_intake WHERE status='pending' ORDER BY chat_event LIMIT 1").fetchone()
             if row is None:
                 return None
