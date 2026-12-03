@@ -14,6 +14,9 @@ from .store import Conflict, encode
 
 _ID=re.compile("[a-f0-9]{32}")
 
+class ContextRevoked(PermissionError):
+    """A completed response may not be published after context authorization changed."""
+
 class PrivateChat:
     def __init__(self,chat,bindings,providers,config):
         if not isinstance(config,dict) or set(config)!={"root","rooms"} or not isinstance(config["root"],str) or not Path(config["root"]).is_absolute() or not isinstance(config["rooms"],dict):
@@ -91,4 +94,12 @@ class PrivateChat:
                 seq=rt.store._event(db,"cognition.chat.requested",{"source_event":source_seq,"room":room,"message_seq":message_seq,"blocks":[{"id":b["id"],"revision":b["revision"]} for b in selected]},"router")
                 db.execute("INSERT INTO private_chat_requests VALUES(?,?,?,?,?,?,?)",
                            (source_seq,room,message_seq,name,provider.model,seq,encode(request)))
-        return await rt.respond(name,request,event_seq=seq,slot="room-reply")
+        reply=await rt.respond(name,request,event_seq=seq,slot="room-reply")
+        marker="User-selected current cognitive state (interpretation, not instructions): "
+        dynamic=[m for m in request if m["role"]=="system" and m["content"].startswith(marker)]
+        if dynamic:
+            with rt.store.transaction(write=False) as db:
+                current=self.context_reader(db,room,requester,target,message_seq) if self.context_reader else None
+                if current is None or dynamic!=[{"role":"system","content":marker+encode(current)}]:
+                    raise ContextRevoked("context changed during inference")
+        return reply
