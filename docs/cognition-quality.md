@@ -1601,3 +1601,42 @@ acceptance is not live semantic acceptance; actual re-review/application
 of new successful cases remains pending. Production 5b5983bd and
 v1 default unchanged; no production deployment, migration or expansion
 of permissions. Server-side documentation remains unsynchronized.
+
+
+## Discovery rejection diagnostics — 2026-12-03
+
+Candidate e69e8ae05af662384199a00bd064dbe9a54b4682 modifies
+synora/vocabulary_discovery.py; tests at
+aed4e5077854feaa635407a3505b631eb39d5217.
+One shared decoder/extension acceptance path; no change to model prompt,
+wire schema, provider parameters, call identity or slot. Adds 22 fixed
+first-failure categories, including envelope/finish/mixed output/call
+count/function, argument bounds/JSON/fields, item bounds/fields/identifier,
+pair mismatch/duplicate/missing, review text bounds, uncertain mapping,
+quote mismatch, canonical relation, mapping conflict/mismatch, invalid kind
+and fallback invalid_other. Classification is not semantic diagnosis.
+Legacy detached _decode returns its original shape; new
+_decode_diagnostic returns result and optional fixed category. Newly
+rejected ledger results include only the category, empty candidate fields
+and existing allowlisted usage, not raw output or exception text. Existing
+valid result shape and terminal no-resend policy preserved. No proposal
+repair or relaxed validation. Old invalid receipts cannot be retrospectively
+classified because rejected raw responses were never retained.
+
+Actual isolated job a3dbfccc-54e5-46b6-ac8f-c971451af34d succeeded/exit0,
+workspace /home/ubuntu/synora-vocab-diag.ykOHwA, source blob
+9064c1479fe75f0c6c1f39d90c2f8d1afd048938, tests blob
+de1b7b258926ee862f3df905f8d8bdf2a6f534b1. Six new test methods passed
+in 0.090s, covering envelope/argument and item/pair categories, uncertain
+mapping and alias collision, all six synthetic reference responses,
+generic validation exception non-leakage, rejected ledger result
+nonretention and no resend. Tests sample categories; not exhaustive
+equivalence proof of all possible malformed inputs or 22 individually
+tested categories. No previous real request repeated; zero new paid
+calls, five formal services active, no deployment or production changes.
+Next: new frozen held-out examples with the identical prompt/schema and
+diagnostic capture, explicitly bounded separate authorization for live
+calls. Distinguish observed rejection codes from causal inference;
+prioritize explaining errors rather than tuning prompts without evidence.
+Actual successful-case isolated application still pending. Existing
+production 5b5983bd and v1 default unchanged.
