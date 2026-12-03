@@ -2510,3 +2510,77 @@ Only bounded authorized existing client calls if meaningful; otherwise
 evaluate simpler one-pass bounded context. No production deployment,
 migration, gateway or permission expansion. Formal 5b5983bd/v1
 frozen; server-side docs unsynchronized.
+
+
+## Completed remaining paired retrieval arms — 2026-12-03
+
+Identified concrete JSON-mode compatibility defect in H02-handles
+answer request: no literal JSON keyword in any message. Alibaba Cloud
+Model Studio structured-output docs require this keyword for json_object:
+https://docs.modelstudio.console.alibabacloud.com/en/model-studio/qwen-structured-output .
+This is a verified precondition violation, not confirmed historical
+exception cause (original exception detail unavailable). Fix
+c420fde25b131b538f00ac42d1fbbd9a61b73962, handle source blob
+45112acbe36674e9025391b1201254b5d9679e8f: explicit JSON wording in
+answer prompt only. No validator or production provider change.
+Continuation driver 9c8ef47aeae8e9463129def6aadcda7609c50cf8,
+blob 8ab8dc86eb40edafe1a3c6ee93349808ffdd5db6, SHA256
+f7a560e777f5232c01a42bacee7d9e1ba1d6167ee5403c95fc1208ac2dec8ced.
+Read-only verifies old stopped batch, old grant absent, 3 done/1 uncertain,
+excludes H01-legacy/H01-handles/H02-handles. SQLite backup of isolated
+state into new directory retains same snapshot/identity/time, original
+nine remaining first requests exactly equal. Preflight job
+d4c14602-6787-4c31-8ab0-f5ba2febb40d exit0, eight affected regressions
+passed, JSON keyword checked for first and derived answer prompts,
+missing grant rejected, zero calls. Workspace
+/home/ubuntu/synora-context-pairs.tTMFHY. Plan
+120d7fa668fe6bb0ba6fa60506a844a52b40f146456c3316bfb28f599f384d66,
+original reference f0c4768dd9a0db6629a04d30b55e62db2e4a786f123691f577b2b8588721cec9,
+max18 calls. Fixed failure-category and partial observed usage retention
+added to experiment driver only.
+
+Live task 5302e23c-be03-4d77-96df-2ba2058aa33b exit0,
+nine remaining arms returned, eleven calls completed, no retry,
+state unchanged, temporary grant removed, five formal services active,
+cleanup check 0. Score
+bf4162bff618b96aed6a0c642c49b11d9d55d7607ce1fa424da2bfe41481fb34.
+H02-legacy correct scope and answer markers, one irrelevant claim;
+H03-legacy invalid; H03-handles valid lookup and final reply but
+incorrect strategy and answer markers, remember correct; H04 and H05
+both arms invalid; H06-handles valid direct reply but wrong strategy
+and answer markers, remember correct; H06-legacy invalid.
+New legacy 2256+140=2396 tokens/6 calls; new handles
+2099+157=2256 tokens/5 calls. Receipt check
+e30a454a-8194-43b7-9cd1-94bac173b3e0 exit0, all eleven new exact
+fingerprints and completed ledger usage confirmed, observed 4355+297=4652,
+original preserved, grant absent, SQLite quick_check. H03-handles
+second request succeeded after fix; this confirms compatibility of
+that new request, not a replay or proof of prior failure reason.
+
+Combined 12-arm evidence (including original H02-handles correct first
+lookup, uncertain final): legacy first valid 2/6, strategy 2/6,
+final valid 2/6, answer lexical reference 2/6, retention reference 2/6.
+Handles first valid 4/6, strategy 2/6, final valid 3/6, answer lexical
+reference 1/6, retention reference 3/6. Extra retrieved claims legacy 1,
+handles 0 among observed lookups. 15 attempted calls, 14 completed,
+one original uncertain. Total observed 5535 input +346 output =5881
+tokens; unknown original H02-handles second-call usage, not complete cost.
+Legacy observed 2761 tokens/7 calls; handles observed 3120 tokens/8
+attempts including uncertain (not complete cost). H02 final is not a
+complete paired comparison; handle answer prompt compatibility fix
+between batches disclosed. Tiny synthetic single-sample tests and lexical
+markers, not general semantic accuracy or a causal single-variable test.
+
+Decision: stop iterating autonomous lookup wire for now. It improved
+valid first decisions and key granularity but did not improve strategy
+or reference-matching answers. Next evaluate a simple one-pass bounded
+context baseline in a separate detached, newly frozen small holdout:
+supply relevant candidate claims with scope and uncertainty clearly
+distinguished, allow model to answer and propose retention, without
+requiring a separate model-chosen lookup or reviewer. Measure correctness,
+current-turn override, uncertain scopes, irrelevant context use,
+input budget and actual cost. Preserve deterministic access/claim
+boundaries; no fuzzy widening, no automatic approval, no replay of
+C01–C06/H01–H06, no additional gateway or protocol subsystem.
+Production 5b5983bd/v1 frozen, no deployment, migration or permissions
+expansion; server documentation unsynchronized.
