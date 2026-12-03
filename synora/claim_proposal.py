@@ -91,9 +91,11 @@ class ProposalReview:
         self._candidate=None
         self._preview=None
         self._done=False
+        when=_date(observed_at)
+        self._visible=[r for r in self._base["records"] if r["until"] is None or _date(r["until"])>when]
         self._input={"at":observed_at,"observation":observation,
             "claims":[{k:r[k] for k in ("record","key","topic","text","epistemic","conditions","from","until")}
-                      for r in self._base["records"]]}
+                      for r in self._visible]}
         if len(json.dumps(self._input,ensure_ascii=False).encode("utf-8"))>32768:
             raise ValueError("input exceeds budget; do not silently truncate claims")
     def messages(self):
@@ -106,13 +108,13 @@ class ProposalReview:
         self._current()
         # Discard previously prepared proposals even on a parse failure.
         self._candidate=None;self._preview=None
-        p=parse(text,observed_at=self._at,records=self._base["records"])
+        p=parse(text,observed_at=self._at,records=self._visible)
         copy=deepcopy(self._view)
         if p.get("no_change") is not True:
             copy.apply(copy.revision+1,p["edits"])
         result={"proposal":p,"before":self._base,"after":copy.history(),
             "status":"no_change" if p.get("no_change") is True else "preview",
-            "semantic_quality":"not_evaluated"}
+            "input_sha256":_digest(self._input),"semantic_quality":"not_evaluated"}
         result["review_digest"]=_digest(result)
         self._candidate=p;self._preview=deepcopy(result)
         return deepcopy(result)
