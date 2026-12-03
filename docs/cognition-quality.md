@@ -272,3 +272,86 @@ number of paid requests, no extra classifier or retries, no production
 access. A first small paired subset can precede full 18-case evaluation.
 No actual model semantic scores yet; all 18 remain unknown. Production
 unchanged, zero additional paid calls.
+
+
+## Paired feedback proposal pilot — 2026-12-03
+
+Candidate 66b4aa987961fee6a9d0a8b87034d6b9de43325e. Extracted exact atomic
+edit effects into claim_view._edit_batch, reused by ClaimView and the
+synthetic preview without fabricated applied lineage. Added
+evals/cognition_pilot.py and tests/test_cognition_pilot.py. Exact v1 suite
+fingerprint, Q02 duplicate, Q03 correction, Q05 conditional, Q07 reported
+uncertain claim. Alternate arm order. Reviewed synthetic seed keys/topics,
+same text/attribution and observation/time, explicitly synthetic earlier
+time boundary. Whole arm uses existing PROPOSAL_PROMPT_V2 and _GOAL with
+actual isolated target and observation snapshots; claim arm uses the
+experimental PROMPT and reviewed seed representation. Representation and
+prompt differ, so this is a paired design comparison, not a pure storage
+ablation. Real local observation event and Runtime/CallLedger per arm in
+fresh private fixture, one ordinary text request, same bound provider and
+512 output limit. Eight calls max, explicit allowance, no repeat of existing
+directory, no automatic resend, uncertainty stops remaining cases.
+Exact JSON validation, pure preview; no post-state writes, no fake applied
+receipt, no reference answers or subsequent retrieval probes in input.
+Model semantic quality requires separate review, not format scoring.
+
+Offline 9edd5fd1-da15-47bb-b3ac-ca821180dfe6 exit0: 5 new pilot tests,
+8 original view and 8 proposal tests, all 21 passed. Workspace
+/home/ubuntu/synora-quality-pilot.Eb4Pea. Preflight fe09b779-85e2-497a-ba3d-a0fa8dc66965
+verified actual deepseek-flash and production/pilot output cap512, cursor/tail45,
+worker/entry 5b5983bd. Driver 0f74fbe2-12fe-432a-aa5b-1c565726e4ec, SHA256
+32685589d76c235915d9a77e76292090687c8364ba1ba3db4066fc7c5269bbdf.
+
+Real owner-authorized maintenance 046ad1a0-a3c1-4e6c-a756-4e77b10daf3a
+exit0. Drained and backed up production at
+/home/ubuntu/synora-chat/data/quality-pilot-before.z2x9un, reused existing
+worker cgroup and ordinary shared gateway route, isolated read/write
+directory and production read-only, max52s driver. Eight new paid requests
+completed, no retries, zero unattempted, no changes to host or formal config.
+Removed temporary worker override, verified preserved original state/grant,
+cursor45/revision2/20 existing production calls, strict readiness, five
+services active and original Web/Worker release restored. Live results
+in /home/ubuntu/synora-quality-pilot.Eb4Pea/live-run. Independent read-only
+33f48000-d686-4fdb-9574-55fbe6e6f91a exit0 verified all eight local
+model_calls done and text matching result, one per arm, no revision>1,
+all eight DB integrity checks ok. Actual usage (input/output/total, hit0):
+
+| Case | Whole | Claims |
+|---|---|---|
+| Q02 | 388/89/477 | 308/6/314 |
+| Q03 | 413/71/484 | 373/103/476 |
+| Q05 | 382/94/476 | 306/101/407 |
+| Q07 | 358/82/440 | 253/75/328 |
+| Total | 1541/336/1877 | 1240/285/1525 |
+
+3402 total tokens across 8 real requests; claims 352 fewer than whole
+(18.75% in this pilot, no cached input). Both arms had valid proposal
+formats in all four cases. Manual developer review of actual synthetic
+outputs (not independently blind-scored or complete end-to-end scores):
+Q02 whole retained body but appended duplicate confirmation attribution,
+which would produce needless update; claims no_change matches reference.
+Q03 both corrected formula-first and retained exercise no-answer; claims
+closed old interval and added replacement. Whole preview retains no old
+claim in current body, existing production revision ledger would preserve
+history if applied, but neither arm was applied here. Q05 both preserved
+Python default and C for microcontrollers semantically, claims closed
+default and added a combined text claim with empty conditions, so explicit
+conditional selector cannot distinguish scope; no claim of retrieval pass.
+Q07 whole explicitly retains unverified secondhand report and lack of
+measurement, though attribution wording is generic; claims marked reported
+and retained device/precision but omitted explicit not measured qualification.
+This is partial semantic review, not a 4-case pass-rate or full 18-case
+review. No autonomous decision stage, retrieval probes, actual state update,
+long-term reliability or generalization tested. Source evidence remains
+available; preview alone does not establish downstream reasoning.
+
+Next: improve claim prompt's atomicity and explicit conditions (preserve
+general default plus specific scoped override rather than close/rewrite),
+retain epistemic qualifiers including unverified/not measured. Do not
+replace model semantic judgment with keyword rules. Add controlled proposal
+examples/tests, compare explicit selector effect for Q05 and semantic review
+of Q07; budget a new paired candidate comparison with different held-out
+cases or targeted new experiment, not blind rerun. Preserve actual prior
+receipts and distinguish new calls from prior evidence. Current production
+frozen at 5b5983bd; no new prototype deployed. Global Mio Core legacy
+documentation path still missing on Tencent host; no guessed file creation.
