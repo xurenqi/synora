@@ -189,11 +189,18 @@ def _decode(raw,data):
     return _decode_diagnostic(raw,data)[0]
 
 class VocabularyDiscovery:
-    def __init__(self,review):
+    def __init__(self,review,*,wire_variant="v1"):
         if not isinstance(review,VocabularyNativeReview):raise TypeError("bound native review required")
         self.review=review;self.app=review.app;self.native=review.native
         self.store=review.store;self.ledger=self.native.ledger;self.binding=Binding()
         self.impact=VocabularyImpactReview(review.vocabulary)
+        if wire_variant=="v1":
+            self._build_payload=_payload;self._decode_response=_decode_diagnostic
+        elif wire_variant=="compact-v1":
+            from . import vocabulary_discovery_compact as compact
+            self.binding=compact.Binding()
+            self._build_payload=compact._payload;self._decode_response=compact._decode_diagnostic
+        else:raise ValueError("unknown discovery wire variant")
 
     def _request(self,db,seq):
         row=self.app._row(db,seq)
@@ -216,7 +223,7 @@ class VocabularyDiscovery:
         data={"observation":self.app._input(db,row)[2]["observation"],
               "claims":claims,"unknown":[{"topic":t,"dimension":d,"value":v} for t,d,v in sorted(unknown)],
               "vocabulary":{t:spec.get(t,{}) for t in sorted(topics)}}
-        payload=_payload(data)
+        payload=self._build_payload(data)
         identity={"payload":payload,"native_result_sha256":binding["result_sha256"],
                   "review_digest":rd,"vocabulary_head":h.head(),"source_event":seq,
                   "admission_event":row["admission_seq"]}
@@ -238,7 +245,7 @@ class VocabularyDiscovery:
         except Exception:
             self.ledger.finish(event,self.binding,SLOT,ticket,elapsed=time.monotonic()-start)
             return {"status":"uncertain_transport","admission_event":event}
-        result,diagnostic=_decode_diagnostic(raw,data)
+        result,diagnostic=self._decode_response(raw,data)
         if diagnostic is not None:result={**result,"diagnostic":diagnostic}
         # Preserve reviewed candidate and usage, not unrestricted raw provider content.
         self.ledger.finish(event,self.binding,SLOT,ticket,reply=Reply(encode(result),_usage(raw) if isinstance(raw,dict) else {}),elapsed=time.monotonic()-start)
