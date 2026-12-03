@@ -2916,3 +2916,67 @@ be safely isolated without production interference, preserve that
 blocker and use existing verified isolation only. Formal 5b5983bd/v1
 frozen; no deployment, migration, permission expansion or new gateway.
 Server-side project documentation unsynchronized.
+
+
+## First real one-pass chat to durable native intake — 2026-12-04
+
+No new production protocol or worker. Read-only transport capability
+check e402ca57-46e8-4dd6-9528-d1c7ba383c1b exit0: existing role client
+fingerprints unchanged; configured review role is Qwen qwen3.7-flash
+openai_chat, not DeepSeek. Existing shared gateway only supports its
+fixed reply envelope; previously verified strict native DeepSeek host
+probe uses a maintenance-only credential-owner path. No verified
+independent native transport without interfering with formal services
+was established this round. Do not bypass peer/grant checks, inspect
+credentials, or stop services to force this experiment. Operation
+experience database consulted. No native call attempted.
+
+New detached evals/e2e_chat_intake_once.py at
+391e6ec22d8adffe55a9dcd147a118e7dd0446ba, blob
+d5f2e05ccb0bdc4bd6ecf27907075371cdef5c86, SHA256
+3627ca7f9d7bc8417db05e2ab642b5f90d1f9f0adbc8d9b6e1e3e6e027a4c1b2.
+Fresh synthetic message asking to remember weekly-report code 雾松64;
+no real user information. Empty dedicated isolated claim target,
+reports vocabulary and explicit synthetic two-member room authorization.
+Reuse existing test-only TrialPrivate bridge, ChatRouter, Autonomy,
+ClaimChatIntake native mode, CallLedger and existing Qwen client.
+Preflight a1c4a41a-7ff7-48cb-bc3b-25144bdd9463 exit0, workspace
+/home/ubuntu/synora-e2e-reply.UJrZTI, plan
+ab90e81a95cf458e18635812a1fd4155da3b1714c40afcf269adbef00916db40.
+Frozen exact reply request, one-call cap, no selection before reply,
+initial revision1, no-grant refusal and existing client capability,
+zero calls.
+
+Live and readback task e7ddbe18-6f56-4082-863e-d344da81000e exit0:
+one actual Qwen call, reply published, decision yes, correct answer
+marker, original human evidence exactly bound, durable intake admitted,
+native request frozen with existing fingerprint, native not_started.
+Replay same chat event did not call again; rebuild verified private
+request fingerprint, done reply ledger, original source and native
+request on disk, SQLite quick_check, state revision1 unchanged.
+Observed usage 345 input +33 output =378 tokens, zero native calls.
+Result digest
+cced10559b921b3d27fc4a8c1966860347e564b105a95e971fda39e78ee2750a.
+Temporary grant removed, cleanup0, five formal services active;
+no formal state, configuration, permission or deployment changes.
+
+Limits: one synthetic real reply, marker-level answer check only;
+not full real cognition loop or semantic generalization. The actual
+admitted source and frozen native request await native inference.
+No generated native proposal, semantic approval, application or
+post-application real reply yet. Existing source TTL 3600 seconds
+may expire before later continuation; recheck actual source authorization,
+expiry, request fingerprint and ledger, never extend TTL or replay
+chat to pretend it is the same valid task. If expired, preserve receipt
+and close it using existing boundary; only a separately justified fresh
+synthetic trial may follow. No production deployment. Formal
+5b5983bd/v1 frozen. Server-side project documentation unsynchronized.
+
+Next: choose only a verified, explicitly authorized native transport
+that preserves production isolation; if none exists, report actual
+blocker rather than extending protocol experiments or repeatedly
+calling Qwen. Reuse the original admitted task if still valid; review
+actual native proposal before any isolated apply, then validate
+subsequent reply and persistent receipts. No automatic approval,
+no raw credential access, no unapproved production maintenance,
+no retry of completed or uncertain paid calls.
