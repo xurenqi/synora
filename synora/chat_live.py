@@ -62,7 +62,9 @@ class LiveChat:
 
     def check_targets(self):
         if not grant_active(self.grant):return []
-        ready={name:probe(p["socket"],p["model"]) for name,p in self.providers.items() if p.get("kind")=="shared"}
+        ready={name:(probe(p["socket"],p["model"],envelope=p["decision_envelope"])
+                     if "decision_envelope" in p else probe(p["socket"],p["model"]))
+               for name,p in self.providers.items() if p.get("kind")=="shared"}
         return [target for target,name in self.bindings.items() if ready.get(name)]
 
     def pulse(self,targets):
