@@ -213,6 +213,7 @@ def run_configured(args,parser):
         choices=ChatChoices(router.chat,policy,router.feedback.identity)
         router.chat_observations=ChatObservationQueue(router.chat,router.feedback,policy,choices=choices)
         router.private.context_reader=router.chat_observations.chat_context
+        if live is not None:live.source_policy=choices.policy_hash
     if args.reset_chat_cognition is not None:
         print(json.dumps(router.chat_observations.reset(args.reset_chat_cognition)),flush=True)
         return
