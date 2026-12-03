@@ -94,9 +94,20 @@ class ObservationAdmission:
                 return {"status":"ignored","reason":"invalid_observation_provenance"}
             if key not in self.worker.reads or key in self.worker.targets:
                 return {"status":"ignored","reason":"outside_approved_read_scope"}
+            # The earliest event for this original revision establishes its time
+            # boundary. A later duplicate must not turn history into a new source.
+            original=db.execute("""SELECT seq FROM events
+                WHERE topic='block.changed' AND actor=?
+                  AND json_extract(payload,'$.id')=?
+                  AND json_extract(payload,'$.revision')=1
+                ORDER BY seq LIMIT 1""",(event["actor"],key)).fetchone()
+            if original is None or original["seq"]<=self.after:
+                return {"status":"ignored","reason":"historical_event"}
             old=db.execute("SELECT * FROM observation_admissions WHERE evidence_id=?",(key,)).fetchone()
             if old is not None:
                 return self._receipt(old)
+            if original["seq"]!=source_seq:
+                return {"status":"ignored","reason":"not_original_observation_event"}
             # Prevent queue amplification; explicit operator feedback counts too.
             pending=db.execute("""SELECT 1 FROM events e
                 LEFT JOIN cognitive_experiments x ON x.event_seq=e.seq
