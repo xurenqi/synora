@@ -799,3 +799,77 @@ Evaluate a bounded new semantic sample if needed, with exact provider
 authorization and no extra classifier. No production deployment until
 actual durable application and retrieval are verified. Legacy global
 Mio Core documentation location still unresolved.
+
+
+## Isolated durable claim application — 2026-12-03
+
+Fixed candidate a076f923e04eb4c557181df73c7f7682ab02a307
+(application/tests commit 017520840d2df729db46e771944313de92d9d67c).
+Adds synora/claim_application.py, tests/test_claim_application.py,
+evals/claim_application_fixture.py. Reuses private CognitiveSpaces,
+Store, immutable observation blocks, original block.changed events,
+version snapshots and SQLite transactions. Experimental dedicated kind
+state.claims.experimental.v1, empty genesis, no legacy target migration.
+One private store, target, allowed sources and historical event boundary
+bound by trusted operator policy digest. Separate experimental admission
+table, not the production ObservationAdmission/FeedbackWorker route.
+Original evidence event/actor/source/revision/snapshot and first event
+verified; source event and evidence unique. Admission binds exact evidence
+and state hashes, original event time and base revision. Model input
+exposes current/future visible claims and observation, not provenance
+IDs; 32768 input byte cap, no silent truncation. Historical records
+remain in state, 256 records/262144 encoded bytes bounded; exceeding
+requires explicit migration. Current state revision must match stored
+snapshot and last applied receipt digest, no untracked revision.
+
+Preview uses strict V5 decoder and original atomic edit effects; review
+digest binds source, admission, policy, input, base, proposed result.
+Application requires explicit trusted approval and authorization checks
+before and after preview validation. State revision, block.changed and
+terminal application receipt commit in one BEGIN IMMEDIATE transaction.
+Exact retry is idempotent (same text and review digest), conflicting
+retry/stale base rejected. No-change creates terminal receipt without
+state revision; revocation marks pending admission terminal and does not
+undo a committed change. Historical evidence retained, closure provenance
+and new records stamped by trusted code using actual source/admission
+event, evidence ID and applied revision. No fabricated old applied receipt.
+Selection uses reviewed ScopeVocabulary, not automatic language
+understanding. This is an isolated trusted reviewer adapter, not a
+production capability token or model-facing tool. Authorization callback
+is local application-layer check, not externally synchronized revocation;
+production permission integration still required. Not a full forensic
+verification of all historical revisions, automatic semantic review,
+native transport scheduling, or migration. No paid inference.
+
+Actual task 0333815b-7b7f-4e30-a279-cc6fd41a57d4 succeeded exit0:
+9/9 new tests (original observation provenance/scope, untracked target
+and invalid proposal rejection, exact replay, no-change, concurrent
+commit, stale review, authorization/revoke, injected transaction
+failure between revision and receipt, persisted reopen and explicit
+conditional selection). Workspace
+/home/ubuntu/synora-claim-application.tQzNIB.
+Separate-process acceptance task 856fcaf7-1a35-4b9e-a3d0-e666967f052b
+succeeded exit0, workspace /home/ubuntu/synora-claim-persisted.xhx1d9.
+Build then independent Python process verify over persisted fresh
+fixture. Four new synthetic observations, terminal statuses applied,
+applied,no_change,revoked; final revision3, four records including
+closed old default, three revision snapshots. Replayed receipts
+identical, original evidence and state/history fingerprints unchanged.
+State SHA256 b7f5bdb17049af4967d2a3a7c3f2dbe26f224bca4c61df100c694b8560ab9077.
+Reviewed explicit ordinary context returns XLSX, audit context CSV;
+unknown required condition blocked; public/private quick_check ok.
+Proposals HUMAN-AUTHORED synthetic fixtures, not actual model output.
+No production data imported, no paid calls, all five production
+services active, production frozen at 5b5983bd.
+
+Next: connect fixed native V5 response to isolated actual application
+using one newly admitted synthetic observation and exact input digest,
+real call receipt, explicit authorized review and atomically applied
+terminal receipt. Reuse tested strict contract and one-shot transport
+without replaying N01 or enlarging live gateway authority. Verify
+correct native result binding, stale/revocation during inference,
+reopen and deterministic retrieval. No additional classifier by default.
+Only after integrated real inference + persistence/retrieval acceptance
+consider a separately authorized production migration/worker wiring.
+Legacy global Mio Core documentation paths remain unresolved; maintain
+specialist records and continuation without creating guessed copies.
