@@ -2123,3 +2123,66 @@ experiment only if justified; do not rerun R01–R06 or assume consensus
 is reliable. No automatic approval or production reviewer integration.
 Production 5b5983bd/v1 default frozen, no deployment, migration or
 permission expansion. Server-side project documentation unsynchronized.
+
+
+## Architecture checkpoint: scoped cognition in reply input — 2026-12-03
+
+Freeze further vocabulary/second-opinion optimization for now. Return to
+overall cognition use and evolution rather than growing validation
+mechanisms. Candidate module inventory job
+e290364b-a2dc-4590-91d2-34b4906189f1 exit0 at
+f04b6c79c307a7371d8df8b346a16a89541fc276; confirmed existing structured
+claim storage, reviewed updates and condition selection are detached
+from the deployed whole-state chat context.
+
+Added synora/claim_context.py at cdf0faeea5874078ad9bd2a0605fe0e73fc1c163,
+blob 7618d90da05f68323466ccf122a2060448039181.
+ScopedClaimContext reads existing claim state and vocabulary in a single
+private DB snapshot, with explicit trusted topic/time/context and
+authorization. Exports applicable claim text, conditions, attribution and
+effective interval, claim/vocabulary revision and head, unresolved keys,
+conflict/omission flags. Does not export raw evidence, unrelated records,
+historical alternatives, native proposal or evidence IDs in claim rows.
+Bounded 8192 bytes, fail closed rather than silent truncation; no new
+table, gateway, inference, permission or chat registration.
+
+Scenario tests tests/test_claim_context.py at
+45035f08900d1da7625c41014bb37563f4804990, blob
+ec4da21d95b6485aa22ae498e22ccd143cf94b9e.
+Actual isolated task 3ffb72e8-d88b-4891-9006-e9254f2eda2a succeeded/exit0,
+workspace /home/ubuntu/synora-claim-context.zOABoo.
+5/5 new tests passed (0.895s). Existing NativeApplication and
+VocabularyNativeReview persist fixture correction of CSV default to XLSX,
+with audit exception CSV and one-turn PDF request excluded from memory.
+An explicitly authorized test-only context_reader reuses ChatChoices,
+PrivateChat, Runtime and ChatRouter to place only the relevant projection
+in actual mock-provider requests and publish replies. Ordinary/audit
+scope selected correctly, historic query after reopening returns old CSV,
+missing scope withholds both candidate format claims, no consent means no
+claim injection, vocabulary change during inference discards stale reply
+and repeated routing does not call again. Read-only state, foreign store,
+denied authorization and budget checked. Five formal services active,
+zero paid model calls, no production deployment/data/permissions change.
+The earlier Qwen experiment remains evidence against automatic semantic
+approval; do not treat reviewer agreement as correctness.
+
+Limitations: trusted fixture supplies explicit topic, conditions and
+message time, not automatic natural language context selection. Mock
+reply transport demonstrates actual input and route behavior, not real
+model answer quality. The experimental adapter is not registered in
+production, does not verify semantic truth, does not remove earlier
+messages from chat history, and reuses existing authorization race
+boundaries. No migration of production whole-state cognition. Existing
+detached structural and review protocols retained unchanged.
+
+Next: evaluate how normal chat identifies which cognitive topics and
+conditions are needed, without hardcoding a dictionary of user phrases
+or adding a model call to every chat. Compare explicit scope selection
+with model-assisted bounded context request in isolated scenarios;
+test ambiguity, irrelevant memory, correction, and current-turn
+overrides. Use the existing model decision capability and permission
+boundary where appropriate. Prioritize retrieval utility and evolving
+cognition over more vocabulary bookkeeping. No repeat of old paid
+experiments. Production 5b5983bd/v1 default frozen; no deployment,
+migration or permission expansion. Server-side documentation remains
+unsynchronized.
