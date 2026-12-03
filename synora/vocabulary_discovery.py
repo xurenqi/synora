@@ -269,13 +269,45 @@ class VocabularyDiscovery:
             r,_,digest=self._candidate(db,seq)
             return {**r,"result_sha256":digest,"applied":False}
 
+    def _impact_prepare(self,db,seq,*,reviewer,evidence):
+        # Trusted reviewer supplies semantic judgement, not the model.
+        r,spec,digest=self._candidate(db,seq)
+        if r["status"]!="candidate":raise Conflict("uncertain discovery needs human resolution")
+        evidence=_bounded_text(evidence,1700)
+        bound=encode({"source_event":seq,"discovery_result_sha256":digest,"reviewer_evidence":evidence})
+        prepared=self.impact._prepare(db,spec,reviewer=reviewer,evidence=bound)
+        return prepared,digest
+
     def impact_preview(self,seq,*,reviewer,evidence,authorize):
-        # Trusted reviewer supplies the semantic judgement, not the model.
         with self.store.transaction(write=False) as db:
             if authorize() is not True:raise PermissionError("review denied")
-            r,spec,digest=self._candidate(db,seq)
-            if r["status"]!="candidate":raise Conflict("uncertain discovery needs human resolution")
-            evidence=_bounded_text(evidence,1700)
-            bound=encode({"source_event":seq,"discovery_result_sha256":digest,"reviewer_evidence":evidence})
-            _,report,rd=self.impact._prepare(db,spec,reviewer=reviewer,evidence=bound)
+            (_,report,rd),_=self._impact_prepare(db,seq,reviewer=reviewer,evidence=evidence)
             return {"review":report,"review_digest":rd,"applied":False}
+
+    def commit_impact(self,seq,preview,digest,*,approved,authorize):
+        """Opt-in trusted source-bound impact approval.
+
+        Rebuild the original discovery request, check its native admission,
+        ledger fingerprint, completed result and candidate in the same write
+        transaction as the vocabulary revision and audit. No new call.
+        Previously approved historical impact records are not rewritten.
+        The legacy direct impact commit remains a trusted operator path.
+        """
+        if approved is not True:raise PermissionError("explicit impact approval required")
+        with self.store.transaction() as db:
+            if authorize() is not True:raise PermissionError("impact approval denied")
+            supplied=self.impact._approved_preview(preview,digest)
+            change=supplied["proposal"]["snapshot"]["change"]
+            evidence=json.loads(change["evidence"],object_pairs_hook=_unique)
+            if (not isinstance(evidence,dict) or set(evidence)!={"source_event","discovery_result_sha256","reviewer_evidence"}
+                or type(evidence["source_event"]) is not int or evidence["source_event"]!=seq):
+                raise Conflict("matching discovery evidence required")
+            prepared,result_digest=self._impact_prepare(db,seq,reviewer=change["reviewer"],evidence=evidence["reviewer_evidence"])
+            if result_digest!=evidence["discovery_result_sha256"]:
+                raise Conflict("approved discovery result changed")
+            verified={"contract":"discovery-source-bound-v1","source_event":seq,
+                      "discovery_result_sha256":result_digest,
+                      "admission_event":self.app._row(db,seq)["admission_seq"],
+                      "slot":SLOT,"wire_contract":self.binding.envelope_contract}
+            return self.impact._commit_prepared(db,supplied,digest,prepared,
+                authorize=authorize,verified_discovery=verified)
