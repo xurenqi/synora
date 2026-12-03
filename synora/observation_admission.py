@@ -70,65 +70,69 @@ class ObservationAdmission:
         if type(source_seq) is not int or source_seq<1:
             raise ValueError("persisted event sequence required")
         with self.store.transaction() as db:
-            event=db.execute("SELECT * FROM events WHERE seq=?",(source_seq,)).fetchone()
-            if event is None:
-                raise KeyError("source event not found")
-            if source_seq<=self.after:
-                return {"status":"ignored","reason":"historical_event"}
-            if event["topic"]!=_TOPIC or event["actor"] not in {"external:"+s for s in self.sources}:
-                return {"status":"ignored","reason":"not_approved_observation"}
-            payload=json.loads(event["payload"])
-            if (not isinstance(payload,dict) or set(payload)!={"id","revision"} or
-                not isinstance(payload["id"],str) or type(payload["revision"]) is not int or payload["revision"]!=1):
-                return {"status":"ignored","reason":"not_initial_observation"}
-            key=payload["id"]
-            row=db.execute("SELECT * FROM blocks WHERE id=?",(key,)).fetchone()
-            rev=db.execute("SELECT actor,snapshot FROM revisions WHERE block_id=? AND revision=1",(key,)).fetchone()
-            if row is None or rev is None:
-                return {"status":"ignored","reason":"missing_observation"}
-            block=self.store._block(row)
-            if (block["kind"]!="evidence.observation" or block["revision"]!=1 or
-                rev["actor"]!=event["actor"] or
-                block["attrs"].get("source")!=event["actor"][len("external:"):] or
-                json.loads(rev["snapshot"])!=block):
-                return {"status":"ignored","reason":"invalid_observation_provenance"}
-            if key not in self.worker.reads or key in self.worker.targets:
-                return {"status":"ignored","reason":"outside_approved_read_scope"}
-            # The earliest event for this original revision establishes its time
-            # boundary. A later duplicate must not turn history into a new source.
-            original=db.execute("""SELECT seq FROM events
-                WHERE topic='block.changed' AND actor=?
-                  AND json_extract(payload,'$.id')=?
-                  AND json_extract(payload,'$.revision')=1
-                ORDER BY seq LIMIT 1""",(event["actor"],key)).fetchone()
-            if original is None or original["seq"]<=self.after:
-                return {"status":"ignored","reason":"historical_event"}
-            old=db.execute("SELECT * FROM observation_admissions WHERE evidence_id=?",(key,)).fetchone()
-            if old is not None:
-                return self._receipt(old)
-            if original["seq"]!=source_seq:
-                return {"status":"ignored","reason":"not_original_observation_event"}
-            # Prevent queue amplification; explicit operator feedback counts too.
-            pending=db.execute("""SELECT 1 FROM events e
-                LEFT JOIN cognitive_experiments x ON x.event_seq=e.seq
-                LEFT JOIN event_deliveries d ON d.seq=e.seq AND d.consumer='cognitive-feedback-v1'
-                WHERE e.topic='cognition.feedback.requested'
-                  AND (x.receipt IS NULL OR d.status IS NULL OR d.status!='done'
-                    OR EXISTS(SELECT 1 FROM model_calls m WHERE m.event_seq=e.seq AND m.status!='done'))
-                LIMIT 1""").fetchone()
-            if pending:
-                return {"status":"deferred","reason":"feedback_pending_or_uncertain"}
-            # Prefer the least recently admitted provider, not a fixed model role.
-            # A failed/declined admission still occupies its one source-event slot.
-            last={r["provider"]:r["last_seq"] for r in db.execute(
-                "SELECT provider,max(feedback_seq) AS last_seq FROM observation_admissions GROUP BY provider")}
-            principal=min(self.principals,key=lambda p:(last.get(self.worker.principals[p],0),p))
-            provider=self.worker.principals[principal]
-            self.worker._scope(principal,self.target,[key])
-            request_key=hashlib.sha256(("synora:observation:v1:"+key).encode()).hexdigest()[:32]
-            if db.execute("SELECT 1 FROM cognitive_experiments WHERE request_key=?",(request_key,)).fetchone():
-                raise Conflict("observation request key already used outside admission")
-            seq=self.experiment._schedule(db,principal,_GOAL,self.target,[key],request_key,input_bytes=self.input_bytes)
-            db.execute("INSERT INTO observation_admissions VALUES(?,?,?,?,?,?)",
-                       (key,source_seq,seq,principal,provider,self.policy_hash))
-            return {"status":"admitted","source_event":source_seq,"feedback_event":seq,"principal":principal}
+            return self._admit(db,source_seq)
+
+    def _admit(self,db,source_seq,*,dynamic_key=None):
+        """Internal transaction helper; only trusted source adapters may supply a dynamic key."""
+        event=db.execute("SELECT * FROM events WHERE seq=?",(source_seq,)).fetchone()
+        if event is None:
+            raise KeyError("source event not found")
+        if source_seq<=self.after:
+            return {"status":"ignored","reason":"historical_event"}
+        if event["topic"]!=_TOPIC or event["actor"] not in {"external:"+s for s in self.sources}:
+            return {"status":"ignored","reason":"not_approved_observation"}
+        payload=json.loads(event["payload"])
+        if (not isinstance(payload,dict) or set(payload)!={"id","revision"} or
+            not isinstance(payload["id"],str) or type(payload["revision"]) is not int or payload["revision"]!=1):
+            return {"status":"ignored","reason":"not_initial_observation"}
+        key=payload["id"]
+        row=db.execute("SELECT * FROM blocks WHERE id=?",(key,)).fetchone()
+        rev=db.execute("SELECT actor,snapshot FROM revisions WHERE block_id=? AND revision=1",(key,)).fetchone()
+        if row is None or rev is None:
+            return {"status":"ignored","reason":"missing_observation"}
+        block=self.store._block(row)
+        if (block["kind"]!="evidence.observation" or block["revision"]!=1 or
+            rev["actor"]!=event["actor"] or
+            block["attrs"].get("source")!=event["actor"][len("external:"):] or
+            json.loads(rev["snapshot"])!=block):
+            return {"status":"ignored","reason":"invalid_observation_provenance"}
+        if (key not in self.worker.reads and key!=dynamic_key) or key in self.worker.targets:
+            return {"status":"ignored","reason":"outside_approved_read_scope"}
+        # The earliest event for this original revision establishes its time
+        # boundary. A later duplicate must not turn history into a new source.
+        original=db.execute("""SELECT seq FROM events
+            WHERE topic='block.changed' AND actor=?
+              AND json_extract(payload,'$.id')=?
+              AND json_extract(payload,'$.revision')=1
+            ORDER BY seq LIMIT 1""",(event["actor"],key)).fetchone()
+        if original is None or original["seq"]<=self.after:
+            return {"status":"ignored","reason":"historical_event"}
+        old=db.execute("SELECT * FROM observation_admissions WHERE evidence_id=?",(key,)).fetchone()
+        if old is not None:
+            return self._receipt(old)
+        if original["seq"]!=source_seq:
+            return {"status":"ignored","reason":"not_original_observation_event"}
+        # Prevent queue amplification; explicit operator feedback counts too.
+        pending=db.execute("""SELECT 1 FROM events e
+            LEFT JOIN cognitive_experiments x ON x.event_seq=e.seq
+            LEFT JOIN event_deliveries d ON d.seq=e.seq AND d.consumer='cognitive-feedback-v1'
+            WHERE e.topic='cognition.feedback.requested'
+              AND (x.receipt IS NULL OR d.status IS NULL OR d.status!='done'
+                OR EXISTS(SELECT 1 FROM model_calls m WHERE m.event_seq=e.seq AND m.status!='done'))
+            LIMIT 1""").fetchone()
+        if pending:
+            return {"status":"deferred","reason":"feedback_pending_or_uncertain"}
+        # Prefer the least recently admitted provider, not a fixed model role.
+        # A failed/declined admission still occupies its one source-event slot.
+        last={r["provider"]:r["last_seq"] for r in db.execute(
+            "SELECT provider,max(feedback_seq) AS last_seq FROM observation_admissions GROUP BY provider")}
+        principal=min(self.principals,key=lambda p:(last.get(self.worker.principals[p],0),p))
+        provider=self.worker.principals[principal]
+        self.worker._scope(principal,self.target,[] if key==dynamic_key else [key])
+        request_key=hashlib.sha256(("synora:observation:v1:"+key).encode()).hexdigest()[:32]
+        if db.execute("SELECT 1 FROM cognitive_experiments WHERE request_key=?",(request_key,)).fetchone():
+            raise Conflict("observation request key already used outside admission")
+        seq=self.experiment._schedule(db,principal,_GOAL,self.target,[key],request_key,input_bytes=self.input_bytes)
+        db.execute("INSERT INTO observation_admissions VALUES(?,?,?,?,?,?)",
+                   (key,source_seq,seq,principal,provider,self.policy_hash))
+        return {"status":"admitted","source_event":source_seq,"feedback_event":seq,"principal":principal}
