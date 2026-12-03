@@ -175,6 +175,7 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
                 return {"id":caller,"name":"fixture","kind":"human"}
         class Live:
             def admit(self,db,target):pass
+        self.attach_autonomy()
         server=ThreadingHTTPServer(("127.0.0.1",0),make_handler(self.chat,8767,"https://fixture.invalid",
             access=Access(),live=Live(),choices=self.choices))
         thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -196,6 +197,16 @@ class ChoiceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(status,200,out)
             self.assertTrue(self.choices.context_allowed(self.room,self.human,self.ai,out["seq"]))
             self.assertEqual(request("/api/messages",{**payload,"use_cognition":False},self.human)[0],409)
+            grant={"room":self.room,"enabled":True}
+            self.assertEqual(request("/api/cognition/autonomy",grant,None)[0],401)
+            self.assertEqual(request("/api/cognition/autonomy",grant,self.other)[0],403)
+            self.assertEqual(request("/api/cognition/autonomy",grant,self.human,"https://other.invalid")[0],403)
+            status,result=request("/api/cognition/autonomy",grant,self.human)
+            self.assertEqual(status,200)
+            self.assertTrue(result["enabled"])
+            status,result=request("/api/cognition/autonomy",{**grant,"enabled":False},self.human)
+            self.assertEqual(status,200)
+            self.assertFalse(result["enabled"])
         finally:
             server.shutdown();server.server_close();thread.join(timeout=2)
 
