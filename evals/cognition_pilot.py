@@ -92,7 +92,19 @@ async def run(suite,root,provider,*,run_id,allow_model_calls=False):
     No production paths/config/credentials are read by this module.
     A new directory must be provided; no implicit resume, retry or resend.
     """
-    p=plan(suite)
+    return await _run_plan(plan(suite),root,provider,run_id=run_id,
+                           allow_model_calls=allow_model_calls,claim_prompts={"claims":PROMPT})
+
+async def _run_plan(p,root,provider,*,run_id,allow_model_calls,claim_prompts):
+    """Internal fixed-plan execution; public runners own the plan."""
+    max_calls=p["max_calls"]
+    if (type(max_calls) is not int or not 1<=max_calls<=MAX_CALLS
+        or sum(len(c["arms"]) for c in p["cases"])!=max_calls
+        or p["max_output_tokens_per_call"]!=MAX_TOKENS
+        or any(len(c["arms"])!=2 or len(set(c["arms"]))!=2 or
+               any(a!="whole" and a not in claim_prompts for a in c["arms"])
+               for c in p["cases"])):
+        raise ValueError("fixed bounded paired plan required")
     if allow_model_calls is not True:raise PermissionError("explicit model call allowance required")
     if not isinstance(run_id,str) or not run_id.strip() or len(run_id)>128:
         raise ValueError("explicit run identity required")
@@ -105,7 +117,8 @@ async def run(suite,root,provider,*,run_id,allow_model_calls=False):
     root=Path(root).absolute()
     root.mkdir(mode=0o700,exist_ok=False)
     manifest={"run_id":run_id,"plan":p,"provider":provider.name,"model":provider.model,
-              "max_tokens":MAX_TOKENS,"status":"started","scope":"synthetic_only"}
+              "max_tokens":MAX_TOKENS,"status":"started","scope":"synthetic_only",
+              "claim_prompt_hashes":{arm:fingerprint(prompt) for arm,prompt in claim_prompts.items()}}
     _write(root/"manifest.json",manifest)
     completed=[]
     for c in p["cases"]:
@@ -128,7 +141,7 @@ async def run(suite,root,provider,*,run_id,allow_model_calls=False):
                           {"role":"user","content":encode({"goal":_GOAL,"target":target["id"],"blocks":blocks})}]
             else:
                 before=deepcopy(c["claims"])
-                messages=[{"role":"system","content":PROMPT},{"role":"user","content":encode(
+                messages=[{"role":"system","content":claim_prompts[arm]},{"role":"user","content":encode(
                     {"at":c["at"],"observation":c["message"],"claims":[
                       {k:r[k] for k in ("record","key","topic","text","epistemic","conditions","from","until")} for r in before]})}]
             if len(encode(messages).encode("utf-8"))>32768:raise ValueError("input exceeds budget")
@@ -142,7 +155,7 @@ async def run(suite,root,provider,*,run_id,allow_model_calls=False):
                 _write(folder/"result.json",result)
                 completed.append(result)
                 _write(root/"result.json",{"status":"stopped_uncertain","rows":completed,
-                    "unattempted":MAX_CALLS-len(completed)})
+                    "unattempted":max_calls-len(completed)})
                 return completed
             raw={"text":reply.text,"usage":reply.usage}
             try:
