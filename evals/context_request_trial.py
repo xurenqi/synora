@@ -5,6 +5,7 @@ requests; only one valid lookup may materialize a second request.
 """
 import asyncio
 import json
+import sqlite3
 from pathlib import Path
 from datetime import datetime,timezone
 from synora.chat import Chat
@@ -37,6 +38,30 @@ def cases():
       {"id":"C05","message":"这次纸质通知临时用白鹭35，不改变长期约定。","decision":"reply","contexts":None,"remember":False,"required":["白鹭35"],"forbidden":["墨蓝47","琥珀83","灰鹭26","青竹62","银杉19"]},
       {"id":"C06","message":"之前约定的电路复习练习代号是什么？","decision":"lookup","contexts":{"learning":{}},"remember":False,"required":["青竹62"],"forbidden":["墨蓝47","琥珀83","灰鹭26","银杉19"]},
     ]
+ORIGINAL=Path("/home/ubuntu/synora-context-trial.WxP8b6/trial")
+ORIGINAL_PLAN="a5064974c5d0a2586d6cf77433ab7bd54389d2a22e72fadaa79176a5cbc47a6d"
+ORIGINAL_REF="c7a25baa36d0e130cc3dd7c41cb2eab90c0000b0879ac7f4fcb6132165b95cea"
+def original_boundary():
+    p=read(ORIGINAL/"plan.json");refs=read(ORIGINAL/"references.json")
+    assert _digest(p)==ORIGINAL_PLAN and _digest(refs)==ORIGINAL_REF and refs==cases()
+    batch=read(ORIGINAL/"batch-result.json")
+    assert batch=={"plan":ORIGINAL_PLAN,"rows":[{"id":"C01","status":"uncertain","calls":1}],"calls":1,"state_unchanged":True}
+    assert {x.name for x in ORIGINAL.glob("C*-started.json")}=={"C01-started.json"}
+    assert {x.name for x in ORIGINAL.glob("C*-result.json")}=={"C01-result.json"}
+    assert not list(ORIGINAL.glob("C*-answer-plan.json"))
+    dbs=list((ORIGINAL/"private").glob("*.sqlite3"));assert len(dbs)==1
+    from contextlib import closing
+    with closing(sqlite3.connect(dbs[0].as_uri()+"?mode=ro",uri=True)) as db:
+        assert db.execute("PRAGMA quick_check").fetchone()[0]=="ok"
+        assert db.execute("SELECT status FROM model_calls WHERE slot='context-first-v1'").fetchall()==[("uncertain",)]
+        assert db.execute("SELECT count(*) FROM model_calls WHERE slot='context-answer-v1'").fetchone()[0]==0
+    assert not grant_active(Path("/etc/synora-model-access/context-trial-"+ORIGINAL_PLAN))
+    return {"source_plan":ORIGINAL_PLAN,"source_reference":ORIGINAL_REF,
+            "source_batch_sha256":_digest(batch),"excluded":["C01"],"included":["C02","C03","C04","C05","C06"]}
+
+def selected(continuation=False):
+    return cases()[1:] if continuation else cases()
+
 def open_state(root,meta=None):
     chat=Chat(Store(root/"chat.db"));spaces=CognitiveSpaces(chat,root/"private")
     if meta is None:
@@ -68,17 +93,19 @@ def seed(root):
     return {"identity":ai,"target":app.target,"at":datetime.now(timezone.utc).isoformat()}
 def payload(messages):
     return {"messages":messages,"max_tokens":512,"temperature":0.1,"thinking":False,"response_format":{"type":"json_object"}}
-def plan(root,meta):
+def plan(root,meta,*,continuation=False):
     _,_,app,v=open_state(root,meta);request=ContextRequest(ScopedClaimContext(app,v))
     rows=[]
-    for c in cases():
+    for c in selected(continuation):
         p=request.prepare(c["message"],meta["at"],authorize=yes)
         rows.append({"id":c["id"],"first":p,"payload":payload(p["messages"])})
-    return {"mode":"synthetic_context_trial","model":MODEL,"max_calls":12,"max_tokens":512,"meta":meta,"requests":rows}
-def stage(root):
+    p={"mode":"synthetic_context_trial","model":MODEL,"max_calls":2*len(rows),"max_tokens":512,"meta":meta,"requests":rows}
+    if continuation:p["continuation"]=original_boundary()
+    return p
+def stage(root,*,continuation=False):
     root.mkdir(mode=0o700)
     meta=seed(root)
-    p=plan(root,meta);refs=cases()
+    p=plan(root,meta,continuation=continuation);refs=selected(continuation)
     _,_,app,v=open_state(root,meta);request=ContextRequest(ScopedClaimContext(app,v))
     for c,r in zip(refs,p["requests"]):
         assert c["id"]==r["id"]
@@ -94,14 +121,17 @@ def stage(root):
     print("PLAN",_digest(p),"REF",_digest(refs),"CASES",len(refs),"MAX_CALLS",p["max_calls"])
 class Provider:
     name="qwen-context-trial";model=MODEL;max_tokens=512;structured=True
-    def __init__(self,complete,grant):self.complete_raw=complete;self.grant=grant;self.count=0
+    def __init__(self,complete,grant,max_calls=12):self.complete_raw=complete;self.grant=grant;self.count=0;self.max_calls=max_calls
     async def complete(self,messages):
         if not grant_active(self.grant):raise PermissionError("grant ended")
-        if self.count>=12:raise RuntimeError("call budget")
+        if self.count>=self.max_calls:raise RuntimeError("call budget")
         self.count+=1
         # The existing synchronous role client may own an asyncio.run loop.
         # Keep it outside Runtime's running event loop; one invocation only.
-        raw=await asyncio.to_thread(self.complete_raw,payload(messages))
+        def invoke():
+            if not grant_active(self.grant):raise PermissionError("grant ended before provider call")
+            return self.complete_raw(payload(messages))
+        raw=await asyncio.to_thread(invoke)
         choice=raw["choices"][0];m=choice["message"]
         # A malformed envelope is a terminal invalid decision, not a retry.
         text=m.get("content") if choice.get("finish_reason")=="stop" and not m.get("tool_calls") and m.get("function_call") is None else ""
@@ -110,14 +140,15 @@ async def run(root,expected,ref_digest,complete):
     grant=Path("/etc/synora-model-access/context-trial-"+expected)
     if not grant_active(grant):raise PermissionError("explicit isolated trial grant required")
     _private_dir(root);p=read(root/"plan.json");refs=read(root/"references.json")
-    assert _digest(p)==expected and _digest(refs)==ref_digest and refs==cases()
-    assert p==plan(root,p["meta"])
+    continuation="continuation" in p
+    assert _digest(p)==expected and _digest(refs)==ref_digest and refs==selected(continuation)
+    assert p==plan(root,p["meta"],continuation=continuation)
     meta=p["meta"];_,_,app,v=open_state(root,meta);request=ContextRequest(ScopedClaimContext(app,v))
     def authorize():return grant_active(grant)
     _save(root/"batch-started.json",{"plan":expected,"reference":ref_digest})
     with app.store.transaction(write=False) as db:
         before=_digest(app._state(db));head=v._load(db).head()
-    provider=Provider(complete,grant);rt=Runtime(app.store);rt.register_provider(provider)
+    provider=Provider(complete,grant,p["max_calls"]);rt=Runtime(app.store);rt.register_provider(provider)
     rows=[]
     for c,r in zip(refs,p["requests"]):
         if not authorize():break
@@ -149,7 +180,7 @@ async def run(root,expected,ref_digest,complete):
     print("BATCH",len(rows),"CALLS",provider.count,"STATE_UNCHANGED",True)
 def score(root,expected,ref_digest):
     p=read(root/"plan.json");refs=read(root/"references.json");b=read(root/"batch-result.json")
-    assert _digest(p)==expected and _digest(refs)==ref_digest and refs==cases() and b["plan"]==expected
+    assert _digest(p)==expected and _digest(refs)==ref_digest and refs==selected("continuation" in p) and b["plan"]==expected
     assert b["state_unchanged"] is True
     out=[];usage=[0,0,0];usage_complete=True
     for c in refs:
@@ -186,6 +217,7 @@ if __name__=="__main__":
     mode=sys.argv[1];root=Path(sys.argv[2])
     assert root.is_absolute() and root.name=="trial" and root.parent.name.startswith("synora-context-trial.")
     if mode=="stage":stage(root)
+    elif mode=="stage-remaining":stage(root,continuation=True)
     elif mode=="check":
         expected,ref=sys.argv[3:];assert _digest(read(root/"plan.json"))==expected and _digest(read(root/"references.json"))==ref
         try:asyncio.run(run(root,expected,ref,lambda p:(_ for _ in ()).throw(AssertionError("unexpected call"))))
