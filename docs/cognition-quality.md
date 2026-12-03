@@ -1349,3 +1349,55 @@ revocation, stale claim and vocabulary concurrency. Trusted operator
 review still required; no claim or vocabulary model self-authorization.
 Consider bounded history read cost and external trusted anchor separately.
 Production 5b5983bd and v1 default unchanged.
+
+
+## Vocabulary-bound native claim review — 2026-12-03
+
+Independent adapter synora/claim_vocabulary_review.py at
+39cc42cb2420fe05099918b7d457c356e55ed26d; tests at
+3e83c7782edff047c0c8ff5d950a96a78a0acdd4.
+Reuses NativeApplication, ClaimApplication, VocabularyStore, ScopeVocabulary
+and detached review signals. Same private Store required. Read-only
+preview binds exact vocabulary revision/head, native response and application
+review digests (which already bind evidence/state), risk report and hard
+blocks. On explicitly authorized semantic approval, recompute under one
+write transaction; stale vocabulary or claim approvals rejected.
+Hard-block unresolved scope and overlapping normalized equal-scope
+intervals for affected logical keys from observation time onwards.
+Preserve incomparable-scope retrieval conflicts rather than choosing
+an arbitrary winner. Unrelated and expired records are not globally
+revalidated by this adapter. No-change still requires exact approval.
+Commit reuses existing atomic claim apply and binds vocabulary review
+into native-call receipt. Terminal retry checks original call and
+historical vocabulary revision, not today's head; no new inference.
+Legacy trusted adapters remain unchanged; new adapter is not a
+mandatory production gate. Existing receipt format is preserved for
+legacy calls, and this adapter rejects legacy unbound terminal receipts.
+No model-supplied authority, automatic vocabulary approval or proposal repair.
+
+Actual isolated job fe663cf1-1a59-4f63-8a7a-2e0b36d54f0c succeeded/exit0.
+Workspace /home/ubuntu/synora-vocab-native-review.wDVAFH,
+source blob 663f0305d20bb6f0158ec791d1817fe72d743e0d,
+test blob e120d2a39d5f8ca54917355e812ec5d84c76d107.
+Nine new integration tests passed in 0.749s: unknown alias requires
+reviewed vocabulary extension without editing original proposal/result,
+equal normalized scope overlap blocked, incomparable scope conflict
+preserved, no-change with historical replay after vocabulary extension,
+stale vocabulary approval even for already mapped claims, explicit
+semantic denial and revocation, stale claim approval, concurrent
+vocabulary extension vs claim application (accept only serialized
+outcomes), foreign store rejected. Fixture model responses only;
+zero paid calls, no original test reruns, all five formal services active.
+
+Limitations: structural checks are not semantic proof; still trusted
+reviewer approval, no autonomous concept discovery/review. A vocabulary
+extension itself does not yet scan all existing claim targets for newly
+normalized collisions or changed retrieval effects. Bound adapter checks
+affected keys when applying a claim; old unbound trusted path is still
+available, so production cannot yet promise mandatory enforcement.
+Next: read-only vocabulary extension impact preview across all relevant
+existing claims, bind exact affected state/revision to approval and
+commit transaction, test mapping-induced conflicts and stale state;
+then design bounded AI-proposed vocabulary candidates and semantic
+review using existing permissions, without adding calls to each chat.
+Keep v1 default and production 5b5983bd frozen. No deployment or migration.
