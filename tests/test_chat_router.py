@@ -119,6 +119,45 @@ class RoutingTests(unittest.IsolatedAsyncioTestCase):
             await self.router.handle(e)
         self.assertEqual(len(replacement.calls),0)
 
+    async def test_identity_cutover_preserves_history_and_excludes_old_demo_context(self):
+        from synora.chat_identity import cutover
+        from synora.chat_activation import Activation, CONSUMER
+        from synora.events import EventConsumer
+        self.chat.send(self.room,self.human,"old demo request","old",target=self.ai)
+        self.chat.send(self.room,self.ai,"I am a placeholder","oldreply")
+        before=self.chat.history(self.room,self.human)
+        Activation(self.store).initialize(EventConsumer(self.store,CONSUMER),{"fixture":True})
+        result=cutover(self.chat,self.ai,"Assistant","Synora")
+        self.assertTrue(result["changed"])
+        self.assertFalse(cutover(self.chat,self.ai,"Assistant","Synora")["changed"])
+        self.assertEqual([m["body"] for m in before],[m["body"] for m in self.chat.history(self.room,self.human)])
+        self.assertEqual(next(m for m in self.chat.members(self.room,self.human) if m["id"]==self.ai)["name"],"Synora")
+        class Labeled(Fake):
+            async def complete(self,messages):
+                self.calls.append(messages)
+                return Reply("Synora: Synora：Hello",{})
+        p=Labeled();self.runtime.register_provider(p)
+        self.chat.send(self.room,self.human,"new question","new",target=self.ai)
+        await self.router.handle(self.store.events()[-1])
+        self.assertNotIn("placeholder",str(p.calls))
+        self.assertNotIn("old demo request",str(p.calls))
+        self.assertEqual(self.chat.history(self.room,self.human)[-1]["body"],"Hello")
+        self.chat.send(self.room,self.human,"again","again",target=self.ai)
+        await self.router.handle(self.store.events()[-1])
+        self.assertIn({"role":"assistant","content":"Hello"},p.calls[-1])
+        self.assertEqual(self.store.usage()[0]["provider"],"fake")
+
+    async def test_identity_cutover_rejects_unfinished_queue(self):
+        from synora.chat_identity import cutover,reply_body
+        from synora.chat_activation import Activation,CONSUMER
+        from synora.events import EventConsumer
+        Activation(self.store).initialize(EventConsumer(self.store,CONSUMER),{"fixture":True})
+        self.chat.send(self.room,self.human,"pending","pending",target=self.ai)
+        with self.assertRaises(Conflict):cutover(self.chat,self.ai,"Assistant","Synora")
+        self.assertEqual(reply_body("Alice: hello","Synora"),"Alice: hello")
+        self.assertEqual(reply_body("Synora is a project","Synora"),"Synora is a project")
+        self.assertEqual(reply_body("Synora:","Synora"),"Synora:")
+
 class SessionTests(unittest.TestCase):
     def test_https_origin_and_cookie_revocation(self):
         tmp=tempfile.TemporaryDirectory()
