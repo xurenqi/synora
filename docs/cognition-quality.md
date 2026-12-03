@@ -1025,3 +1025,43 @@ scope-v2 inference, semantic review, exact approved apply only if
 correct, and independent-process persistence/conditional selection.
 No paid call this round; no formal deployment or permission expansion.
 Offline success is not proof that scope-v2 improves actual model semantics.
+
+
+## Real scope-v2 application and restart acceptance — 2026-12-03
+
+Fixed tested code 4df354e8bdc191c4ee02d77f361190b8dbba2d2f.
+Reused the prepared backup-retention fixture; no replay of the rejected
+maintenance-manual sample or N01. Staging job 09c6cbf5-b883-4ac6-8ec8-6843a474b200
+passed request binding and denial without a separate grant.
+User authorized continued bounded maintenance. Job
+78e2f470-11ec-4a64-b2f4-0f5af8d3b558 succeeded, exit 0: drained production,
+consistent backups, one isolated DeepSeek strict call, revoked test grant,
+removed temporary override, original host and five services restored.
+Production metadata before/after equal (cursor 59, private call count 27).
+No production claim application or candidate deployment.
+
+Independent semantic review 492222f9-1a3f-4dc2-96d4-d15fa67b2db6
+passed: closed old 7-day default, replaced with unconditional 30-day
+default, added same-key 90-day exception with purpose=audit, retained
+encryption, excluded temporary uncompressed copy (current_turn/redundant).
+Approved exact native review digest
+984fedf13e86bac93d59bd326fe1d1e82cd1950e775e8c399dfd653fdd6e0040.
+Application e3736604-a4d8-4715-b458-47096c99b1ed exit0: real result applied
+atomically, revision 3, four historical/current records, finished event 9.
+No manual modification of model output.
+Independent process 33d27cad-5d33-418c-8de1-15600440c10a exit0:
+state SHA256 782fdefef7455849fe635c2a9f59b5b07b832691e53b3aa469ab6974fa1d0ecb;
+ordinary 30, audit 90, missing purpose blocked, historical 7, encryption
+retained, evidence unchanged, exact replay returned the same receipt,
+wrong digest rejected, both isolated databases quick_check ok. One
+completed call: 1687 input + 249 output = 1936 tokens.
+Original 13 integration and 3 additional offline tests not repeated.
+
+This establishes a single successful real scope-v2 inference-to-application
+and deterministic scoped retrieval chain. It does not establish general
+semantic accuracy, automatic natural-language context recognition, actual
+service/OS reboot recovery, or a measured improvement over v1 on matched
+inputs. The old rejected sample remains intact. Formal system remains
+5b5983bd; no automatic rollout. Future evaluation should use independently
+specified diverse held-out cases and explicitly bounded calls, not repeatedly
+tune on the accepted example. Preserve the reviewer and authorization gate.
