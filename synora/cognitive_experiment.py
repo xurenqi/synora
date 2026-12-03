@@ -6,6 +6,8 @@ from .store import Conflict, encode
 from .runtime import Runtime
 
 class SharedStateExperiment:
+    request_topic = "cognition.experiment.requested"
+    finished_topic = "cognition.experiment.finished"
     def __init__(self,spaces,identity,providers,bindings):
         # Only trusted operator code constructs this object. One identity per instance.
         self.store=spaces._open(identity)
@@ -50,7 +52,7 @@ class SharedStateExperiment:
             payload={"spec":spec,"snapshot":snapshot}
             if len(encode(payload).encode("utf-8"))>32768:
                 raise ValueError("experiment input exceeds byte budget")
-            seq=self.store._event(db,"cognition.experiment.requested",payload,"operator")
+            seq=self.store._event(db,self.request_topic,payload,"operator")
             db.execute("INSERT INTO cognitive_experiments VALUES(?,?,?,NULL)",(request_key,seq,encode(spec)))
             return seq
 
@@ -59,7 +61,7 @@ class SharedStateExperiment:
 
     def _finish(self,db,seq,receipt):
         db.execute("UPDATE cognitive_experiments SET receipt=? WHERE event_seq=?",(encode(receipt),seq))
-        self.store._event(db,"cognition.experiment.finished",{"request_event":seq,**receipt},"operator")
+        self.store._event(db,self.finished_topic,{"request_event":seq,**receipt},"operator")
         return receipt
 
     async def step(self,seq):
@@ -72,7 +74,7 @@ class SharedStateExperiment:
             if row["receipt"] is not None:
                 return json.loads(row["receipt"])
             event=db.execute("SELECT topic,payload FROM events WHERE seq=?",(seq,)).fetchone()
-            if event is None or event["topic"]!="cognition.experiment.requested":
+            if event is None or event["topic"]!=self.request_topic:
                 raise Conflict("experiment event missing")
             payload=json.loads(event["payload"])
             spec,snapshot=payload["spec"],payload["snapshot"]
