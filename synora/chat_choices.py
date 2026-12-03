@@ -22,6 +22,54 @@ class ChatChoices:
             db.execute("""CREATE TABLE IF NOT EXISTS chat_cognition_context(
                 message_seq INTEGER PRIMARY KEY REFERENCES chat_messages(seq), policy_hash TEXT NOT NULL)""")
 
+        with self.store.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_cognition_decisions(
+                event_seq INTEGER PRIMARY KEY REFERENCES events(seq),
+                message_seq INTEGER UNIQUE NOT NULL REFERENCES chat_messages(seq),
+                policy_hash TEXT NOT NULL,
+                detail TEXT NOT NULL CHECK(detail IN ('yes','no','missing','invalid','legacy_unknown')))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_cognition_outcomes(
+                event_seq INTEGER PRIMARY KEY REFERENCES chat_cognition_choices(event_seq),
+                policy_hash TEXT NOT NULL,
+                outcome TEXT NOT NULL CHECK(outcome IN ('applied','no_change','rejected')))""")
+
+    def pending_outcomes(self):
+        """Bounded metadata reconciliation; never admit or replay model calls."""
+        with self.store.transaction(write=False) as db:
+            return [r[0] for r in db.execute("""SELECT c.event_seq FROM chat_cognition_choices c
+                LEFT JOIN chat_cognition_outcomes o ON o.event_seq=c.event_seq
+                WHERE c.policy_hash=? AND c.status='captured' AND o.event_seq IS NULL
+                ORDER BY c.event_seq LIMIT 16""",(self.policy_hash,))]
+
+    def publish_outcome(self,seq,outcome):
+        if outcome not in ("applied","no_change","rejected"):
+            raise ValueError("invalid terminal outcome")
+        with self.store.transaction() as db:
+            # Revocation wins; only publish metadata from a captured matching source.
+            db.execute("""INSERT OR IGNORE INTO chat_cognition_outcomes
+                SELECT event_seq,policy_hash,? FROM chat_cognition_choices
+                WHERE event_seq=? AND policy_hash=? AND status='captured'""",
+                (outcome,seq,self.policy_hash))
+
+    def statuses(self,room,human):
+        """Only the authorized human in the current exact private room sees status."""
+        with self.store.transaction(write=False) as db:
+            self._scope(db,room,human,self.identity)
+            rows=db.execute("""SELECT m.seq,d.detail,c.status,o.outcome
+                FROM chat_messages m
+                LEFT JOIN chat_cognition_decisions d ON d.message_seq=m.seq AND d.policy_hash=?
+                LEFT JOIN chat_cognition_choices c ON c.message_seq=m.seq AND c.policy_hash=?
+                LEFT JOIN chat_cognition_outcomes o ON o.event_seq=c.event_seq AND o.policy_hash=?
+                WHERE m.room=? AND m.sender=? AND m.target=?
+                ORDER BY m.seq DESC LIMIT 100""",
+                (self.policy_hash,self.policy_hash,self.policy_hash,room,human,self.identity)).fetchall()
+            out=[]
+            for seq,detail,stage,outcome in rows:
+                if detail is None and stage is None:continue
+                if stage=="captured" and outcome is not None:stage=outcome
+                out.append({"message_seq":seq,"decision":detail,"stage":stage})
+            return out
+
     def _scope(self,db,room,human,target):
         # A response is visible to the room, so do not use private state in groups.
         if (room,human,target)!=(self.room,self.human,self.identity):
