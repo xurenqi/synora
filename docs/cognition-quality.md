@@ -2320,3 +2320,67 @@ proposal and same-topic irrelevant projection, then decide whether
 further integration is justified. No new gateway or vocabulary/reviewer
 subsystems. Production 5b5983bd/v1 frozen; no deployment, migration or
 permission expansion; server-side project documentation unsynchronized.
+
+
+## Remaining five real on-demand retrieval cases — 2026-12-03
+
+Continuation driver daafad71fb95a72260c99ae1d65c74e6feb1cd77,
+blob 16e45be9486ba407cf21db0ffda9c7b0cdfc461a, SHA256
+69ec4fc9d73ed6fec2929667f221f0288c268b23a9f9619376dfb09e06cd0fda.
+Read-only original boundary validates exact original plan/reference/batch,
+only C01 started/uncertain, no answer slot and no old grant. Excludes
+C01, uses only original unattempted C02–C06 in fresh isolated state/plan;
+max 10 calls, 512 requested output each. Existing role client, thread
+boundary and permission recheck within thread; no cognitive core changes.
+Preflight job 32c9f73e-355b-4d83-b8fc-a63d72591edf exit0,
+workspace /home/ubuntu/synora-context-trial.zAbXJ0.
+Three affected driver regression tests pass (0.021s), five frozen
+cases, missing grant rejected, zero model calls.
+Plan 0cbb11035025f5c2061edaa9ce46ec67c24fdfad93d934eb2338bdadfc759ae0,
+reference 018f8882d1661409ab16bc2e541cb723a763864fd6afebc660a8ad4b248cc040.
+
+Live job 822bb563-b9f6-4739-971d-64164cd3a490 exit0, five cases returned,
+six actual qwen3.7-flash JSON calls, no retries, state unchanged,
+temporary grant removed, cleanup 0, five services active. Score
+0cab99de225576868cdf53ebd1185458ed58d6b523b8fc8e6a31d854c8b8aac2.
+C02/C03/C04/C06 invalid lookup; C05 valid lookup (unexpected) and
+valid final reply, but expected decision, answer markers and remember
+all fail. Exact strategy 0/5, valid first decision 1/5, valid final
+answer 1/5, lexical answer and retention-proposal reference match 0/5.
+All five first raw decisions have the lookup envelope shape.
+C05 injected unrelated same-topic archive key and final reply contained
+current temporary code, old printed code and archive code, remember true.
+This is not a proof it ignored the temporary code entirely; it did not
+meet frozen reference. No retention or other claim write. Observed
+2271 input +166 output =2437 tokens, complete for this new batch only.
+Original C01 cost still unknown; do not sum as a complete six-case trial.
+
+Readback 831d0ba0-39d2-48c9-bdac-3c0ac4d9b02b exit0 confirmed exact
+request fingerprints, six completed ledger/usage rows, SQLite quick_check,
+original boundary and removed grant. Initial read-only diagnostic
+bec42649-0bbd-40de-aa2b-f08855e1aacf exit1 because relative path was used
+for file URI, corrected by resolving absolute path, no model rerun.
+No raw reply text output. Fixed-category counts job
+f1199269-a55b-4281-b76b-233aeb586899 exit0: C02 one unknown condition
+value; C03 two queries with duplicate topic and two logical keys
+misused as dimensions; C04 one unknown condition value; C05 valid
+one-topic one-condition lookup; C06 one logical key misused as dimension.
+All topic names known. This distinguishes scope-contract rejection
+from JSON-envelope shape and transport failure. It does not establish
+the model's underlying reasons or general capability.
+
+Decision: do not integrate current model-directed lookup contract into
+production. The model appears over-inclined to lookup on this tiny
+synthetic sample. Next prioritize simpler cognitive-use design: separate
+logical key selection from condition names, explicitly allow direct
+reply when the message itself provides the answer, distinguish unknown
+scope from invented values, and reduce model-visible catalog complexity.
+Consider deterministic scope handles or key-level retrieval with
+explicit unresolved scope; no fuzzy silent repair, no relaxed permission
+checks, no automatic extra review calls. Test offline first and use
+fresh bounded examples only if a meaningful alternative is ready.
+Do not resend C01–C06; no production deployment, migration, gateway
+changes, permission expansion or new subsystem. Five synthetic cases,
+one model sample each, lexical markers only; no natural conversation
+or DeepSeek comparison, no accuracy generalization. Formal
+5b5983bd/v1 remains frozen. Server-side documentation unsynchronized.
