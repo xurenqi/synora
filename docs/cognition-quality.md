@@ -1705,3 +1705,57 @@ do not claim live end-to-end acceptance. No new ledger layers, no ordinary
 chat call increase, no retries of frozen cases, no production deployment,
 migration or permission expansion. Production 5b5983bd and v1 default frozen.
 Server documentation remains unsynchronized.
+
+
+## Compact vocabulary discovery wire candidate — 2026-12-03
+
+New synora/vocabulary_discovery_compact.py at
+ec8363166faeeef118ac21bf2dced17c0db5bf25; opt-in adapter selection
+567c46ddae16ad53ac9ee08956bd32c4f8e89eb8; tests
+3efe21b8565e3ea3373dc2bc3dfbcc24cdfa3a56.
+Compact-v1 derives pair handles and permitted alias-target handles from
+the exact frozen input. The model chooses semantic disposition, a
+pair-local offered target for aliases, verbatim evidence for non-uncertain
+items and rationale. New dimension/value identifiers are reconstructed
+from the supplied pair and existing canonical dimension, not generated.
+Uncertain branch has only pair/kind/rationale; new branches add quote;
+alias branch adds target. Closed strict anyOf variants, bounded request,
+local exact handle/branch checks, then expand to the existing v1 internal
+proposal and reuse original _extend validator, impact review and claim
+application. No new semantic inference by the system, no guessed aliases,
+no repair of rejected v1 outputs. Existing call slot retained; variant
+envelope and payload fingerprint differ, so changing wire variant cannot
+resend the same admission. Default v1 unchanged; frozen prior plan hashes
+verified exactly.
+
+Actual isolated job 2ebe638e-51e6-4499-9bca-5d5d0682a709 exit0,
+workspace /home/ubuntu/synora-discovery-compact.FzHaJ9; source blobs
+0b920d4f46459d48c0e69605ec6fcc2067e69d87 and
+aae45268a1ed379528e315b2e4fb4d171b8e55ae; test blob
+c7e3855c692d91c4f62820d496b2726da3cc360a.
+Nine new tests passed in 0.226s. All ten synthetic reference envelopes
+convert to identical normalized v1 results; old V01-V06 and D01-D04 plan
+hashes unchanged. Closed branches and exact input scope, bad/cross-pair
+handles, extra fields, wrong evidence, incomplete/duplicate pairs,
+mixed output and malformed JSON rejected; partial uncertainty remains
+uncertain. Same-slot opt-in adapter fixture runs approved vocabulary
+impact and bound claim application, preserves original native response,
+blocks cross-variant resend; uncertain cannot write; unknown variant
+rejected. No actual provider calls or previous paid-request reruns.
+Five formal services active, no formal deployment/data/permissions changes.
+
+Limitations: provider acceptance of this exact dynamic strict schema and
+semantic benefit untested. Input now includes additional deterministic
+handle catalog and enum schema, so fewer output fields do not guarantee
+lower total token use. Still limited to original discovery semantics,
+does not handle simultaneous dimension/value alias creation for one pair,
+and retains trusted semantic approval and impact boundaries.
+Next: freeze a small fresh paired v1/compact-v1 suite with identical
+underlying data, compare exact disposition, evidence compliance, invalid
+diagnostics, actual input/output tokens and correct abstention; test
+preflight/provider schema before bounded separately authorized calls.
+Do not rerun prior real examples or treat synthetic reference equivalence
+as general model accuracy. Existing successful real cases' isolated
+persistent application remains pending. Production 5b5983bd/v1 default
+frozen, no deployment, migration, permission expansion or per-chat calls.
+Server documentation remains unsynchronized.
