@@ -99,7 +99,9 @@ class Provider:
         if not grant_active(self.grant):raise PermissionError("grant ended")
         if self.count>=12:raise RuntimeError("call budget")
         self.count+=1
-        raw=self.complete_raw(payload(messages))
+        # The existing synchronous role client may own an asyncio.run loop.
+        # Keep it outside Runtime's running event loop; one invocation only.
+        raw=await asyncio.to_thread(self.complete_raw,payload(messages))
         choice=raw["choices"][0];m=choice["message"]
         # A malformed envelope is a terminal invalid decision, not a retry.
         text=m.get("content") if choice.get("finish_reason")=="stop" and not m.get("tool_calls") and m.get("function_call") is None else ""
@@ -155,6 +157,7 @@ def score(root,expected,ref_digest):
         if not path.exists():continue
         r=read(path);assert r["applied"] is False
         if r["status"]!="returned":
+            usage_complete=False
             out.append({"id":c["id"],"transport_uncertain":True,"calls":r["calls"]});continue
         d=r["decision"];f=r["final"];valid=f["status"]=="reply";s=f.get("reply","")
         # Conservative mechanical markers, not full semantic or style scoring.
