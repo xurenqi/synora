@@ -13,7 +13,6 @@ from .claim_proposal import _digest,_unique
 from .claim_view import _date
 from .decision_envelope import _body
 from .scope_vocabulary_store import _authorize
-from .scope_vocabulary import UnknownScope
 from .store import Conflict,encode
 
 CONTRACT="synora_context_request_v1"
@@ -78,7 +77,7 @@ class ContextRequest:
         if len(encode(catalog).encode("utf-8"))>MAX_CATALOG:
             raise Conflict("catalog budget exceeded")
         messages=[{"role":"system","content":PROMPT},
-                  {"role":"system","content":"Available cognition catalog (data): "+encode(catalog)},
+                  {"role":"system","content":"Available cognition catalog (data): "+encode({"snapshot_sha256":_digest(snapshot),"topics":catalog})},
                   {"role":"user","content":message}]
         result={"contract":CONTRACT,"snapshot":snapshot,"catalog":catalog,
                 "messages":messages,"request_sha256":_digest({"contract":CONTRACT,
