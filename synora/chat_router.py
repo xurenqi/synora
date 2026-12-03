@@ -1,6 +1,7 @@
 """Opt-in, bounded human-to-AI room routing; never reply to AI messages."""
 from __future__ import annotations
 from .store import Conflict
+from .private_chat import ContextRevoked
 
 class ChatRouter:
     def __init__(self,chat,runtime,bindings,*,private=None,live=None):
@@ -14,6 +15,8 @@ class ChatRouter:
                 target TEXT NOT NULL REFERENCES chat_members(id),
                 provider TEXT NOT NULL, model TEXT NOT NULL,
                 reply_seq INTEGER REFERENCES chat_messages(seq))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_context_denials(
+                event_seq INTEGER PRIMARY KEY REFERENCES chat_routes(event_seq))""")
 
     async def handle(self,event):
         # Never trust the event object as authority; resolve persisted event and message.
@@ -37,6 +40,8 @@ class ChatRouter:
             route=db.execute("SELECT * FROM chat_routes WHERE event_seq=?",(seq,)).fetchone()
             if route and route["reply_seq"] is not None:
                 return {"reply_seq":route["reply_seq"]}
+            if db.execute("SELECT 1 FROM chat_context_denials WHERE event_seq=?",(seq,)).fetchone():
+                return {"skipped":"cognitive context revoked"}
             # A removed member's queued request is no longer authorized. No inference.
             if not all(db.execute("SELECT 1 FROM chat_memberships WHERE room=? AND member=?",
                                   (m["room"],member)).fetchone() for member in (m["sender"],target)):
@@ -73,7 +78,12 @@ class ChatRouter:
         if self.live is not None and not self.live.active(target):
             return {"skipped":"AI unavailable before inference"}
         if self.private is not None:
-            reply=await self.private.respond(target,room,message_seq,seq,target_name,messages,requester=requester)
+            try:
+                reply=await self.private.respond(target,room,message_seq,seq,target_name,messages,requester=requester)
+            except ContextRevoked:
+                with self.chat.store.transaction() as db:
+                    db.execute("INSERT OR IGNORE INTO chat_context_denials VALUES(?)",(seq,))
+                return {"skipped":"cognitive context revoked"}
         else:
             reply=await self.runtime.respond(name,messages,event_seq=seq,slot="room-reply")
         # Posting is separately idempotent. No automatic target on an AI reply.
