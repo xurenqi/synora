@@ -53,7 +53,66 @@ class ChatObservationQueue:
                 status TEXT NOT NULL CHECK(status IN ('pending','admitted','expired','revoked','rejected')),
                 feedback_seq INTEGER UNIQUE REFERENCES events(seq), principal TEXT,
                 reason TEXT)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS chat_cognition_resets(
+                request_key TEXT PRIMARY KEY, target TEXT NOT NULL REFERENCES blocks(id),
+                policy_hash TEXT NOT NULL, revision INTEGER NOT NULL,
+                chat_boundary INTEGER NOT NULL, event_seq INTEGER UNIQUE NOT NULL REFERENCES events(seq),
+                UNIQUE(target,revision))""")
         worker.dynamic_authorize=self.authorize
+
+    def _checkpoint(self,db):
+        return db.execute("""SELECT * FROM chat_cognition_resets WHERE target=?
+                             ORDER BY revision DESC LIMIT 1""",(self.admission.target,)).fetchone()
+
+    def _boundary(self,db):
+        reset=self._checkpoint(db)
+        return max(self.after,reset["chat_boundary"]) if reset else self.after
+
+    def reset(self,request_key):
+        """Explicit trusted reset, never replays or erases historical evidence."""
+        if self.choices is None or not isinstance(request_key,str) or not _ID.fullmatch(request_key):
+            raise ValueError("explicit authorized reset key required")
+        if not self.choices.available(self.room,self.human):
+            raise PermissionError("private two-member room required")
+        with self.store.transaction() as db:
+            previous=db.execute("SELECT * FROM chat_cognition_resets WHERE request_key=?",(request_key,)).fetchone()
+            if previous:
+                if previous["target"]!=self.admission.target or previous["policy_hash"]!=self.policy_hash:
+                    raise Conflict("reset key belongs to another scope")
+                return self._reset_receipt(previous)
+            if db.execute("""SELECT 1 FROM events e
+                LEFT JOIN cognitive_experiments x ON x.event_seq=e.seq
+                LEFT JOIN event_deliveries d ON d.seq=e.seq AND d.consumer='cognitive-feedback-v1'
+                WHERE e.topic='cognition.feedback.requested'
+                  AND (x.receipt IS NULL OR d.status IS NULL OR d.status!='done'
+                    OR EXISTS(SELECT 1 FROM model_calls m WHERE m.event_seq=e.seq AND m.status!='done'))
+                LIMIT 1""").fetchone():
+                raise Conflict("unresolved feedback; reset refused")
+            target=self.admission.target
+            old=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(target,)).fetchone())
+            if old["kind"]!="state":
+                raise Conflict("reset requires a state block")
+            with self.chat.store.transaction(write=False) as public:
+                self.choices._scope(public,self.room,self.human,self.identity)
+                boundary=max(self.after,public.execute("SELECT coalesce(max(seq),0) FROM events").fetchone()[0])
+            # The clean checkpoint, invalidation of pending intake and audit row
+            # commit together. Old evidence and all call receipts stay unchanged.
+            db.execute("UPDATE blocks SET body='',attrs='{}',revision=revision+1,updated=? WHERE id=?",
+                       (time.time(),target))
+            block=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(target,)).fetchone())
+            self.store._revision(db,block,"operator:cognition-reset")
+            db.execute("""UPDATE chat_observation_intake SET status='revoked',reason='state_reset'
+                WHERE status='pending' AND chat_event<=?""",(boundary,))
+            event=self.store._event(db,"cognition.chat.reset",{"target":target,
+                "revision":block["revision"],"chat_boundary":boundary,"policy_hash":self.policy_hash},"operator")
+            db.execute("INSERT INTO chat_cognition_resets VALUES(?,?,?,?,?,?)",
+                       (request_key,target,self.policy_hash,block["revision"],boundary,event))
+            return self._reset_receipt(db.execute("SELECT * FROM chat_cognition_resets WHERE request_key=?",(request_key,)).fetchone())
+
+    @staticmethod
+    def _reset_receipt(row):
+        return {"status":"reset","revision":row["revision"],"chat_boundary":row["chat_boundary"],
+                "event_seq":row["event_seq"]}
 
     def _source(self,seq):
         if type(seq) is not int or seq<=self.after:
@@ -111,6 +170,8 @@ class ChatObservationQueue:
                 if old["policy_hash"]!=self.policy_hash:
                     raise Conflict("intake policy changed")
                 return self._receipt(old)
+            if seq<=self._boundary(db):
+                return {"status":"ignored","reason":"before_reset_boundary"}
             msg,reason=self._source(seq)
             if msg is None:
                 return {"status":"ignored","reason":reason}
@@ -142,7 +203,9 @@ class ChatObservationQueue:
                 return None
             seq=row["chat_event"]
             reason=None
-            if row["policy_hash"]!=self.policy_hash:
+            if seq<=self._boundary(db):
+                status,reason="revoked","state_reset"
+            elif row["policy_hash"]!=self.policy_hash:
                 status,reason="revoked","policy_changed"
             elif time.time()>=row["expires"]:
                 status,reason="expired","expired_source"
@@ -179,7 +242,7 @@ class ChatObservationQueue:
         with self.store.transaction(write=False) as db:
             row=db.execute("SELECT * FROM chat_observation_intake WHERE feedback_seq=?",(event["seq"],)).fetchone()
             if (row is None or row["status"]!="admitted" or row["policy_hash"]!=self.policy_hash
-                or time.time()>=row["expires"]):
+                or row["chat_event"]<=self._boundary(db) or time.time()>=row["expires"]):
                 return False
             if self.choices is not None and self._state_for_scope(db) is None:
                 return False
@@ -212,25 +275,31 @@ class ChatObservationQueue:
         """An initially empty target whose revisions all derive from this policy."""
         key=self.admission.target
         block=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(key,)).fetchone())
-        initial=db.execute("SELECT snapshot FROM revisions WHERE block_id=? AND revision=1",(key,)).fetchone()
+        reset=self._checkpoint(db)
+        if reset and reset["policy_hash"]!=self.policy_hash:return None
+        base=reset["revision"] if reset else 1
+        if base>block["revision"]:return None
+        initial=db.execute("SELECT snapshot,actor FROM revisions WHERE block_id=? AND revision=?",(key,base)).fetchone()
         if initial is None:return None
         first=json.loads(initial["snapshot"])
+        if reset and initial["actor"]!="operator:cognition-reset":return None
         if first["kind"]!="state" or first["body"] or first["attrs"]:
             return None
-        if block["revision"]==1:return block
+        if block["revision"]==base:return block
         rows=db.execute("""SELECT i.chat_event,i.policy_hash,x.receipt FROM chat_observation_intake i
             JOIN cognitive_experiments x ON x.event_seq=i.feedback_seq
             WHERE json_extract(x.receipt,'$.status')='applied'
-              AND json_extract(x.receipt,'$.block')=?""",(key,)).fetchall()
+              AND json_extract(x.receipt,'$.block')=?
+              AND json_extract(x.receipt,'$.revision')>?""",(key,base)).fetchall()
         revisions=set()
         for row in rows:
             revision=json.loads(row["receipt"])["revision"]
-            if (row["policy_hash"]!=self.policy_hash or not self.choices.selected(row["chat_event"])
+            if (row["chat_event"]<=self._boundary(db) or row["policy_hash"]!=self.policy_hash or not self.choices.selected(row["chat_event"])
                 or revision in revisions):
                 return None
             revisions.add(revision)
         # Never inject a manual or unrelated policy's update, even if a later model overwrote it.
-        if revisions!=set(range(2,block["revision"]+1)):
+        if revisions!=set(range(base+1,block["revision"]+1)):
             return None
         return block
 
@@ -239,7 +308,7 @@ class ChatObservationQueue:
         if self.choices is None or not self.choices.context_allowed(room,human,target,message_seq):
             return None
         block=self._state_for_scope(db)
-        if block is None or block["revision"]==1:return None
+        if block is None or not block["body"] and not block["attrs"]:return None
         result={k:block[k] for k in ("id","kind","body","revision")}
         if len(encode(result).encode("utf-8"))>4096:
             return None
