@@ -3126,3 +3126,39 @@ confirmed in this turn; formal release remains frozen.
 Next: preserve existing receipts and recover only through a supported,
 authorized execution path. If the original source expires, close it
 under existing boundary; do not extend TTL or resend completed reply.
+
+
+## Detached native capability contract checks — 2026-12-04
+
+Owner review proposal 977bd555d6f6be330887831eee4d78d097ec6ff1.
+Pure candidate synora/native_transport_contract_review.py, final
+56fd94ca781b5f610cc6c672581f2e7de226c728, blob
+72ab364ce5692b2c2c3a9f51b93e7d01182fd405; tests blob
+f3063f6195ce0eb256782af90a72801d50c8dccc. Exact request check
+uses existing trusted case/request builder and bounded UTF-8 JSON,
+duplicate key/nonfinite rejection and canonical key order comparison
+that distinguishes boolean and numeric types. Returns reconstructed
+request, not caller-owned object. Trusted case and variant must be
+supplied independently; this is not source authentication or a grant.
+Result inspection reuses existing native decoder and numeric usage,
+retains invalid vs no_change distinction, produces proposal data only,
+explicitly not applied or semantically evaluated. No endpoint,
+transport, credential access, registration, dispatch or permission
+changes. Existing gateway and native application unchanged.
+
+Actual isolated task efc927a2-3c5c-42bf-b160-d6e0c0015e96 exit0,
+workspace /home/ubuntu/synora-native-contract-review.ZDteYZ:
+9 new pure synthetic tests (0.011s), 9 original native contract tests
+(0.005s), 18/18. Verified reconstruction, parameter/schema/prompt/
+observation/scope/variant substitution refusal, invalid JSON bounds,
+duplicates, numeric usage allowlisting, invalid/no-change distinction
+and no implicit approval. Five formal services active. Zero real API
+calls. No work on the outstanding original trial or previous blocked
+maintenance. No authorization, peer, grant, production transport or
+restart acceptance established by these tests.
+
+Remaining gate: separately reviewed owner capability and supported
+release; do not register or activate a route to achieve the blocked
+maintenance effect. No new protocol iterations required by this
+result. Original source TTL unchanged; prior lifecycle receipt is
+historical. Formal release frozen, no deployment.
