@@ -128,8 +128,13 @@ def main():
     commands=parser.add_mutually_exclusive_group()
     commands.add_argument("--feedback-request",help="Trusted JSON file: persist one approved feedback event, no inference")
     commands.add_argument("--feedback-status",type=int,metavar="EVENT_SEQ",help="Report specific private feedback delivery status, no inference")
+    commands.add_argument("--feedback-observation",type=int,metavar="EVENT_SEQ",
+                          help="Trusted producer: admit one persisted observation, no inference")
+    parser.add_argument("--observation-policy",help="Explicit trusted JSON admission policy")
     args=parser.parse_args()
-    if (args.feedback_request or args.feedback_status is not None) and (args.initialize or args.follow):
+    if (args.feedback_observation is None)!=(args.observation_policy is None):
+        parser.error("observation event and policy are required together")
+    if (args.feedback_request or args.feedback_status is not None or args.feedback_observation is not None) and (args.initialize or args.follow):
         parser.error("feedback administration cannot initialize or follow")
     if args.max_events<1:
         parser.error("max-events must be positive")
@@ -158,12 +163,17 @@ def run_configured(args,parser):
         print(json.dumps(activation.initialize(consumer,config)),flush=True)
         return
     activation.require(consumer,config)
-    if args.feedback_request or args.feedback_status is not None:
+    if args.feedback_request or args.feedback_status is not None or args.feedback_observation is not None:
         feedback=getattr(router,"feedback",None)
         if feedback is None:
             parser.error("feedback is not explicitly configured")
         if args.feedback_status is not None:
             print(json.dumps(feedback.status(args.feedback_status)),flush=True)
+        elif args.feedback_observation is not None:
+            from .observation_admission import ObservationAdmission
+            with Path(args.observation_policy).open(encoding="utf-8") as f:
+                policy=json.load(f)
+            print(json.dumps(ObservationAdmission(feedback,policy).admit(args.feedback_observation)),flush=True)
         else:
             with Path(args.feedback_request).open(encoding="utf-8") as f:
                 request=json.load(f)
