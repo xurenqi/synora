@@ -2384,3 +2384,62 @@ changes, permission expansion or new subsystem. Five synthetic cases,
 one model sample each, lexical markers only; no natural conversation
 or DeepSeek comparison, no accuracy generalization. Formal
 5b5983bd/v1 remains frozen. Server-side documentation unsynchronized.
+
+
+## Compact key/scope handle retrieval — 2026-12-03
+
+Following the five-case Qwen failure, introduce a genuinely distinct
+detached wire rather than accepting or silently repairing invalid v1.
+Optional exact key filter before existing scope selection:
+cf5f3cda927d5323cdde353148ea81986a452490, blob
+48f8293963e8aced6fe0fa5b26891780aa91c160. Default unchanged.
+HandleContextRequest in synora/claim_context_handles.py
+68afb1728277c942261edc6933232cb6932361f3, blob
+1f888311d84c966cad22ed4a932becd5d4123b0c. Catalog active logical keys
+and key-specific canonical scope choices, deterministic k/s handles,
+no claim bodies. Only dimensions used in normalized active records
+offered, with existing canonical values; at most 32 keys, 256 scope
+handles, 8192-byte catalog. Exact disjoint reply+remember or lookup
+with 1–4 distinct offered key IDs and per-key scope choice IDs.
+Missing scope remains unresolved, duplicate dimensions and cross-key
+handles refused, no model-selected time/target/authority, no fuzzy
+repair. Filter complete selected key group BEFORE existing scope
+selection, retain all histories/overrides within it. Combined projection
+8192-byte cap, exact snapshot pin and finish recheck retained. Prompt
+direct reply first for self-contained requests/corrections/temporary
+instructions; semantic choice remains model judgment. No new table,
+transport, provider, production registration or automatic retention.
+
+Initial test job d871946f-2a85-478c-971f-3b9e06ef2901 failed exit1:
+three tests passed, five errors due to test-only choice helper shadowed
+by reused ChatChoices instance. Consulted operation experience database,
+renamed helper only (no assertion/core changes), final test source
+09090563d1b29ed8d2b25f36242340d41727bd67, blob
+bffefde0abebd3d4775415b519d84aea5664fbca.
+Isolated job d3c29888-781f-4ad1-8d7c-3c3aaf15dc00 succeeded exit0,
+workspace /home/ubuntu/synora-context-handles.7Sh8fs. Eight new tests
+1.243s; five original scoped context regressions 0.733s; ten original
+on-demand regressions 1.606s; 23/23 total. Verify correct specific/default
+selection, unrelated same-topic key omitted, missing scope blocked only
+for requested key, multiple keys in same topic, invalid/duplicate/
+contradictory handles, old wire unchanged, budget, authorization,
+snapshot/reopen, correction/temporary reply advisory only, final lookup
+refusal. Five services active, zero external API, no formal data,
+configuration or permission changes. No real model semantic performance
+claim; compact handles do not guarantee correct relevance/scope choice.
+The catalog budget can fail closed on large state; metadata still has
+input cost; no general natural-language routing or current-turn
+semantic enforcement. Previous C01–C06 results preserved.
+
+Next: freeze a small genuinely new synthetic holdout for comparing the
+old and compact key/scope wire with matched state/message, preferably
+only if meaningful decision utility is expected; measure first decision
+validity, exact requested key/scope, direct reply for self-contained
+messages, uncertainty, temporary override/remember, second-call count,
+retrieved irrelevant keys and final answer. Preflight offline; live
+bounded calls require separate explicit authorization and existing
+supported transport. No repeat of C01–C06, no provider changes or
+loosening validation. Consider simpler one-pass bounded context as
+alternative if model-directed lookup remains unreliable. Do not continue
+adding protocol layers for their own sake. Production 5b5983bd/v1 frozen;
+no deployment, migration or permission expansion; server docs unsynced.
