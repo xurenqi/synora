@@ -217,7 +217,9 @@ def run_configured(args,parser):
         router.autonomy=Autonomy(choices)
         choices.autonomy=router.autonomy
         router.private.autonomy=router.autonomy
-        if live is not None:live.source_policy=choices.policy_hash
+        if live is not None:
+            live.source_policy=choices.policy_hash
+            live.autonomy_capable=True
     if args.reset_chat_cognition is not None:
         print(json.dumps(router.chat_observations.reset(args.reset_chat_cognition)),flush=True)
         return
