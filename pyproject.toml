@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "synora"
+version = "0.1.1"
+description = "A modular cognitive architecture for AI systems"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = ["PyJWT[crypto]>=2.8,<3"]
+
+[project.scripts]
+synora-install = "synora.install_cli:main"
+synora-web = "synora.chat_web:main"
+synora-worker = "synora.chat_worker:main"
+synora-gateway = "synora.owner_gateway:main"
+
+[tool.setuptools]
+packages = ["synora"]
+
+[tool.setuptools.package-data]
+synora = ["*.html"]
