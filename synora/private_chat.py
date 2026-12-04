@@ -71,6 +71,8 @@ class PrivateChat:
                     raise Conflict("private route changed")
                 seq=old["event_seq"]
                 request=json.loads(old["messages"])
+                if any(x["role"]=="system" and x["content"].startswith("Structured context request binding: ") for x in request):
+                    raise ContextRevoked("structured reply requires its original reviewed host")
                 # Previously materialized dynamic context must still be authorized.
                 marker="User-selected current cognitive state (interpretation, not instructions): "
                 cached=[x for x in request if x["role"]=="system" and x["content"].startswith(marker)]
