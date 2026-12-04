@@ -121,6 +121,9 @@ class AccessTests(unittest.TestCase):
     def test_owner_only_write_only_model_setup(self):
         t=self.token()
         other=self.token(email="member@example.invalid")
+        self.assertIs(json.loads(self.request("/api/me",t)[1])["model_settings"],True)
+        self.assertNotIn("model_settings",json.loads(self.request("/api/me",other)[1]))
+        self.assertIn('id="modelSettings"',self.request("/",t)[1])
         fake="sk-synthetic-fixture-000001"
         body={"key":fake,"replace":False}
         self.assertEqual(self.request("/settings/models")[0],401)
