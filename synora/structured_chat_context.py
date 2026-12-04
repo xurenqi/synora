@@ -22,12 +22,16 @@ class _QueueContext(ScopedClaimContext):
 
     def _read(self, db, **kwargs):
         # Check intake provenance in the same snapshot as the projection.
+        self.queue._check_intake_mode(db)
         self.queue._state(db)
         return super()._read(db, **kwargs)
 
 
 class _QueueLookup(HandleContextRequest):
     def _prepare(self, db, message, at, authorize):
+        if authorize() is not True:
+            raise PermissionError("context permission required")
+        self.context.queue._check_intake_mode(db)
         self.context.queue._state(db)
         return super()._prepare(db, message, at, authorize)
 
