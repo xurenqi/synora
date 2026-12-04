@@ -103,7 +103,7 @@ class FreshStructuredHost(StructuredHost):
             raise Conflict("fresh activation baseline differs")
         spaces = CognitiveSpaces(chat, config["cognition"]["root"])
         with spaces._open(ident).transaction(write=False) as db:
-            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('structured_cutover_v1','legacy_chat_observation_intake_v1')").fetchone():
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('structured_cutover_v1','chat_observation_intake_legacy_v1')").fetchone():
                 raise Conflict("legacy migration data not permitted in fresh startup")
             head = db.execute("SELECT identity,genesis_sha256 FROM scope_vocabulary_head_v1 WHERE singleton=1").fetchone()
             if head is None or tuple(head) != (ident, d["vocabulary_head"]):
