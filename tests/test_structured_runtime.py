@@ -141,3 +141,34 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(before,[dict(r) for r in db.execute("SELECT * FROM chat_observation_intake")])
         self.assertEqual(self.cap.get(old)["revision"],1)
         self.assertEqual(self.cap.get(self.target)["revision"],1)
+
+        from synora.structured_cutover import stage_cutover, rollback_unused_cutover
+        from synora.claim_chat_intake import ClaimChatIntake
+        from synora.chat_choices import ChatChoices
+        kwargs={"new_target":self.target,"vocabulary":self.v,
+                "services_stopped":True,"approved":True,"authorize":fixture.yes}
+        with self.assertRaises(Conflict):
+            stage_cutover(legacy,review_digest="wrong",**kwargs)
+        staged=stage_cutover(legacy,review_digest=plan["review_digest"],**kwargs)
+        self.assertEqual(staged["state"],"staged")
+        with legacy.store.transaction(write=False) as db:
+            self.assertEqual(before,[dict(r) for r in db.execute(
+                "SELECT * FROM chat_observation_intake_legacy_v1")])
+            self.assertEqual(db.execute("SELECT count(*) FROM chat_observation_intake").fetchone()[0],0)
+        with self.assertRaises(Conflict):
+            legacy.capture(event["seq"])
+        boundary=plan["chat_boundary"]
+        choices=ChatChoices(self.chat,{**self.choice_policy,"after_chat_event":boundary},self.ai)
+        current=ClaimChatIntake(self.chat,self.spaces,{**self.policy,"after_chat_event":boundary},
+                                choices=choices,vocabulary=self.v)
+        self.assertIsNone(current.next_review())
+        self.assertEqual(current.capture(event["seq"])["status"],"ignored")
+        result=rollback_unused_cutover(legacy,review_digest=plan["review_digest"],
+                    services_stopped=True,approved=True,authorize=fixture.yes)
+        self.assertEqual(result["state"],"rolled_back")
+        with legacy.store.transaction(write=False) as db:
+            self.assertEqual(before,[dict(r) for r in db.execute("SELECT * FROM chat_observation_intake")])
+            self.assertEqual(db.execute("SELECT status FROM structured_cutover_v1").fetchone()[0],"rolled_back")
+        self.assertEqual(legacy.capture(event["seq"])["status"],"expired")
+        with self.assertRaises(Conflict):
+            current.capture(event["seq"])
