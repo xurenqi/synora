@@ -174,6 +174,9 @@ class FreshBaseTests(unittest.TestCase):
             queue.infer_native(event, synthetic, authorize=lambda: False)
         self.assertEqual(calls, [])
         self.assertEqual(queue.infer_native(event, synthetic, authorize=allow)["status"], "done")
+        chat, choices, queue = open_queue()
+        self.assertEqual(queue.infer_native(event, synthetic, authorize=allow)["status"], "cached")
+        self.assertEqual(len(calls), 1)
         preview = queue.preview_native(event)
         with self.assertRaises(PermissionError):
             queue.apply_native(event, preview["vocabulary_review_digest"], approved=False)
@@ -182,7 +185,9 @@ class FreshBaseTests(unittest.TestCase):
         self.assertEqual(committed["status"], "applied")
         self.assertEqual(queue.publish_outcomes(), 1)
         chat, choices, queue = open_queue()
-        self.assertEqual(queue.infer_native(event, synthetic, authorize=allow)["status"], "cached")
+        self.assertEqual(queue.native_status(event)["terminal"], "applied")
+        with self.assertRaises(PermissionError):
+            queue.infer_native(event, synthetic, authorize=allow)
         self.assertEqual(len(calls), 1)
         self.assertEqual(queue.apply_native(event, preview["vocabulary_review_digest"], approved=True),
                          committed)
