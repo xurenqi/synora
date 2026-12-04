@@ -37,7 +37,7 @@ class BusinessAccessIdentity(AccessIdentity):
             raise PermissionError("business identity denied") from None
         identity = super().authenticate(headers)
         try:
-            if (identity["id"] not in self.website.members.values()
+            if (self.website.members.get(claims["email"].casefold()) != identity["id"]
                     or self.authorize(dict(identity)) is not True):
                 raise PermissionError("business authorization required")
         except Exception:
