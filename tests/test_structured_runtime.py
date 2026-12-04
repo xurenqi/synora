@@ -102,7 +102,7 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 infer.assert_called_once()
         self.assertEqual(self.cap.get(self.target)["revision"],1)
 
-    async def _cutover_fixture(self, *, use_new=False):
+    async def _cutover_fixture(self, *, use_new=False, host_config=None):
         from synora.chat_observation import ChatObservationQueue
         from synora.feedback import FeedbackWorker
         from synora.chat_activation import Activation, CONSUMER
@@ -119,7 +119,7 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.choices.select(self.room,self.human,msg["seq"])
         self.assertEqual(legacy.capture_selected()["status"],"pending")
         Activation(self.chat.store).initialize(EventConsumer(self.chat.store,CONSUMER),
-                                               {"fixture":"cutover"})
+                                               host_config if host_config is not None else {"fixture":"cutover"})
         def preview():
             return preview_cutover(legacy,new_target=self.target,vocabulary=self.v,
                                    services_stopped=True,authorize=fixture.yes)
@@ -158,6 +158,8 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(Conflict):
             legacy.capture(event["seq"])
         boundary=plan["chat_boundary"]
+        if host_config is not None:
+            return plan,legacy
         choices=ChatChoices(self.chat,{**self.choice_policy,"after_chat_event":boundary},self.ai)
         current=ClaimChatIntake(self.chat,self.spaces,{**self.policy,"after_chat_event":boundary},
                                 choices=choices,vocabulary=self.v)
