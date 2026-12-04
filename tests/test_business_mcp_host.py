@@ -102,3 +102,43 @@ class BusinessHostTests(unittest.TestCase):
                         "synora_status",{}))["id"],self.member)
                     self.policy.write_text(json.dumps({**self.config,"origin":"https://other.invalid"}))
                     self.assertEqual(self.rpc(client,token,"synora_status",{}).status_code,401)
+
+    def test_message_admission_and_deduplication(self):
+        self.configure()
+        # Synthetic worker readiness, original Chat and ChatChoices contracts.
+        from synora.chat_choices import ChatChoices
+        from synora.chat_live import AIUnavailable
+        from types import SimpleNamespace
+        live=SimpleNamespace(store=self.chat.store,
+            member_ready=lambda member: member==self.ai,
+            cognition_ready=lambda db,target,policy_hash: target==self.ai,
+            autonomy_ready=lambda db,target,policy_hash: False)
+        def admit(db,target):
+            if target!=self.ai:
+                raise AIUnavailable("fixture target unavailable")
+        live.admit=admit
+        choices=ChatChoices(self.chat,{"room":self.room,"human":self.member,
+            "after_chat_event":0,"principals":["fixture"]},self.ai,
+            admit=lambda db,target,policy_hash:admit(db,target))
+        with patch("synora.business_host.read_source_policy",self.read_fixture), \
+             patch("synora.business_grants.read_source_policy",self.read_fixture):
+            with business_host(self.access,website_origin=self.origin,
+                policy_path=self.policy,live=live,choices=choices) as app:
+                with TestClient(app,base_url=self.business_origin) as client:
+                    token=self.token(aud=["b"*64])
+                    payload={"room":self.room,"target":self.ai,
+                        "body":"isolated message","request_id":"c"*32,
+                        "use_cognition":True}
+                    first=self.result(self.rpc(client,token,"synora_send",payload))
+                    again=self.result(self.rpc(client,token,"synora_send",payload))
+                    self.assertEqual(first["seq"],again["seq"])
+                    self.assertEqual(len(self.chat.history(self.room,self.member)),1)
+                    self.assertTrue(self.rpc(client,token,"synora_send",
+                        {**payload,"body":"changed"}).json()["result"]["isError"])
+                    self.assertTrue(self.rpc(client,token,"synora_send",
+                        {**payload,"use_cognition":False}).json()["result"]["isError"])
+                    self.assertEqual(len(self.chat.history(self.room,self.member)),1)
+                    self.write_grants(self.second)
+                    self.assertEqual(self.rpc(client,token,"synora_send",
+                        {**payload,"request_id":"d"*32}).status_code,401)
+                    self.assertEqual(len(self.chat.history(self.room,self.member)),1)
