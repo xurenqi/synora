@@ -102,7 +102,7 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
                 infer.assert_called_once()
         self.assertEqual(self.cap.get(self.target)["revision"],1)
 
-    async def test_cutover_preflight_preserves_legacy_history(self):
+    async def _cutover_fixture(self, *, use_new=False):
         from synora.chat_observation import ChatObservationQueue
         from synora.feedback import FeedbackWorker
         from synora.chat_activation import Activation, CONSUMER
@@ -163,6 +163,32 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
                                 choices=choices,vocabulary=self.v)
         self.assertIsNone(current.next_review())
         self.assertEqual(current.capture(event["seq"])["status"],"ignored")
+        if use_new:
+            from synora.chat_worker import serve
+            from synora.chat_router import ChatRouter
+            from synora.private_chat import PrivateChat
+            from synora.runtime import Runtime
+            # Reuse the original worker, not the one-pass research fixture.
+            provider=self.model
+            rt=Runtime(self.chat.store);rt.register_provider(provider)
+            private=PrivateChat(self.chat,{self.ai:"mock"},{"mock":provider},
+                                {"root":str(self.root/"private"),"rooms":{}})
+            router=ChatRouter(self.chat,rt,{self.ai:"mock"},private=private)
+            router.chat_observations=current
+            fresh,message=self.send("新版合成记录")
+            choices.select(self.room,self.human,message["seq"])
+            provider.output="收到"
+            consumer=EventConsumer(self.chat.store,CONSUMER)
+            await serve(consumer,router,max_events=30)
+            self.assertEqual(current.next_review()["chat_event"],fresh["seq"])
+            with self.assertRaises(Conflict):
+                rollback_unused_cutover(legacy,review_digest=plan["review_digest"],
+                            services_stopped=True,approved=True,authorize=fixture.yes)
+            with legacy.store.transaction(write=False) as db:
+                self.assertEqual(before,[dict(r) for r in db.execute(
+                    "SELECT * FROM chat_observation_intake_legacy_v1")])
+                self.assertEqual(db.execute("SELECT count(*) FROM chat_observation_intake").fetchone()[0],1)
+            return
         result=rollback_unused_cutover(legacy,review_digest=plan["review_digest"],
                     services_stopped=True,approved=True,authorize=fixture.yes)
         self.assertEqual(result["state"],"rolled_back")
@@ -172,3 +198,56 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(legacy.capture(event["seq"])["status"],"expired")
         with self.assertRaises(Conflict):
             current.capture(event["seq"])
+
+
+    async def test_cutover_preflight_preserves_legacy_history(self):
+        await self._cutover_fixture()
+
+    async def test_existing_worker_admits_new_record_and_refuses_unused_rollback(self):
+        await self._cutover_fixture(use_new=True)
+
+    async def test_structured_reply_direct_cached_and_ordinary_path_refused(self):
+        from synora.structured_reply import respond_with_claims
+        from synora.private_chat import PrivateChat,ContextRevoked
+        event=self.context_message("你好",permitted=True)
+        self.model.output={"reply":"你好。","remember":False}
+        async def run():
+            return await respond_with_claims(self.private,self.queue,event,
+                identity=self.owner(),authorize=fixture.yes)
+        self.assertEqual((await run()).text,"你好。")
+        self.assertEqual((await run()).text,"你好。")
+        self.assertEqual(len(self.model.calls),1)
+        with self.queue.store.transaction(write=False) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM model_calls WHERE slot='room-reply'").fetchone()[0],1)
+        source=self.chat.store.events(after=event-1,limit=1)[0]["payload"]["message_seq"]
+        with self.assertRaises(ContextRevoked):
+            await PrivateChat.respond(self.private,self.ai,self.room,source,event,"AI",[],
+                                      requester=self.human)
+        self.assertEqual(len(self.model.calls),1)
+
+    async def test_structured_reply_two_calls_and_no_repeat(self):
+        from synora.structured_reply import respond_with_claims
+        e,_,_=await self.task("以后报告使用CSV。")
+        def complete(payload):
+            data=json.loads(payload["messages"][1]["content"])
+            return fixture.response([{"op":"add","claim":{
+                "key":"format","topic":"reports","text":"报告使用CSV。",
+                "epistemic":"stated","conditions":[],"from":data["at"],"until":""}}])
+        self.queue.infer_native(e["seq"],complete,authorize=fixture.yes)
+        p=self.queue.preview_native(e["seq"])
+        self.queue.apply_native(e["seq"],p["vocabulary_review_digest"],approved=True)
+        event=self.context_message("报告格式是什么？",permitted=True)
+        before=len(self.model.calls)
+        self.model.output={"lookup":[{"key":"k1","scope":[]}]}
+        def hook():
+            if len(self.model.calls)==before+2:
+                self.model.output={"reply":"CSV。","remember":False}
+        self.model.hook=hook
+        async def run():
+            return await respond_with_claims(self.private,self.queue,event,
+                identity=self.owner(),authorize=fixture.yes)
+        self.assertEqual((await run()).text,"CSV。")
+        self.assertNotIn("报告使用CSV。",json.dumps(self.model.calls[before],ensure_ascii=False))
+        self.assertIn("报告使用CSV。",json.dumps(self.model.calls[before+1],ensure_ascii=False))
+        self.assertEqual((await run()).text,"CSV。")
+        self.assertEqual(len(self.model.calls),before+2)
