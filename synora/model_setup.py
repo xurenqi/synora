@@ -110,6 +110,47 @@ class ModelSetup:
         return ExistingClientProvider("deepseek-existing",MODEL,ENDPOINT,
                                       self._complete,max_tokens=max_tokens,structured=structured)
 
+    def native_completion(self,case,*,identity,authorize,allow_network=False,
+                          prompt_variant="v1"):
+        """Candidate for the separately authorized independent model release.
+
+        Trusted host only: identity must come from verified owner authentication,
+        and authorize must check the current dedicated inference permission.
+        Saving a key is not inference permission. No implicit activation.
+        Use only Synora's independently owner-provisioned configuration.
+        """
+        from .independent_native_client import bind_completion
+        from .independent_native_wire import ENDPOINT as native_endpoint, MAX_RESPONSE_BYTES
+
+        if (allow_network is not True or not isinstance(identity,dict)
+            or not self.authorized(identity) or not callable(authorize)
+            or authorize() is not True):
+            raise PermissionError("explicit independent owner inference authorization required")
+        if not self.status()["configured"]:
+            raise PermissionError("independent DeepSeek is not configured")
+
+        def allowed():
+            return self.authorized(identity) and authorize() is True
+
+        def exchange(wire):
+            # Only the fixed, source-bound codec can call this closure.
+            if not allowed():
+                raise PermissionError("independent inference authorization revoked")
+            req=Request(native_endpoint,data=wire,
+                        headers={"Authorization":"Bearer "+self._credential(),
+                                 "Content-Type":"application/json"},method="POST")
+            if not allowed():
+                raise PermissionError("independent inference authorization revoked")
+            try:
+                with build_opener(ProxyHandler({}),NoRedirect()).open(req,timeout=30) as response:
+                    return response.read(MAX_RESPONSE_BYTES+1)
+            except Exception:
+                # A network exception has unknown provider effect. The existing
+                # ledger records uncertainty; never retry or return raw errors.
+                raise RuntimeError("independent native transport failed") from None
+
+        return bind_completion(case,exchange,authorize=allowed,prompt_variant=prompt_variant)
+
     def _complete(self,request):
         payload=dict(request)
         payload["model"]=MODEL
