@@ -120,3 +120,84 @@ class FreshBaseTests(unittest.TestCase):
             with self.assertRaisesRegex(Conflict, "reviewed staged cutover required"):
                 StructuredHost(chat, config, live, setup, self.root / "unused-host.json")
         self.assertEqual(spaces.bind(r["ai"], "read-only").get(r["target"])["revision"], 1)
+
+    def test_fresh_database_review_and_reopen_lookup(self):
+        # Pure offline component integration. No StructuredHost, service,
+        # release receipt, production grants or real provider invocation.
+        import json
+        from synora.chat_choices import ChatChoices
+        from synora.claim_chat_intake import ClaimChatIntake
+        from synora.structured_chat_context import BoundClaimLookup
+        from test_claim_native_application import response
+        r = self.prepare()
+        human, ai, room = r["human"], r["ai"], r["room"]
+        owner = {"kind": "human", "id": human}
+        allow = lambda: True  # Synthetic reviewer only.
+        chat = Chat(Store(r["chat_db"]))
+        spaces = CognitiveSpaces(chat, r["private_root"])
+        vocabulary = VocabularyStore(spaces, ai)
+        spec = {"reports": {}}
+        vocabulary.initialize(spec, VocabularyHistory(ai, spec).head(),
+                              approved=True, authorize=allow)
+        policy = {"room": room, "human": human, "after_chat_event": 0,
+                  "target": r["target"], "max_input_bytes": 8192,
+                  "ttl_seconds": 3600, "max_pending": 8, "max_message_bytes": 2048}
+        choice_policy = {"room": room, "human": human, "after_chat_event": 0,
+                         "principals": ["mock"]}
+        def open_queue():
+            new_chat = Chat(Store(r["chat_db"]))
+            new_spaces = CognitiveSpaces(new_chat, r["private_root"])
+            choices = ChatChoices(new_chat, choice_policy, ai)
+            queue = ClaimChatIntake(new_chat, new_spaces, policy, choices=choices,
+                                   vocabulary=VocabularyStore(new_spaces, ai))
+            return new_chat, choices, queue
+        chat, choices, queue = open_queue()
+        def event_for(message):
+            return next(e["seq"] for e in chat.store.events()
+                        if e["topic"] == "chat.message"
+                        and e["payload"]["message_seq"] == message["seq"])
+        self.assertIsNone(queue.next_review())
+        first = chat.send(room, human, "以后报告使用CSV。", "fresh-source", target=ai)
+        event = event_for(first)
+        choices.select(room, human, first["seq"])
+        self.assertEqual(queue.capture_selected()["status"], "pending")
+        self.assertEqual(queue.drain_one()["status"], "admitted")
+        self.assertEqual(queue.next_review()["input"]["claims"], [])
+        calls = []
+        def synthetic(payload):
+            calls.append(payload)
+            data = json.loads(payload["messages"][1]["content"])
+            return response([{"op": "add", "claim": {
+                "key": "format", "topic": "reports", "text": "报告使用CSV。",
+                "epistemic": "stated", "conditions": [], "from": data["at"], "until": ""}}])
+        with self.assertRaises(PermissionError):
+            queue.infer_native(event, synthetic, authorize=lambda: False)
+        self.assertEqual(calls, [])
+        self.assertEqual(queue.infer_native(event, synthetic, authorize=allow)["status"], "done")
+        preview = queue.preview_native(event)
+        with self.assertRaises(PermissionError):
+            queue.apply_native(event, preview["vocabulary_review_digest"], approved=False)
+        self.assertEqual(spaces.bind(ai, "read-only").get(r["target"])["revision"], 1)
+        committed = queue.apply_native(event, preview["vocabulary_review_digest"], approved=True)
+        self.assertEqual(committed["status"], "applied")
+        self.assertEqual(queue.publish_outcomes(), 1)
+        chat, choices, queue = open_queue()
+        self.assertEqual(queue.infer_native(event, synthetic, authorize=allow)["status"], "cached")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(queue.apply_native(event, preview["vocabulary_review_digest"], approved=True),
+                         committed)
+        denied = chat.send(room, human, "报告格式？", "fresh-denied", target=ai)
+        with self.assertRaises(PermissionError):
+            BoundClaimLookup(queue, event_for(denied), identity=owner, authorize=allow)
+        question = chat.send(room, human, "报告格式是什么？", "fresh-lookup", target=ai,
+                             context_choice=lambda db, seq, replay: choices.record_context(
+                                 db, room, human, ai, seq, replay))
+        lookup = BoundClaimLookup(queue, event_for(question), identity=owner, authorize=allow)
+        prepared = lookup.prepare()
+        self.assertEqual(prepared["catalog"][0]["key"], "format")
+        raw = json.dumps({"lookup": [{"key": prepared["catalog"][0]["id"], "scope": []}]})
+        resolved = lookup.resolve(raw, expected_request_sha256=prepared["request_sha256"])
+        self.assertEqual(resolved["projection"][0]["projection"]["claims"][0]["text"], "报告使用CSV。")
+        self.assertEqual(len(chat.history(room, human)), 3)
+        self.assertFalse(ModelSetup.from_directory(r["model_setup_dir"]).status()["configured"])
+        self.assertEqual(len(calls), 1)
