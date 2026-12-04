@@ -1,0 +1,104 @@
+"""Integrated business host test using signed synthetic users and no real model."""
+import json
+import tempfile
+import time
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from concurrent.futures import ThreadPoolExecutor
+try:
+    from starlette.testclient import TestClient
+    import jwt
+    import mcp
+except ImportError:
+    raise unittest.SkipTest("optional MCP dependencies not installed")
+import test_access_identity as fixture
+from synora.business_host import business_host
+from synora.chat_worker import read_source_policy
+
+
+class BusinessHostTests(unittest.TestCase):
+    setUp = fixture.AccessTests.setUp
+    token = fixture.AccessTests.token
+    request = fixture.AccessTests.request
+
+    def configure(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root=Path(tmp.name)
+        self.policy=root/"business-host.json"
+        self.grants=root/"synora-business-grants.json"
+        self.business_origin="https://mcp.example.invalid"
+        self.config={"origin":self.business_origin,
+            "identity":{"issuer":self.issuer,"audience":"b"*64,
+                        "members":{self.email:self.member,
+                                   "member@example.invalid":self.second}},
+            "grants_path":str(self.grants)}
+        self.policy.write_text(json.dumps(self.config))
+        self.write_grants(self.member,self.second)
+
+    def write_grants(self,*members):
+        self.grants.write_text(json.dumps({"issuer":self.issuer,
+            "audience":"b"*64,"grants":{m:int(time.time())+600 for m in members}}))
+
+    def read_fixture(self,path,*,protected):
+        self.assertTrue(protected)
+        return read_source_policy(path,protected=False)
+
+    def rpc(self,client,token,name,args):
+        return client.post("/mcp",headers={
+            "Accept":"application/json, text/event-stream",
+            "MCP-Protocol-Version":"2025-11-25",
+            "Cf-Access-Jwt-Assertion":token},json={
+            "jsonrpc":"2.0","id":1,"method":"tools/call",
+            "params":{"name":name,"arguments":args}})
+
+    def result(self,response):
+        self.assertEqual(response.status_code,200,response.text)
+        result=response.json()["result"]
+        self.assertFalse(result.get("isError",False),result)
+        data=result.get("structuredContent")
+        return data if data is not None else json.loads(result["content"][0]["text"])
+
+    def test_composed_host_concurrency_revocation_and_restart(self):
+        self.configure()
+        owner=self.token(aud=["b"*64])
+        other=self.token(aud=["b"*64],email="member@example.invalid")
+        with patch("synora.business_host.read_source_policy",self.read_fixture), \
+             patch("synora.business_grants.read_source_policy",self.read_fixture):
+            for attempt in range(2):
+                with business_host(self.access,website_origin=self.origin,
+                                   policy_path=self.policy) as app:
+                    with TestClient(app,base_url=self.business_origin) as client:
+                        if attempt==0:
+                            def query(pair):
+                                token,expected=pair
+                                result=self.result(self.rpc(client,token,"synora_status",{}))
+                                return result["id"]==expected
+                            with ThreadPoolExecutor(max_workers=4) as pool:
+                                self.assertTrue(all(pool.map(query,
+                                    [(owner,self.member),(other,self.second)]*4)))
+                            self.assertTrue(self.rpc(client,other,"synora_history",
+                                {"room":self.room}).json()["result"]["isError"])
+                            self.write_grants(self.second)
+                        self.assertEqual(self.rpc(client,owner,"synora_status",{}).status_code,401)
+                        self.assertEqual(self.result(self.rpc(client,other,
+                            "synora_status",{}))["id"],self.second)
+            self.assertEqual(self.request("/api/me",self.token())[0],200)
+
+    def test_changed_policy_and_untrusted_startup(self):
+        self.configure()
+        with self.assertRaises(PermissionError):
+            with business_host(self.access,website_origin=self.origin,
+                               policy_path=self.policy):
+                self.fail("untrusted policy accepted")
+        with patch("synora.business_host.read_source_policy",self.read_fixture), \
+             patch("synora.business_grants.read_source_policy",self.read_fixture):
+            with business_host(self.access,website_origin=self.origin,
+                               policy_path=self.policy) as app:
+                with TestClient(app,base_url=self.business_origin) as client:
+                    token=self.token(aud=["b"*64])
+                    self.assertEqual(self.result(self.rpc(client,token,
+                        "synora_status",{}))["id"],self.member)
+                    self.policy.write_text(json.dumps({**self.config,"origin":"https://other.invalid"}))
+                    self.assertEqual(self.rpc(client,token,"synora_status",{}).status_code,401)
