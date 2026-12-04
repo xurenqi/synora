@@ -80,12 +80,24 @@ def configure(chat, config, *, allow_network=False, live=None):
         router.feedback=FeedbackWorker(private,config["feedback"],ready=ready)
     return router
 
-async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=1.0,live=None):
+async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=1.0,live=None,
+                native_release=None,allow_native_network=False):
     """Process bounded work, stop on uncertain delivery; idle never invokes a model."""
     if type(max_events) is not int or max_events<1:
         raise ValueError("max_events must be positive")
     if not 0.1<=interval<=60:
         raise ValueError("invalid polling interval")
+    if type(allow_native_network) is not bool:
+        raise ValueError("explicit native network setting required")
+    if native_release is not None:
+        from .independent_native_release import IndependentNativeRelease
+        if (not isinstance(native_release,IndependentNativeRelease)
+            or getattr(router,"structured_queue",None) is not native_release.queue
+            or getattr(router,"chat_observations",None) is not native_release.queue
+            or getattr(router,"feedback",None) is not None):
+            raise PermissionError("matching reviewed native release required")
+    elif allow_native_network:
+        raise PermissionError("native network requires a separate release")
     stop=stop if stop is not None else asyncio.Event()
     runner=EventRunner(consumer,{"chat.message":router.handle})
     processed=0
@@ -115,7 +127,16 @@ async def serve(consumer,router,*,follow=False,max_events=20,stop=None,interval=
                 processed+=1
             if queue is not None:
                 queue.publish_outcomes()
-            if receipt is not None or feedback_receipt is not None or intake is not None or captured is not None:
+            native_work=False
+            if native_release is not None and processed<max_events and not stop.is_set():
+                from .structured_runtime import poll_native_once
+                result=await asyncio.to_thread(poll_native_once,native_release,
+                    identity={"kind":"human","id":native_release.queue.human},
+                    allow_network=allow_native_network)
+                native_work=result["state"]=="inference_returned"
+                if native_work:
+                    processed+=1
+            if receipt is not None or feedback_receipt is not None or intake is not None or captured is not None or native_work:
                 continue
             if not follow:
                 break
