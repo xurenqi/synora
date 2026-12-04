@@ -79,7 +79,7 @@ class BusinessMCPTests(unittest.IsolatedAsyncioTestCase):
     async def test_list_and_room_isolation(self):
         async with Client(self.mcp) as c:
             tools=await c.list_tools()
-            self.assertEqual({x.name for x in tools},{
+            self.assertEqual({x.name for x in tools.tools},{
                 "synora_status","synora_rooms","synora_members","synora_history",
                 "synora_send","synora_cognition_status","synora_cognition_choice",
                 "synora_review","synora_review_decide"})
