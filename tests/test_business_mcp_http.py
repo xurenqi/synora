@@ -8,13 +8,13 @@ try:
     import jwt
 except ImportError:
     raise unittest.SkipTest("optional MCP/Access dependencies not installed")
-from test_access_identity import AccessTests
+import test_access_identity as access_fixture
 from synora.business_mcp_http import build_http_app
 
 
 class BusinessHTTPTests(unittest.TestCase):
-    setUp = AccessTests.setUp
-    token = AccessTests.token
+    setUp = access_fixture.AccessTests.setUp
+    token = access_fixture.AccessTests.token
 
     def client(self):
         app=build_http_app(self.access,public_origin=self.origin,
@@ -48,7 +48,12 @@ class BusinessHTTPTests(unittest.TestCase):
             for token,expected in ((owner,self.member),(other,self.second),(owner,self.member)):
                 result=self.call(c,"synora_status",{},token)
                 self.assertFalse(result.get("isError",False),result)
-                self.assertEqual(result["structuredContent"]["id"],expected)
+                data=result.get("structuredContent")
+                if data is None:
+                    self.assertEqual(len(result["content"]),1)
+                    self.assertEqual(result["content"][0]["type"],"text")
+                    data=json.loads(result["content"][0]["text"])
+                self.assertEqual(data["id"],expected)
             self.assertFalse(self.call(c,"synora_history",{"room":self.room},owner).get("isError",False))
             self.assertTrue(self.call(c,"synora_history",{"room":self.room},other)["isError"])
             self.assertEqual(self.rpc(c,"tools/list",{},None).status_code,401)
