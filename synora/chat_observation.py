@@ -17,6 +17,15 @@ _SOURCE="synora.chat.human-statement"
 _PREFIX="Human statement (not independently verified): "
 _ID=re.compile(r"[0-9a-f]{32}")
 
+_INTAKE_SCHEMA="""CREATE TABLE IF NOT EXISTS chat_observation_intake(
+                message_seq INTEGER PRIMARY KEY, chat_event INTEGER UNIQUE NOT NULL,
+                evidence_id TEXT UNIQUE NOT NULL REFERENCES blocks(id),
+                evidence_event INTEGER UNIQUE NOT NULL REFERENCES events(seq),
+                policy_hash TEXT NOT NULL, digest TEXT NOT NULL, expires REAL NOT NULL,
+                status TEXT NOT NULL CHECK(status IN ('pending','admitted','expired','revoked','rejected')),
+                feedback_seq INTEGER UNIQUE REFERENCES events(seq), principal TEXT,
+                reason TEXT)"""
+
 class ChatObservationQueue:
     def __init__(self,chat,worker,policy,*,choices=None):
         keys={"after_chat_event","room","human","target","principals","max_input_bytes",
@@ -52,14 +61,7 @@ class ChatObservationQueue:
 
     def _initialize_tables(self):
         with self.store.transaction() as db:
-            db.execute("""CREATE TABLE IF NOT EXISTS chat_observation_intake(
-                message_seq INTEGER PRIMARY KEY, chat_event INTEGER UNIQUE NOT NULL,
-                evidence_id TEXT UNIQUE NOT NULL REFERENCES blocks(id),
-                evidence_event INTEGER UNIQUE NOT NULL REFERENCES events(seq),
-                policy_hash TEXT NOT NULL, digest TEXT NOT NULL, expires REAL NOT NULL,
-                status TEXT NOT NULL CHECK(status IN ('pending','admitted','expired','revoked','rejected')),
-                feedback_seq INTEGER UNIQUE REFERENCES events(seq), principal TEXT,
-                reason TEXT)""")
+            db.execute(_INTAKE_SCHEMA)
             db.execute("""CREATE TABLE IF NOT EXISTS chat_cognition_resets(
                 request_key TEXT PRIMARY KEY, target TEXT NOT NULL REFERENCES blocks(id),
                 policy_hash TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -70,6 +72,19 @@ class ChatObservationQueue:
         # Structured intake and legacy feedback must not consume each
         # other's durable observations. No schema migration required.
         structured=self.policy_hash.startswith("claim-v1:")
+        marker=db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='structured_cutover_v1'").fetchone()
+        if marker:
+            transition=db.execute("SELECT * FROM structured_cutover_v1 WHERE singleton=1").fetchone()
+            if transition is None or transition["status"] not in ("staged","rolled_back"):
+                raise Conflict("invalid structured cutover receipt")
+            if transition["status"]=="staged":
+                if (not structured or self.admission.target!=transition["new_target"]
+                    or (self.room,self.human,self.identity)!=(transition["room"],transition["human"],transition["identity"])
+                    or self.after!=transition["boundary"] or self.choices is None
+                    or self.choices.after!=self.after or getattr(self,"native_review",None) is None):
+                    raise Conflict("staged structured cutover requires matching new intake")
+            elif structured:
+                raise Conflict("structured cutover was rolled back")
         if db.execute("""SELECT 1 FROM chat_observation_intake
             WHERE (substr(policy_hash,1,9)='claim-v1:')!=? LIMIT 1""",
             (int(structured),)).fetchone():
@@ -313,6 +328,7 @@ class ChatObservationQueue:
 
     def _state_for_scope(self,db):
         """An initially empty target whose revisions all derive from this policy."""
+        self._check_intake_mode(db)
         key=self.admission.target
         block=self.store._block(db.execute("SELECT * FROM blocks WHERE id=?",(key,)).fetchone())
         reset=self._checkpoint(db)
