@@ -23,3 +23,9 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 -m synora.schema_review "$BASE" "$HEAD"
+      - name: Isolated business MCP SDK tests
+        run: |
+          python3 -m venv /tmp/synora-mcp-test
+          /tmp/synora-mcp-test/bin/python -m pip install mcp==2.3.0
+          /tmp/synora-mcp-test/bin/python -c 'from mcp import Client; from synora.business_mcp import build_server'
+          /tmp/synora-mcp-test/bin/python -m unittest discover -s tests -p test_business_mcp.py
