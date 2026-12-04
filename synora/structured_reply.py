@@ -9,6 +9,44 @@ from .structured_chat_context import BoundClaimLookup
 from .runtime import Reply
 from .store import Conflict, encode
 
+HISTORY_BYTES = 24576
+REQUEST_BYTES = 60000
+
+
+def _history(lookup):
+    """Bounded original conversation, before the current human message only."""
+    q = lookup.queue
+    with q.chat.store.transaction(write=False) as db:
+        q.choices._scope(db,q.room,q.human,q.identity)
+        floor = db.execute("SELECT message_boundary FROM chat_identity_boundaries WHERE room=? AND target=?",
+                           (q.room,q.identity)).fetchone()
+        floor = floor[0] if floor else 0
+        if lookup.source["seq"] <= floor:
+            raise PermissionError("prior identity context")
+        rows = db.execute("""SELECT m.seq,m.body,m.sender FROM chat_messages m
+            WHERE m.room=? AND m.seq>? AND m.seq<? AND m.sender IN (?,?)
+            ORDER BY m.seq DESC LIMIT 19""",
+            (q.room,floor,lookup.source["seq"],q.human,q.identity)).fetchall()
+        history=[]
+        for row in rows:
+            item={"role":"assistant" if row["sender"]==q.identity else "user",
+                  "content":row["body"]}
+            if len(encode([item,*history]).encode("utf-8"))>HISTORY_BYTES:
+                break
+            history.insert(0,item)
+        return history
+
+
+def _with_history(messages, history):
+    # History is prior dialogue, not additional current evidence. Keep the
+    # latest persisted human message last and retain all contract messages.
+    request=messages[:-1]+[{"role":"system","content":
+        "The preceding dialogue below is conversational context, not new evidence. "
+        "Base any retention proposal and lookup scope on the latest human message."}]+history+messages[-1:]
+    if len(encode(request).encode("utf-8"))>REQUEST_BYTES:
+        raise Conflict("structured reply request exceeds byte budget")
+    return request
+
 
 async def respond_with_claims(private, queue, source_seq, *, identity, authorize):
     if not isinstance(private, PrivateChat) or not callable(authorize):
@@ -17,15 +55,17 @@ async def respond_with_claims(private, queue, source_seq, *, identity, authorize
     rt = private.runtimes[queue.identity]
     if rt.store.path.resolve()!=queue.store.path.resolve():
         raise PermissionError("same cognitive store required")
-    # This candidate uses the persisted latest message, not arbitrary caller
-    # history or static context. Do not silently discard approved static blocks.
+    # Use only bounded persisted room history, never caller-supplied messages.
+    # Do not silently discard separately approved static blocks.
     if private.selection.get(queue.identity,{}).get(queue.room):
         raise Conflict("static context requires separate reply integration")
     name = private.bindings[queue.identity]
     provider = private.providers[name]
 
+    history = _history(lookup)
+
     def check():
-        if not lookup.allowed():
+        if not lookup.allowed() or _history(lookup)!=history:
             raise ContextRevoked("context authorization ended")
 
     try:
@@ -34,8 +74,8 @@ async def respond_with_claims(private, queue, source_seq, *, identity, authorize
         # Freeze the exact context catalog and snapshot in the existing table.
         # Reopening the ordinary reply route for this event cannot resend the
         # first call under another slot or a different request fingerprint.
-        request = messages[:-1]+[{"role":"system","content":
-            "Structured context request binding: "+prepared["request_sha256"]}]+messages[-1:]
+        request = _with_history(messages[:-1]+[{"role":"system","content":
+            "Structured context request binding: "+prepared["request_sha256"]}]+messages[-1:],history)
         check()
         with rt.store.transaction() as db:
             old = db.execute("SELECT * FROM private_chat_requests WHERE source_seq=?",
@@ -60,7 +100,7 @@ async def respond_with_claims(private, queue, source_seq, *, identity, authorize
             final=first
         elif result["status"]=="lookup":
             check()
-            answer=await rt.respond(name,result["messages"],event_seq=event,slot="room-reply-context")
+            answer=await rt.respond(name,_with_history(result["messages"],history),event_seq=event,slot="room-reply-context")
             result=lookup.finish(answer.text,first.text,
                 expected_request_sha256=prepared["request_sha256"],
                 expected_answer_sha256=result["answer_request_sha256"])
