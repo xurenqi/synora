@@ -17,6 +17,7 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p test_release_check.py
           python3 -m unittest discover -s tests -p test_schema_review.py
+          python3 -m unittest discover -s tests -p test_structured_runtime.py
       - name: Screen schema-source changes
         if: github.event_name == 'pull_request'
         env:
