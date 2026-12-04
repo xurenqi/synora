@@ -4,7 +4,10 @@ import unittest
 from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from threading import Thread
-from mcp import Client
+try:
+    from mcp import Client
+except ImportError:
+    raise unittest.SkipTest("optional MCP SDK not installed")
 from synora.business_mcp import build_server
 from synora.chat_web import make_handler
 from synora.cognition_review import CognitionReview
