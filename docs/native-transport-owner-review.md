@@ -221,3 +221,35 @@ copy of the current server.py and launch.py. Compare against the inventory
 above before preparing a reviewed public source change. Production settings,
 credentials and databases stay with the owner. No host source, runtime code,
 permissions or production release changed during this verification.
+
+
+## Architecture decision — independent client review (2026-12-04)
+
+The owner agreed that recovering the old Yuexi host is not an architectural
+requirement, and that replacement is preferable to maintaining an unnecessary
+dependency. The Starport investigation is paused.
+
+Source review at f383ac6b81ea54e1b0c0878c0a0581d264752d1e found an existing
+independent owner-configured DeepSeek client in synora/model_setup.py.
+It has private credential storage, owner identity checks, explicit network
+opt-in, and a fixed ordinary chat endpoint. ExistingClientProvider accepts
+only completed text responses and rejects tool calls. Neither establishes
+support for strict native claim proposals. Qwen's existing ordinary response
+adapter remains unchanged. NativeApplication already supplies request
+binding, ledger and explicit review; no new cognition engine is needed.
+
+Decision: retain these modules; remove old host source recovery from the
+prerequisites for **offline Synora development**. For a future independently
+reviewed release, compare a supported owner-configured independent client
+against a normal model-owner capability release. Do not implement a second
+credential store, transfer existing credentials, or weaken the native
+contract to ordinary JSON. Existing shared production routes stay unchanged.
+
+This decision is not approval for a new live transport. The earlier blocked
+maintenance remains blocked and the original trial is terminal expired.
+Any independently authorized future release needs a supported credential
+owner configuration, explicit authorization for the new purpose, fixed
+provider capability, bounded audit and usage, fresh synthetic acceptance,
+and rollback review. No alternate route is to be used to achieve the earlier
+blocked operation. No endpoint, provider invocation, permission change,
+migration or deployment is implemented by this documentation update.
