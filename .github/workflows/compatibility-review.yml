@@ -1,0 +1,25 @@
+name: Compatibility review
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compatibility:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Offline compatibility tests
+        run: |
+          python3 -m unittest discover -s tests -p test_release_check.py
+          python3 -m unittest discover -s tests -p test_schema_review.py
+      - name: Screen schema-source changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: python3 -m synora.schema_review "$BASE" "$HEAD"
