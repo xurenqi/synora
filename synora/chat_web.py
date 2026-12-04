@@ -12,7 +12,7 @@ from .chat_live import AIUnavailable
 
 UI=Path(__file__).with_name("chat.html")
 
-def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_setup=None,live=None,choices=None):
+def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_setup=None,live=None,choices=None,cognition_review=None):
     if choices is not None and (access is None or live is None or preview):
         raise ValueError("cognition choices require live authenticated chat")
     if live is not None and (access is None or public_origin is None or preview):
@@ -21,6 +21,12 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
         raise ValueError("model setup requires verified Access over HTTPS")
     if access is not None and public_origin is None:
         raise ValueError("Access mode requires an HTTPS origin")
+    if cognition_review is not None:
+        from .cognition_review import CognitionReview
+        if (access is None or public_origin is None or preview
+            or not isinstance(cognition_review,CognitionReview)
+            or cognition_review.queue.chat.store.path.resolve()!=chat.store.path.resolve()):
+            raise ValueError("cognition review requires explicitly bound authenticated host")
     # Public origin is an operator setting. Server still binds loopback only.
     hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     origins={"http://"+h for h in hosts}
@@ -166,6 +172,25 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                     else:
                         self.reply(404,{"error":"not found"})
                     return
+                if url.path in ("/settings/cognition","/api/settings/cognition"):
+                    if cognition_review is None:
+                        self.reply(404,{"error":"not found"})
+                        return
+                    if not cognition_review.allowed(identity):
+                        self.reply(403,{"error":"owner review required"})
+                        return
+                    if url.query:
+                        self.reply(400,{"error":"query parameters not allowed"})
+                        return
+                    if method=="GET" and url.path=="/settings/cognition":
+                        self.reply(200,UI.with_name("cognition_review.html").read_bytes(),"text/html; charset=utf-8")
+                    elif method=="GET":
+                        self.reply(200,cognition_review.view(identity))
+                    elif method=="POST" and url.path=="/api/settings/cognition":
+                        self.reply(200,cognition_review.decide(identity,self.read_json()))
+                    else:
+                        self.reply(404,{"error":"not found"})
+                    return
                 p=parse_qs(url.query)
                 def arg(key,default=None):
                     vals=p.get(key)
@@ -177,6 +202,8 @@ def make_handler(chat,port,public_origin=None,*,access=None,preview=False,model_
                 if method=="GET":
                     if url.path=="/api/me":
                         result=dict(identity)
+                        if cognition_review is not None and cognition_review.allowed(identity):
+                            result["cognition_review"]=True
                         if model_setup is not None and model_setup.authorized(identity):
                             result["model_settings"]=True
                         if choices is not None and member==choices.human:
