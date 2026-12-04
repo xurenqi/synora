@@ -11,6 +11,8 @@ class ChatRouter:
         self.chat,self.runtime,self.bindings=chat,runtime,dict(bindings)
         self.private,self.live=private,live
         self.autonomy=None
+        self.structured_queue=None
+        self.structured_authorize=None
         with chat.store.transaction() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS chat_routes(
                 event_seq INTEGER PRIMARY KEY REFERENCES events(seq),
@@ -20,6 +22,26 @@ class ChatRouter:
             db.execute("""CREATE TABLE IF NOT EXISTS chat_context_denials(
                 event_seq INTEGER PRIMARY KEY REFERENCES chat_routes(event_seq))""")
             ensure_schema(db)
+
+    def bind_structured(self,queue,*,authorize):
+        """Explicit reviewed host binding; no provider activation or migration."""
+        from .claim_chat_intake import ClaimChatIntake
+        if (not isinstance(queue,ClaimChatIntake) or queue.native_review is None
+            or self.private is None or not callable(authorize)
+            or queue.chat.store.path.resolve()!=self.chat.store.path.resolve()
+            or queue.identity not in self.private.runtimes
+            or self.private.runtimes[queue.identity].store.path.resolve()!=queue.store.path.resolve()
+            or self.private.selection.get(queue.identity,{}).get(queue.room)
+            or getattr(self,"feedback",None) is not None):
+            raise PermissionError("explicit compatible structured host required")
+        with queue.store.transaction(write=False) as db:
+            queue._check_intake_mode(db)
+            queue._state(db)
+        self.structured_queue=queue
+        self.structured_authorize=authorize
+        self.chat_observations=queue
+        self.autonomy=queue.choices.autonomy
+        self.private.autonomy=self.autonomy
 
     async def handle(self,event):
         # Never trust the event object as authority; resolve persisted event and message.
@@ -89,7 +111,22 @@ class ChatRouter:
         messages.reverse()
         if self.live is not None and not self.live.active(target):
             return {"skipped":"AI unavailable before inference"}
-        if self.private is not None:
+        structured=self.structured_queue is not None and scoped_reply
+        if structured:
+            q=self.structured_queue
+            identity={"kind":"human","id":requester}
+            def allowed():
+                return ((room,requester,target)==(q.room,q.human,q.identity)
+                        and seq>q.after and self.structured_authorize(identity,seq) is True
+                        and (not autonomous or self.autonomy.allowed(seq)))
+            try:
+                from .structured_reply import respond_with_claims
+                reply=await respond_with_claims(self.private,q,seq,identity=identity,authorize=allowed)
+            except PermissionError:
+                with self.chat.store.transaction() as db:
+                    db.execute("INSERT OR IGNORE INTO chat_context_denials VALUES(?)",(seq,))
+                return {"skipped":"cognitive context revoked"}
+        elif self.private is not None:
             try:
                 reply=await self.private.respond(target,room,message_seq,seq,target_name,messages,requester=requester,autonomous=autonomous)
             except ContextRevoked:
@@ -98,13 +135,21 @@ class ChatRouter:
                 return {"skipped":"cognitive context revoked"}
         else:
             reply=await self.runtime.respond(name,messages,event_seq=seq,slot="room-reply")
+        def publish_check(db):
+            if autonomous:
+                self.autonomy.publish_check(db,seq)
+            if structured:
+                q=self.structured_queue
+                q.choices._scope(db,room,requester,target)
+                if not allowed() or not q.choices.context_allowed(room,requester,target,message_seq):
+                    raise PermissionError("structured context revoked before publication")
         # Posting is separately idempotent. No automatic target on an AI reply.
         try:
             posted=self.chat.send(room,target,reply_body(reply.text,target_name),"ai-event-"+str(seq),message_seq,
                 required_member=requester,exact_members=(requester,target) if scoped_reply else None,
-                publish_check=(lambda db:self.autonomy.publish_check(db,seq)) if autonomous else None)
+                publish_check=publish_check if autonomous or structured else None)
         except PermissionError:
-            if not autonomous:raise
+            if not autonomous and not structured:raise
             with self.chat.store.transaction() as db:
                 db.execute("INSERT OR IGNORE INTO chat_context_denials VALUES(?)",(seq,))
             return {"skipped":"cognitive context revoked"}
