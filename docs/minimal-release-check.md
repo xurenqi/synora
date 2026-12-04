@@ -1,0 +1,14 @@
+# Minimal release compatibility check
+
+This is an offline review tool, not an updater, migration host, deployment script, or authorization. It does not execute the previously blocked production operation. Keep the existing production release and permissions unchanged.
+
+## Four steps
+
+1. Independently confirm the source and candidate full Git commit IDs. Prepare closed, immutable SQLite backup copies in separate isolated directories. Prepare candidate copies through the separately reviewed offline migration and application tests; do not point this tool at running services or live databases. Use the names public.db, private.db, deepseek_receipts.db, qwen_receipts.db in each directory. Do not use a snapshot with a WAL, SHM or journal sidecar.
+2. Declare the exact before and after schema fingerprint for each of the four databases. A declaration is a JSON object with `from` and `to` (40-character lowercase Git commits) and `databases` (keys `public`, `private`, `deepseek_receipts`, `qwen_receipts`). Each entry has `before`, `after` and `migration` fields. For an unchanged schema, migration must be null. For a changed schema, record the migration reference for independent review. The `fingerprint` function can compute a fingerprint from an isolated closed copy. Do not simply refresh the declaration to suppress a mismatch.
+3. Run the review-only command on the copies: `python -m synora.release_check OLD_COPY_DIR CANDIDATE_COPY_DIR OLD_COMMIT NEW_COMMIT DECLARATION.json`. Run focused tests with `python -m unittest discover -s tests -p test_release_check.py`. A mismatch, missing contract, damaged database, or undeclared change is blocked; a declared change still requires review. A schema match returns exit 0 for the schema check only; all other states return 2. Every report states release_authorized=false.
+4. Keep the existing separately reviewed release process for data semantics, backup/restore, permissions, service behavior and actual production authorization. No automatic rollback, service switch, network access, or production changes are included here.
+
+## Limitations
+
+The fingerprint includes SQLite user_version, application_id and ordered sqlite_schema definitions. It is conservative (even equivalent SQL formatting can differ) and does not compare row contents or prove application semantics. It cannot verify that the supplied commit IDs or snapshot provenance are genuine; those must be independently reviewed. It assumes closed isolated copies; sidecar absence alone cannot prove that a database is offline. It does not certify that a referenced migration exists or is correct. It is not yet wired into a required CI check or production gate. The original structured release remains blocked pending a supported and independently reviewed maintenance path. No new daemon, database or dependency is introduced.
