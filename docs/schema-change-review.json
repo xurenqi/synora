@@ -1,5 +1,5 @@
 {
-  "change_digest": "baff7f3b0847063f6bd6696b6aafdd9f70c3b03fb4e5093504a3b3f250c5a3bc",
-  "assessment": "no_schema_migration_expected",
-  "reason": "Reviewed the new synora/release_check.py: it only opens closed offline copies using mode=ro and immutable=1, sets connection-local query_only, reads quick_check, sqlite_schema, user_version and application_id, and hashes metadata. It contains no schema mutation, application data write or production connection. This review applies only to the compatibility-tooling changes relative to 07817d4; it does not approve or assess the separate structured-cognition migration. The online synthetic tests verified unchanged snapshot file hashes."
+  "change_digest": "06ed87aeeceac799a7f532e89aad94f9f59376007792da483bb4336519360569",
+  "assessment": "migration_review_required",
+  "reason": "Adds fresh_install_initialized_v1 (singleton INTEGER primary key, receipt TEXT, sha256 TEXT) only when an independently approved pristine installation is initialized. No existing database migration is implemented or authorized. Legacy activation and staged migration checks are retained. A partial fresh initialization remains blocked from structured startup without its exact initialization evidence and separately protected release decision. Independent schema and deployment review is required before any real installation; this acknowledgment does not authorize release."
 }
