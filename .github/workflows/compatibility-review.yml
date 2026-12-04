@@ -20,6 +20,7 @@ jobs:
           python3 -m unittest discover -s tests -p test_structured_runtime.py
           python3 -m unittest discover -s tests -p test_fresh_base.py
           python3 -m unittest discover -s tests -p test_fresh_install_review.py
+          python3 -m unittest discover -s tests -p test_fresh_install_initialize.py
       - name: Screen schema-source changes
         if: github.event_name == 'pull_request'
         env:
