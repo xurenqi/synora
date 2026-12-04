@@ -105,3 +105,39 @@ def start_owner_gateway(policy_path):
     mode = policy["envelope_mode"]
     return start(gateway, MODEL, complete, grant, peer=peer,
                  envelope_mode=mode, envelope_complete=complete if mode else None)
+
+
+def main(argv=None):
+    """Run the explicitly approved standalone gateway under its own identity."""
+    import argparse
+    import signal
+    import sys
+    import threading
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--policy", type=Path, required=True,
+                        help="Existing protected per-instance gateway policy")
+    args = parser.parse_args(argv)
+    if not args.policy.is_absolute():
+        parser.error("absolute protected policy path required")
+    ending = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: ending.set())
+    try:
+        stop, thread = start_owner_gateway(args.policy)
+    except Exception:
+        print("independent gateway unavailable; inspect configuration and authorization",
+              file=sys.stderr)
+        return 2
+    try:
+        while thread.is_alive() and not ending.wait(1):
+            pass
+        clean = ending.is_set() and thread.is_alive()
+    finally:
+        stop.set()
+        thread.join(40)
+    return 0 if clean and not thread.is_alive() else 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
