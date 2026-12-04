@@ -24,10 +24,17 @@ The existing shared gateway permits the exact approved systemd worker
 identity (synora-chat-worker.service) and UID. On a host already running
 that unit, a separately named new worker cannot simply reuse its
 authority. Do not replace that unit, copy credentials, spoof its identity,
-or relax the gateway checks to make a second worker work. A genuinely
-independent instance requires separately reviewed gateway provisioning
-and an authenticated provider binding. This distribution does not
-provide such provisioning or switch the existing production endpoint.
+or relax the gateway checks to make a second worker work. The owner_gateway component provides a separate, fixed-scope gateway
+for independently provisioned service accounts. It requires a protected
+per-instance policy, a dedicated non-root UID and exact worker cgroup,
+private instance storage, the instance's owner-configured ModelSetup,
+and its own revocable grant. It reuses the existing receipt ledger and
+fixed provider endpoint; it does not modify legacy peer authorization.
+The component does not provision accounts, copy credentials, create
+approval files, install services or switch the existing production
+endpoint. The actual instance binding and release still require review.
+Only ordinary and forced decision-envelope modes are supported by this
+adapter; strict beta mode is not implied.
 
 ## Service configuration contract
 
