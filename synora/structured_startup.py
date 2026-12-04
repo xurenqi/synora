@@ -80,6 +80,10 @@ class StructuredHost:
             plan=json.loads(row["plan"])
             if _digest({k:v for k,v in plan.items() if k!="review_digest"})!=plan["review_digest"]:
                 raise Conflict("staged cutover review differs")
+        self._bind_components(chat, spaces)
+
+    def _bind_components(self,chat,spaces):
+        p=self.policy; intake=p["intake"]; ident=p["identity"]; live=self.live
         policy={"room":intake["room"],"human":intake["human"],
                 "after_chat_event":intake["after_chat_event"],
                 "principals":["structured-native"],"host_contract":_digest(p)}
