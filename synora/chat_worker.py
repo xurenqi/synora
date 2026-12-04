@@ -160,6 +160,9 @@ def main():
     parser.add_argument("--max-events",type=int,default=20)
     parser.add_argument("--allow-network",action="store_true")
     parser.add_argument("--live-grant",help="Root-controlled shared API authorization marker")
+    parser.add_argument("--structured-host",help="Protected reviewed structured host policy")
+    parser.add_argument("--model-setup-dir",help="Independent owner configuration directory")
+    parser.add_argument("--allow-native-network",action="store_true",help="Explicit independent native inference opt-in")
     commands=parser.add_mutually_exclusive_group()
     commands.add_argument("--feedback-request",help="Trusted JSON file: persist one approved feedback event, no inference")
     commands.add_argument("--feedback-status",type=int,metavar="EVENT_SEQ",help="Report specific private feedback delivery status, no inference")
@@ -180,6 +183,14 @@ def main():
         parser.error("observation event and policy are required together")
     if (args.feedback_request or args.feedback_status is not None or args.feedback_observation is not None or args.capture_chat_observation is not None or args.reset_chat_cognition is not None) and (args.initialize or args.follow):
         parser.error("feedback administration cannot initialize or follow")
+    if args.structured_host:
+        if (not args.live_grant or not args.model_setup_dir or not args.allow_network
+            or args.initialize or args.chat_observation_policy or args.feedback_request
+            or args.feedback_status is not None or args.feedback_observation is not None
+            or args.capture_chat_observation is not None or args.reset_chat_cognition is not None):
+            parser.error("structured host requires existing live activation and independent owner setup; no legacy administration")
+    elif args.model_setup_dir or args.allow_native_network:
+        parser.error("independent options require structured host")
     if args.max_events<1:
         parser.error("max-events must be positive")
     # Hold a shared process fence before loading the config, through shutdown.
@@ -209,8 +220,14 @@ def read_source_policy(filename,*,protected):
     return json.loads(raw)
 
 def run_configured(args,parser):
-    with Path(args.config).open(encoding="utf-8") as f:
-        config=json.load(f)
+    structured=getattr(args,"structured_host",None)
+    if structured:
+        config=read_source_policy(args.config,protected=True)
+        if set(config)!={"providers","bindings","cognition"}:
+            parser.error("structured host cannot run legacy feedback")
+    else:
+        with Path(args.config).open(encoding="utf-8") as f:
+            config=json.load(f)
     store=Store(args.db)
     shared=any(p.get("kind")=="shared" for p in config["providers"].values())
     if shared and (not args.live_grant or "cognition" not in config):
@@ -228,6 +245,13 @@ def run_configured(args,parser):
         print(json.dumps(activation.initialize(consumer,config)),flush=True)
         return
     activation.require(consumer,config)
+    native_release=None
+    if structured:
+        from .structured_startup import StructuredHost
+        from .model_setup import ModelSetup
+        host=StructuredHost(router.chat,config,live,
+            ModelSetup.from_directory(args.model_setup_dir),structured)
+        native_release=host.bind_worker(router)
     if args.chat_observation_policy:
         from .chat_observation import ChatObservationQueue
         if getattr(router,"feedback",None) is None:
@@ -275,7 +299,8 @@ def run_configured(args,parser):
         for sig in (signal.SIGINT,signal.SIGTERM):
             loop.add_signal_handler(sig,stop.set)
         try:
-            result=await serve(consumer,router,follow=args.follow,max_events=args.max_events,stop=stop,live=live)
+            result=await serve(consumer,router,follow=args.follow,max_events=args.max_events,stop=stop,live=live,
+                               native_release=native_release,allow_native_network=getattr(args,"allow_native_network",False))
             print(json.dumps(result),flush=True)
             return 2 if result["state"]=="uncertain" else 0
         except Exception:
