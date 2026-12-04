@@ -337,6 +337,7 @@ def main():
     serve.add_argument("--live-grant",help="Root-controlled shared API authorization marker")
     serve.add_argument("--chat-observation-policy",help="Explicit root-controlled source policy")
     serve.add_argument("--model-setup-dir",help="Private owner-only setup directory; opt in explicitly")
+    serve.add_argument("--structured-host",help="Protected reviewed structured host policy")
     member=sub.add_parser("member")
     member.add_argument("name")
     member.add_argument("--kind",choices=["human","ai"],default="human")
@@ -365,12 +366,22 @@ def main():
         if args.model_setup_dir:
             from .model_setup import ModelSetup
             model_setup=ModelSetup.from_directory(args.model_setup_dir)
+        if args.structured_host and (args.chat_observation_policy or not args.live_config
+            or not args.live_grant or model_setup is None or access is None or args.preview
+            or not args.public_origin):
+            parser.error("structured host requires authenticated existing live activation and independent owner setup")
         live=None
         if args.live_config or args.live_grant:
             if not args.live_config or not args.live_grant or not access or args.preview:
                 parser.error("live chat requires Access, both live settings and no preview")
             from .chat_live import LiveChat
-            config=json.loads(Path(args.live_config).read_text(encoding="utf-8"))
+            if args.structured_host:
+                from .chat_worker import read_source_policy
+                config=read_source_policy(args.live_config,protected=True)
+                if set(config)!={"providers","bindings","cognition"}:
+                    parser.error("structured host cannot run legacy feedback")
+            else:
+                config=json.loads(Path(args.live_config).read_text(encoding="utf-8"))
             if "cognition" not in config:
                 parser.error("live chat requires cognitive configuration")
             live=LiveChat(chat.store,config,args.live_grant)
@@ -390,8 +401,17 @@ def main():
                 if not live.autonomy_ready(db,target,policy_hash):
                     raise AIUnavailable("autonomy unavailable")
             choices.autonomy=Autonomy(choices,admit=admit_autonomy)
-        with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup,live=live,choices=choices)) as server:
-            server.serve_forever()
+        from contextlib import nullcontext
+        from .activation_migration import activation_lock
+        with (activation_lock(args.db) if args.structured_host else nullcontext()):
+            cognition_review=None
+            if args.structured_host:
+                from .structured_startup import StructuredHost
+                host=StructuredHost(chat,config,live,model_setup,args.structured_host)
+                choices=host.choices
+                cognition_review=host.review
+            with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup,live=live,choices=choices,cognition_review=cognition_review)) as server:
+                server.serve_forever()
 
 if __name__=="__main__":
     main()
