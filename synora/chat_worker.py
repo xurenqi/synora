@@ -161,6 +161,7 @@ def main():
     parser.add_argument("--allow-network",action="store_true")
     parser.add_argument("--live-grant",help="Root-controlled shared API authorization marker")
     parser.add_argument("--structured-host",help="Protected reviewed structured host policy")
+    parser.add_argument("--fresh-release",help="Separately approved fresh installation release decision")
     parser.add_argument("--model-setup-dir",help="Independent owner configuration directory")
     parser.add_argument("--allow-native-network",action="store_true",help="Explicit independent native inference opt-in")
     commands=parser.add_mutually_exclusive_group()
@@ -183,6 +184,8 @@ def main():
         parser.error("observation event and policy are required together")
     if (args.feedback_request or args.feedback_status is not None or args.feedback_observation is not None or args.capture_chat_observation is not None or args.reset_chat_cognition is not None) and (args.initialize or args.follow):
         parser.error("feedback administration cannot initialize or follow")
+    if args.fresh_release and not args.structured_host:
+        parser.error("fresh release requires explicit structured host")
     if args.structured_host:
         if (not args.live_grant or not args.model_setup_dir or not args.allow_network
             or args.initialize or args.chat_observation_policy or args.feedback_request
@@ -249,8 +252,12 @@ def run_configured(args,parser):
     if structured:
         from .structured_startup import StructuredHost
         from .model_setup import ModelSetup
-        host=StructuredHost(router.chat,config,live,
-            ModelSetup.from_directory(args.model_setup_dir),structured)
+        setup=ModelSetup.from_directory(args.model_setup_dir)
+        if getattr(args,"fresh_release",None):
+            from .fresh_structured_startup import FreshStructuredHost
+            host=FreshStructuredHost(router.chat,config,live,setup,structured,args.fresh_release)
+        else:
+            host=StructuredHost(router.chat,config,live,setup,structured)
         native_release=host.bind_worker(router)
     if args.chat_observation_policy:
         from .chat_observation import ChatObservationQueue
