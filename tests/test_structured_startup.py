@@ -28,7 +28,8 @@ class StructuredStartupTests(unittest.IsolatedAsyncioTestCase):
 
     def setUp(self):
         fixture.StructuredRuntimeTests.setUp(self)
-        self.config={"providers":{"shared":{"kind":"shared","socket":"/run/synora/fixture.sock",
+        self.gwroot=self.root/"gateway";self.gwroot.mkdir(mode=0o700)
+        self.config={"providers":{"shared":{"kind":"shared","socket":str(self.gwroot/"provider.sock"),
                         "model":"deepseek-flash","max_tokens":512}},
                     "bindings":{self.ai:"shared"},
                     "cognition":{"root":str(self.root/"private"),"rooms":{}}}
