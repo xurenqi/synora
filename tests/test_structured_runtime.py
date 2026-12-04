@@ -251,6 +251,11 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await run()).text,"CSV。")
         # Prior dialogue may contain the same wording; the catalog itself must not.
         self.assertNotIn("报告使用CSV。",json.dumps([x for x in self.model.calls[before] if x["role"]=="system"],ensure_ascii=False))
+        with self.chat.store.transaction(write=False) as db:
+            name=db.execute("SELECT name FROM chat_members WHERE id=?",(self.ai,)).fetchone()[0]
+        for call in self.model.calls[before:before+2]:
+            self.assertEqual(sum("Your display name (data) is "+json.dumps(name,ensure_ascii=False) in x["content"]
+                                 for x in call if x["role"]=="system"),1)
         self.assertEqual([x for x in self.model.calls[before] if x["role"]!="system"],
                          [x for x in self.model.calls[before+1] if x["role"]!="system"])
         self.assertIn("报告使用CSV。",json.dumps(self.model.calls[before+1],ensure_ascii=False))
@@ -293,6 +298,24 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
             with self.chat.store.transaction() as db:
                 db.execute("INSERT INTO chat_identity_boundaries VALUES(?,?,?)",
                            (self.room,self.ai,old["seq"]))
+        self.model.hook=hook
+        with self.assertRaises(ContextRevoked):
+            await respond_with_claims(self.private,self.queue,event,
+                identity=self.owner(),authorize=fixture.yes)
+        self.model.hook=None
+        with self.assertRaises(ContextRevoked):
+            await respond_with_claims(self.private,self.queue,event,
+                identity=self.owner(),authorize=fixture.yes)
+        self.assertEqual(len(self.model.calls),1)
+
+    async def test_structured_reply_rejects_changed_display_identity(self):
+        from synora.structured_reply import respond_with_claims
+        from synora.private_chat import ContextRevoked
+        event=self.context_message("identity fixture",permitted=True)
+        self.model.output={"reply":"received","remember":False}
+        def hook():
+            with self.chat.store.transaction() as db:
+                db.execute("UPDATE chat_members SET name=? WHERE id=?",("Renamed fixture",self.ai))
         self.model.hook=hook
         with self.assertRaises(ContextRevoked):
             await respond_with_claims(self.private,self.queue,event,
