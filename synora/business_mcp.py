@@ -9,6 +9,7 @@ import re
 from urllib.parse import urlencode
 
 from mcp.server import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 
 
@@ -45,10 +46,10 @@ def build_server(request):
         try:
             return request(method, path, body)
         except PermissionError:
-            raise PermissionError("Synora authorization required") from None
+            raise ToolError("Synora authorization required") from None
         except Exception:
             # No raw upstream exception, credentials or response body.
-            raise RuntimeError("Synora request failed; check the original request before retrying") from None
+            raise ToolError("Synora request failed; check the original request before retrying") from None
 
     @mcp.tool(annotations=ro)
     def synora_status() -> dict:
