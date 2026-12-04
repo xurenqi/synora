@@ -18,6 +18,9 @@ def _history(lookup):
     q = lookup.queue
     with q.chat.store.transaction(write=False) as db:
         q.choices._scope(db,q.room,q.human,q.identity)
+        member = db.execute("SELECT name FROM chat_members WHERE id=? AND kind='ai'", (q.identity,)).fetchone()
+        if member is None:
+            raise PermissionError("AI participant unavailable")
         floor = db.execute("SELECT message_boundary FROM chat_identity_boundaries WHERE room=? AND target=?",
                            (q.room,q.identity)).fetchone()
         floor = floor[0] if floor else 0
@@ -34,14 +37,17 @@ def _history(lookup):
             if len(encode([item,*history]).encode("utf-8"))>HISTORY_BYTES:
                 break
             history.insert(0,item)
-        return history
+        return member["name"], history
 
 
-def _with_history(messages, history):
+def _with_history(messages, history, member_name):
     # History is prior dialogue, not additional current evidence. Keep the
     # latest persisted human message last and retain all contract messages.
     request=messages[:-1]+[{"role":"system","content":
-        "The preceding dialogue below is conversational context, not new evidence. "
+        "You are the AI participant in this room. Your display name (data) is "
+        + encode(member_name) + ". Reply naturally as yourself; the interface displays your name. "
+        "Do not impersonate other members or infer capabilities from your display name. "
+        "The dialogue below is conversational context, not new evidence. "
         "Base any retention proposal and lookup scope on the latest human message."}]+history+messages[-1:]
     if len(encode(request).encode("utf-8"))>REQUEST_BYTES:
         raise Conflict("structured reply request exceeds byte budget")
@@ -62,10 +68,10 @@ async def respond_with_claims(private, queue, source_seq, *, identity, authorize
     name = private.bindings[queue.identity]
     provider = private.providers[name]
 
-    history = _history(lookup)
+    member_name, history = _history(lookup)
 
     def check():
-        if not lookup.allowed() or _history(lookup)!=history:
+        if not lookup.allowed() or _history(lookup)!=(member_name, history):
             raise ContextRevoked("context authorization ended")
 
     try:
@@ -75,7 +81,7 @@ async def respond_with_claims(private, queue, source_seq, *, identity, authorize
         # Reopening the ordinary reply route for this event cannot resend the
         # first call under another slot or a different request fingerprint.
         request = _with_history(messages[:-1]+[{"role":"system","content":
-            "Structured context request binding: "+prepared["request_sha256"]}]+messages[-1:],history)
+            "Structured context request binding: "+prepared["request_sha256"]}]+messages[-1:],history,member_name)
         check()
         with rt.store.transaction() as db:
             old = db.execute("SELECT * FROM private_chat_requests WHERE source_seq=?",
@@ -100,7 +106,7 @@ async def respond_with_claims(private, queue, source_seq, *, identity, authorize
             final=first
         elif result["status"]=="lookup":
             check()
-            answer=await rt.respond(name,_with_history(result["messages"],history),event_seq=event,slot="room-reply-context")
+            answer=await rt.respond(name,_with_history(result["messages"],history,member_name),event_seq=event,slot="room-reply-context")
             result=lookup.finish(answer.text,first.text,
                 expected_request_sha256=prepared["request_sha256"],
                 expected_answer_sha256=result["answer_request_sha256"])
