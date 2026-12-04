@@ -17,9 +17,21 @@ jobs:
         run: |
           python3 -m unittest discover -s tests -p test_release_check.py
           python3 -m unittest discover -s tests -p test_schema_review.py
+          python3 -m unittest discover -s tests -p test_structured_runtime.py
+          python3 -m unittest discover -s tests -p test_fresh_base.py
+          python3 -m unittest discover -s tests -p test_fresh_install_review.py
+          python3 -m unittest discover -s tests -p test_fresh_install_initialize.py
+          python3 -m unittest discover -s tests -p test_fresh_structured_startup.py
+          python3 -m unittest discover -s tests -p test_structured_startup.py
       - name: Screen schema-source changes
         if: github.event_name == 'pull_request'
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: python3 -m synora.schema_review "$BASE" "$HEAD"
+      - name: Isolated business MCP SDK tests
+        run: |
+          python3 -m venv /tmp/synora-mcp-test
+          /tmp/synora-mcp-test/bin/python -m pip install mcp==2.3.0 'PyJWT[crypto]==2.15.1' httpx
+          /tmp/synora-mcp-test/bin/python -c 'from mcp import Client; from synora.business_mcp import build_server'
+          /tmp/synora-mcp-test/bin/python -m unittest discover -s tests -p 'test_business_mcp*.py'

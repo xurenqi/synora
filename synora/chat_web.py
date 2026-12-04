@@ -1,6 +1,7 @@
 """Separate, loopback-only chat service. Operator provisions identities locally."""
 from __future__ import annotations
 import argparse
+from contextlib import ExitStack
 import json
 from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -338,6 +339,9 @@ def main():
     serve.add_argument("--chat-observation-policy",help="Explicit root-controlled source policy")
     serve.add_argument("--model-setup-dir",help="Private owner-only setup directory; opt in explicitly")
     serve.add_argument("--structured-host",help="Protected reviewed structured host policy")
+    serve.add_argument("--fresh-release",help="Separately approved fresh installation release decision")
+    serve.add_argument("--business-mcp-policy",help="Protected policy for the independent business MCP")
+    serve.add_argument("--business-mcp-port",type=int,help="Independent business MCP IPv4 loopback port")
     member=sub.add_parser("member")
     member.add_argument("name")
     member.add_argument("--kind",choices=["human","ai"],default="human")
@@ -348,6 +352,14 @@ def main():
     token.add_argument("member")
     token.add_argument("--hours",type=int,default=24)
     args=parser.parse_args()
+    if args.cmd=="serve":
+        if (args.business_mcp_policy is None) != (args.business_mcp_port is None):
+            parser.error("business MCP requires both its protected policy and loopback port")
+        if args.business_mcp_port is not None and (
+                not 1<=args.business_mcp_port<=65535 or args.business_mcp_port==args.port
+                or not args.access_config or not args.public_origin or args.preview
+                or not args.live_config or not args.live_grant):
+            parser.error("business MCP requires authenticated live chat and a distinct loopback port")
     chat=Chat(Store(args.db))
     if args.cmd=="member":
         print(chat.member(args.name,args.kind))
@@ -366,6 +378,8 @@ def main():
         if args.model_setup_dir:
             from .model_setup import ModelSetup
             model_setup=ModelSetup.from_directory(args.model_setup_dir)
+        if args.fresh_release and not args.structured_host:
+            parser.error("fresh release requires explicit structured host")
         if args.structured_host and (args.chat_observation_policy or not args.live_config
             or not args.live_grant or model_setup is None or access is None or args.preview
             or not args.public_origin):
@@ -401,17 +415,30 @@ def main():
                 if not live.autonomy_ready(db,target,policy_hash):
                     raise AIUnavailable("autonomy unavailable")
             choices.autonomy=Autonomy(choices,admit=admit_autonomy)
-        from contextlib import nullcontext
         from .activation_migration import activation_lock
-        with (activation_lock(args.db) if args.structured_host else nullcontext()):
+        with ExitStack() as stack:
+            if args.structured_host:
+                stack.enter_context(activation_lock(args.db))
             cognition_review=None
             if args.structured_host:
                 from .structured_startup import StructuredHost
-                host=StructuredHost(chat,config,live,model_setup,args.structured_host)
+                if args.fresh_release:
+                    from .fresh_structured_startup import FreshStructuredHost
+                    host=FreshStructuredHost(chat,config,live,model_setup,args.structured_host,args.fresh_release)
+                else:
+                    host=StructuredHost(chat,config,live,model_setup,args.structured_host)
                 choices=host.choices
                 cognition_review=host.review
-            with ThreadingHTTPServer(("127.0.0.1",args.port),make_handler(chat,args.port,args.public_origin,access=access,preview=args.preview,model_setup=model_setup,live=live,choices=choices,cognition_review=cognition_review)) as server:
-                server.serve_forever()
+            handler=make_handler(chat,args.port,args.public_origin,access=access,
+                preview=args.preview,model_setup=model_setup,live=live,choices=choices,
+                cognition_review=cognition_review)
+            server=stack.enter_context(ThreadingHTTPServer(("127.0.0.1",args.port),handler))
+            if args.business_mcp_policy is not None:
+                from .business_listener import business_listener
+                stack.enter_context(business_listener(access,website_origin=args.public_origin,
+                    policy_path=args.business_mcp_policy,port=args.business_mcp_port,
+                    live=live,choices=choices,cognition_review=cognition_review))
+            server.serve_forever()
 
 if __name__=="__main__":
     main()
