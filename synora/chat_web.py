@@ -339,6 +339,7 @@ def main():
     serve.add_argument("--chat-observation-policy",help="Explicit root-controlled source policy")
     serve.add_argument("--model-setup-dir",help="Private owner-only setup directory; opt in explicitly")
     serve.add_argument("--structured-host",help="Protected reviewed structured host policy")
+    serve.add_argument("--fresh-release",help="Separately approved fresh installation release decision")
     serve.add_argument("--business-mcp-policy",help="Protected policy for the independent business MCP")
     serve.add_argument("--business-mcp-port",type=int,help="Independent business MCP IPv4 loopback port")
     member=sub.add_parser("member")
@@ -377,6 +378,8 @@ def main():
         if args.model_setup_dir:
             from .model_setup import ModelSetup
             model_setup=ModelSetup.from_directory(args.model_setup_dir)
+        if args.fresh_release and not args.structured_host:
+            parser.error("fresh release requires explicit structured host")
         if args.structured_host and (args.chat_observation_policy or not args.live_config
             or not args.live_grant or model_setup is None or access is None or args.preview
             or not args.public_origin):
@@ -419,7 +422,11 @@ def main():
             cognition_review=None
             if args.structured_host:
                 from .structured_startup import StructuredHost
-                host=StructuredHost(chat,config,live,model_setup,args.structured_host)
+                if args.fresh_release:
+                    from .fresh_structured_startup import FreshStructuredHost
+                    host=FreshStructuredHost(chat,config,live,model_setup,args.structured_host,args.fresh_release)
+                else:
+                    host=StructuredHost(chat,config,live,model_setup,args.structured_host)
                 choices=host.choices
                 cognition_review=host.review
             handler=make_handler(chat,args.port,args.public_origin,access=access,
