@@ -1,0 +1,101 @@
+"""Independent owner configuration integration, with synthetic HTTP only."""
+import json
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+from urllib.error import URLError
+
+from synora.model_setup import ModelSetup
+from synora.independent_native_entry import infer_independent
+from synora.independent_native_wire import ENDPOINT
+from synora.store import Conflict
+from test_claim_chat_native_intake import NativeIntakeTests
+from test_claim_native_application import response, yes
+
+
+class IndependentEntryTests(unittest.IsolatedAsyncioTestCase):
+    open = NativeIntakeTests.open
+    build = NativeIntakeTests.build
+    send = NativeIntakeTests.send
+    claim = NativeIntakeTests.claim
+    proposal = NativeIntakeTests.proposal
+    select = NativeIntakeTests.select
+    capture = NativeIntakeTests.capture
+    admit = NativeIntakeTests.admit
+    counts = NativeIntakeTests.counts
+    task = NativeIntakeTests.task
+
+    def setUp(self):
+        NativeIntakeTests.setUp(self)
+
+    def configured(self):
+        # Use an independently created directory inside the synthetic fixture.
+        import tempfile
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        setup = ModelSetup(Path(temp.name), self.human)
+        setup.save("sk-synthetic-fixture-000001")
+        return setup, {"kind": "human", "id": self.human}
+
+    async def test_owner_native_inference_and_review(self):
+        setup, owner = self.configured()
+        e, _, _ = await self.task("以后报告使用CSV。")
+        requests = []
+        class FakeResponse:
+            def __enter__(self): return self
+            def __exit__(self,*args): return False
+            def read(self,n): return json.dumps(response([],["current_turn"])).encode()
+        class FakeOpener:
+            def open(self,req,timeout):
+                requests.append((req,timeout))
+                return FakeResponse()
+        with patch("synora.model_setup.build_opener",return_value=FakeOpener()):
+            r = infer_independent(self.queue,e["seq"],setup,identity=owner,
+                                  authorize=yes,allow_network=True)
+            cached = infer_independent(self.queue,e["seq"],setup,identity=owner,
+                                       authorize=yes,allow_network=True)
+        self.assertEqual(r["proposal_status"],"no_change")
+        self.assertEqual(cached["status"],"cached")
+        self.assertEqual(len(requests),1)
+        req, timeout = requests[0]
+        self.assertEqual(req.full_url,ENDPOINT)
+        self.assertEqual(timeout,30)
+        body = json.loads(req.data)
+        self.assertIs(body["tools"][0]["function"]["strict"],True)
+        self.assertIs(body["stream"],False)
+        self.assertEqual(body["max_tokens"],512)
+        self.assertEqual(body["thinking"],{"type":"disabled"})
+        self.assertEqual(req.get_header("Authorization"),"Bearer sk-synthetic-fixture-000001")
+        self.assertEqual(self.cap.get(self.target)["revision"],1)
+        preview = self.queue.preview_native(e["seq"])
+        result = self.queue.apply_native(e["seq"],preview["vocabulary_review_digest"],approved=True)
+        self.assertEqual(result["status"],"no_change")
+
+    async def test_disabled_or_wrong_owner_never_opens_network(self):
+        setup, owner = self.configured()
+        e, _, _ = await self.task("以后报告使用CSV。")
+        with patch("synora.model_setup.build_opener") as opener:
+            for identity, grant, enabled in (
+                (owner,yes,False),(owner,lambda:False,True),
+                ({"kind":"ai","id":self.human},yes,True),
+                ({"kind":"human","id":"b"*32},yes,True),
+            ):
+                with self.assertRaises(PermissionError):
+                    infer_independent(self.queue,e["seq"],setup,identity=identity,
+                                      authorize=grant,allow_network=enabled)
+            opener.assert_not_called()
+        self.assertEqual(self.queue.native_status(e["seq"])["call_status"],"not_started")
+
+    async def test_http_failure_uncertain_no_resend(self):
+        setup, owner = self.configured()
+        e, _, _ = await self.task("以后报告使用CSV。")
+        with patch("synora.model_setup.build_opener") as opener:
+            opener.return_value.open.side_effect = URLError("synthetic connection failure")
+            r = infer_independent(self.queue,e["seq"],setup,identity=owner,
+                                  authorize=yes,allow_network=True)
+            self.assertEqual(r["status"],"uncertain")
+            with self.assertRaises(Conflict):
+                infer_independent(self.queue,e["seq"],setup,identity=owner,
+                                  authorize=yes,allow_network=True)
+            self.assertEqual(opener.return_value.open.call_count,1)
+        self.assertEqual(self.cap.get(self.target)["revision"],1)
