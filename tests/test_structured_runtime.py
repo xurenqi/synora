@@ -101,3 +101,43 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
                                  "review_required")
                 infer.assert_called_once()
         self.assertEqual(self.cap.get(self.target)["revision"],1)
+
+    async def test_cutover_preflight_preserves_legacy_history(self):
+        from synora.chat_observation import ChatObservationQueue
+        from synora.feedback import FeedbackWorker
+        from synora.chat_activation import Activation, CONSUMER
+        from synora.events import EventConsumer
+        from synora.structured_cutover import preview_cutover
+
+        old=self.cap.create("state","")["id"]
+        worker=FeedbackWorker(self.private,{"identity":self.ai,"principals":{"mock":"mock"},
+                              "targets":[old],"reads":[]})
+        legacy=ChatObservationQueue(self.chat,worker,{
+            **self.policy,"target":old,"principals":["mock"],"max_output_tokens":512},
+            choices=self.choices)
+        event,msg=self.send("Synthetic legacy observation")
+        self.choices.select(self.room,self.human,msg["seq"])
+        self.assertEqual(legacy.capture_selected()["status"],"pending")
+        Activation(self.chat.store).initialize(EventConsumer(self.chat.store,CONSUMER),
+                                               {"fixture":"cutover"})
+        def preview():
+            return preview_cutover(legacy,new_target=self.target,vocabulary=self.v,
+                                   services_stopped=True,authorize=fixture.yes)
+        with self.assertRaises(Conflict):
+            preview()
+        with patch("synora.chat_observation.time.time",return_value=time.time()+4000):
+            self.assertEqual(legacy.drain_one()["status"],"expired")
+        self.assertEqual(legacy.publish_outcomes(),1)
+        with legacy.store.transaction(write=False) as db:
+            before=[dict(r) for r in db.execute("SELECT * FROM chat_observation_intake")]
+        plan=preview()
+        self.assertEqual(plan["state"],"preflight_only")
+        self.assertEqual(plan["legacy_rows"],1)
+        self.assertFalse(plan["automatic_import"])
+        self.assertEqual(plan["legacy_target"],old)
+        self.assertEqual(plan["new_target"],self.target)
+        self.assertEqual(plan,preview())
+        with legacy.store.transaction(write=False) as db:
+            self.assertEqual(before,[dict(r) for r in db.execute("SELECT * FROM chat_observation_intake")])
+        self.assertEqual(self.cap.get(old)["revision"],1)
+        self.assertEqual(self.cap.get(self.target)["revision"],1)
