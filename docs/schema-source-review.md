@@ -1,0 +1,9 @@
+# Schema-source review
+
+The compatibility workflow runs the two focused offline test modules and, for pull requests, compares the actual base and head Git commits using `python3 -m synora.schema_review BASE HEAD`. This is a review check, never a deployment gate or permission. The workflow uses read-only contents permission and no production connection or secrets.
+
+If a Python module under synora/ contains a recognizable literal SQL schema declaration, its normalized AST changes require review. The screen reports an exact digest of the changed modules; additions and removals are included. Ordinary comments do not trigger review. A changed schema-bearing module is intentionally conservative, even if its change is not itself DDL.
+
+For review-required results, create or update docs/schema-change-review.json with exactly change_digest (from the actual comparison), assessment (migration_review_required or no_schema_migration_expected), and reason (a nonempty explanation supported by review). Re-run on the new commit. If affected code changes again, recompute and review; do not update the digest merely to make CI green. A recorded note is not independent approval. Actual four-database snapshot checks, migration/data semantics tests, backup and operator review remain required before any production release. The original blocked release is not addressed by this workflow.
+
+Limitations: the heuristic may miss dynamically assembled SQL, non-Python schema sources and behavioral/data changes. Python AST representations may differ across interpreter versions; use the same CI interpreter for comparison and digest generation. A PR can change the checker itself; protect it through independent code review. The workflow file alone does not enforce branch protection or production release policy; required-status configuration is a separate authorized administrative decision. No production deployment capability is included.
