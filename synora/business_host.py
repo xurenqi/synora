@@ -25,6 +25,10 @@ def business_host(website, *, website_origin, policy_path,
     """
     if type(website) is not AccessIdentity:
         raise TypeError("existing website identity required")
+    if live is not None and live.store.path.resolve() != website.chat.store.path.resolve():
+        raise ValueError("live runtime belongs to a different store")
+    if choices is not None and choices.store.path.resolve() != website.chat.store.path.resolve():
+        raise ValueError("cognition choices belong to a different store")
     policy = read_source_policy(policy_path, protected=True)
     if not isinstance(policy, dict) or set(policy) != {
             "origin", "identity", "grants_path"}:
