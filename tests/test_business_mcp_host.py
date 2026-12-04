@@ -142,3 +142,43 @@ class BusinessHostTests(unittest.TestCase):
                     self.assertEqual(self.rpc(client,token,"synora_send",
                         {**payload,"request_id":"d"*32}).status_code,401)
                     self.assertEqual(len(self.chat.history(self.room,self.member)),1)
+
+    def test_real_loopback_listener_lifecycle(self):
+        from http.client import HTTPConnection
+        import socket
+        from synora.business_listener import business_listener
+        self.configure()
+        token=self.token(aud=["b"*64])
+        def request(port, token=None):
+            conn=HTTPConnection("127.0.0.1",port,timeout=5)
+            headers={"Host":"mcp.example.invalid","Content-Type":"application/json",
+                "Accept":"application/json, text/event-stream",
+                "MCP-Protocol-Version":"2025-11-25"}
+            if token is not None:
+                headers["Cf-Access-Jwt-Assertion"]=token
+            try:
+                conn.request("POST","/mcp",json.dumps({"jsonrpc":"2.0","id":1,
+                    "method":"tools/call","params":{"name":"synora_status","arguments":{}}}),headers)
+                result=conn.getresponse()
+                return result.status,json.loads(result.read())
+            finally:
+                conn.close()
+        with patch("synora.business_host.read_source_policy",self.read_fixture), \
+             patch("synora.business_grants.read_source_policy",self.read_fixture):
+            with business_listener(self.access,website_origin=self.origin,
+                policy_path=self.policy,port=0) as port:
+                self.assertEqual(request(port)[0],401)
+                status,payload=request(port,token)
+                self.assertEqual(status,200)
+                result=payload["result"]
+                self.assertFalse(result.get("isError",False),result)
+                data=result.get("structuredContent")
+                if data is None:
+                    data=json.loads(result["content"][0]["text"])
+                self.assertEqual(data["id"],self.member)
+                self.write_grants(self.second)
+                self.assertEqual(request(port,token)[0],401)
+            with self.assertRaises(OSError):
+                with socket.create_connection(("127.0.0.1",port),timeout=1):
+                    pass
+        self.assertEqual(self.request("/api/me",self.token())[0],200)
