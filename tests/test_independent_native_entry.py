@@ -100,3 +100,45 @@ class IndependentEntryTests(unittest.IsolatedAsyncioTestCase):
                                   authorize=yes,allow_network=True)
             self.assertEqual(opener.return_value.open.call_count,1)
         self.assertEqual(self.cap.get(self.target)["revision"],1)
+
+    async def test_separate_release_scope_and_revocation(self):
+        from synora.independent_native_release import IndependentNativeRelease
+        import time
+        setup, owner = self.configured()
+        e, _, _ = await self.task("以后报告使用CSV。")
+        policy = {"owner": self.human, "room": self.room, "identity": self.ai,
+                  "target": self.target, "policy_hash": self.queue.policy_hash,
+                  "after_chat_event": e["seq"]-1, "expires": int(time.time())+120,
+                  "grant": "/run/synora/synora-independent-native.enabled"}
+        with patch("synora.independent_native_release.read_source_policy",
+                   return_value=policy.copy()) as read, patch(
+                   "synora.independent_native_release.grant_active",return_value=True) as grant:
+            release = IndependentNativeRelease(self.queue,setup,"/etc/synora/native.json")
+            read.assert_called_with(Path("/etc/synora/native.json"),protected=True)
+            self.assertTrue(release.allowed(owner,e["seq"]))
+            self.assertFalse(release.allowed(owner,e["seq"]-1))
+            self.assertFalse(release.allowed({"kind":"ai","id":self.human},e["seq"]))
+            with patch("synora.independent_native_release.infer_independent",
+                       return_value={"status":"fixture"}) as infer:
+                with self.assertRaises(PermissionError):
+                    release.infer(e["seq"],identity=owner)
+                self.assertEqual(release.infer(e["seq"],identity=owner,allow_network=True),
+                                 {"status":"fixture"})
+                infer.assert_called_once()
+                check = infer.call_args.kwargs["authorize"]
+                grant.return_value=False
+                self.assertFalse(check())
+                with self.assertRaises(PermissionError):
+                    release.infer(e["seq"],identity=owner,allow_network=True)
+                grant.return_value=True
+                read.return_value={**policy,"expires":policy["expires"]+1}
+                self.assertFalse(check())
+                read.return_value=policy.copy()
+                with patch("synora.independent_native_release.time.time",return_value=policy["expires"]):
+                    self.assertFalse(check())
+            read.return_value={**policy,"target":"b"*32}
+            with self.assertRaises(PermissionError):
+                IndependentNativeRelease(self.queue,setup,"/etc/synora/native.json")
+            read.return_value={**policy,"grant":"/run/synora/shared.enabled"}
+            with self.assertRaises(ValueError):
+                IndependentNativeRelease(self.queue,setup,"/etc/synora/native.json")
