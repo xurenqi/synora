@@ -182,3 +182,29 @@ class BusinessHostTests(unittest.TestCase):
                 with socket.create_connection(("127.0.0.1",port),timeout=1):
                     pass
         self.assertEqual(self.request("/api/me",self.token())[0],200)
+
+    def test_chat_entrypoint_reuses_live_runtime_for_optional_mcp(self):
+        from synora.chat_web import main
+
+        self.configure()
+        live_config=self.policy.with_name("live.json")
+        live_config.write_text(json.dumps({"cognition":{}}))
+        args=["synora.chat_web","--db",str(self.chat.store.path),"serve",
+            "--public-origin",self.origin,"--access-config","fixture",
+            "--live-config",str(live_config),"--live-grant","fixture"]
+        with patch("synora.access_identity.AccessIdentity.from_file",return_value=self.access), \
+             patch("synora.chat_live.LiveChat") as runtime, \
+             patch("synora.chat_web.ThreadingHTTPServer") as web, \
+             patch("synora.business_listener.business_listener") as listener:
+            with patch("sys.argv",args):
+                main()
+            listener.assert_not_called()
+            with patch("sys.argv",args+["--business-mcp-policy",str(self.policy),
+                                       "--business-mcp-port","8768"]):
+                main()
+            listener.assert_called_once_with(self.access,website_origin=self.origin,
+                policy_path=str(self.policy),port=8768,live=runtime.return_value,
+                choices=None,cognition_review=None)
+            listener.return_value.__enter__.assert_called_once()
+            listener.return_value.__exit__.assert_called_once()
+            self.assertEqual(web.return_value.__enter__.return_value.serve_forever.call_count,2)
