@@ -247,7 +247,56 @@ class StructuredRuntimeTests(unittest.IsolatedAsyncioTestCase):
             return await respond_with_claims(self.private,self.queue,event,
                 identity=self.owner(),authorize=fixture.yes)
         self.assertEqual((await run()).text,"CSV。")
-        self.assertNotIn("报告使用CSV。",json.dumps(self.model.calls[before],ensure_ascii=False))
+        # Prior dialogue may contain the same wording; the catalog itself must not.
+        self.assertNotIn("报告使用CSV。",json.dumps([x for x in self.model.calls[before] if x["role"]=="system"],ensure_ascii=False))
+        self.assertEqual([x for x in self.model.calls[before] if x["role"]!="system"],
+                         [x for x in self.model.calls[before+1] if x["role"]!="system"])
         self.assertIn("报告使用CSV。",json.dumps(self.model.calls[before+1],ensure_ascii=False))
         self.assertEqual((await run()).text,"CSV。")
         self.assertEqual(len(self.model.calls),before+2)
+
+
+    async def test_structured_reply_history_boundary_and_future_excluded(self):
+        from synora.structured_reply import respond_with_claims
+        old=self.chat.send(self.room,self.human,"old identity fixture","history-old",target=self.ai)
+        with self.chat.store.transaction() as db:
+            db.execute("INSERT INTO chat_identity_boundaries VALUES(?,?,?)",
+                       (self.room,self.ai,old["seq"]))
+        self.chat.send(self.room,self.human,"recent user fixture","history-recent",target=self.ai)
+        self.chat.send(self.room,self.ai,"recent answer fixture","history-answer")
+        other=self.chat.room("Other",[self.human,self.ai])
+        self.chat.send(other,self.human,"unrelated room fixture","history-other",target=self.ai)
+        event=self.context_message("current fixture",permitted=True)
+        self.chat.send(self.room,self.human,"future fixture","history-future",target=self.ai)
+        self.model.output={"reply":"received","remember":False}
+        result=await respond_with_claims(self.private,self.queue,event,
+            identity=self.owner(),authorize=fixture.yes)
+        self.assertEqual(result.text,"received")
+        history=[m for m in self.model.calls[-1] if m["role"]!="system"]
+        self.assertEqual(history,[
+            {"role":"user","content":"recent user fixture"},
+            {"role":"assistant","content":"recent answer fixture"},
+            {"role":"user","content":"current fixture"}])
+        self.assertEqual((await respond_with_claims(self.private,self.queue,event,
+            identity=self.owner(),authorize=fixture.yes)).text,"received")
+        self.assertEqual(len(self.model.calls),1)
+
+    async def test_structured_reply_rejects_changed_history_after_call(self):
+        from synora.structured_reply import respond_with_claims
+        from synora.private_chat import ContextRevoked
+        old=self.chat.send(self.room,self.human,"prior fixture","history-change",target=self.ai)
+        event=self.context_message("current fixture",permitted=True)
+        self.model.output={"reply":"received","remember":False}
+        def hook():
+            with self.chat.store.transaction() as db:
+                db.execute("INSERT INTO chat_identity_boundaries VALUES(?,?,?)",
+                           (self.room,self.ai,old["seq"]))
+        self.model.hook=hook
+        with self.assertRaises(ContextRevoked):
+            await respond_with_claims(self.private,self.queue,event,
+                identity=self.owner(),authorize=fixture.yes)
+        self.model.hook=None
+        with self.assertRaises(ContextRevoked):
+            await respond_with_claims(self.private,self.queue,event,
+                identity=self.owner(),authorize=fixture.yes)
+        self.assertEqual(len(self.model.calls),1)
