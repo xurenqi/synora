@@ -15,7 +15,8 @@ from .chat_worker import read_source_policy
 from .events import EventConsumer
 from .fresh_install_review import preview_fresh_install, _private
 from .shared_model_gateway import SharedGatewayProvider
-from .store import Conflict, Store
+from .store import Conflict, Store, encode
+from .claim_proposal import _digest
 
 _KEYS = {"contract", "root", "human", "identity", "room", "target",
          "vocabulary_head", "review_digest", "config_fingerprint"}
@@ -106,7 +107,23 @@ def initialize_fresh_chat(root, *, decision_path, config_path):
             raise Conflict("unexpected initial activation; inspect without retrying")
         if activation.require(consumer, config) != {"baseline": 0, "cursor": 0}:
             raise Conflict("initial activation readback differs")
+        # Persist evidence of the completed initialization, not authorization.
+        # A separate protected release decision must pin this exact record.
+        record = {"contract": "fresh-initialization-receipt-v1",
+                  "decision": decision, "review": review, "activation": receipt}
+        record_sha = _digest(record)
+        with store.transaction() as db:
+            if not authorized():
+                raise PermissionError("initialization decision changed")
+            if db.execute("SELECT 1 FROM events LIMIT 1").fetchone():
+                raise Conflict("installation no longer pristine")
+            db.execute("""CREATE TABLE fresh_install_initialized_v1 (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+                receipt TEXT NOT NULL, sha256 TEXT NOT NULL)""")
+            db.execute("INSERT INTO fresh_install_initialized_v1 VALUES(1,?,?)",
+                       (encode(record), record_sha))
     return {"state": "ordinary_initialized_not_released",
             "review_digest": review["review_digest"],
             "config_fingerprint": decision["config_fingerprint"],
-            "activation": receipt, "release_authorized": False}
+            "activation": receipt, "initialization_sha256": record_sha,
+            "release_authorized": False}
