@@ -9,24 +9,25 @@ from synora.model_setup import ModelSetup
 from synora.independent_native_entry import infer_independent
 from synora.independent_native_wire import ENDPOINT
 from synora.store import Conflict
-from test_claim_chat_native_intake import NativeIntakeTests
+import test_claim_chat_native_intake as fixture
 from test_claim_native_application import response, yes
 
 
 class IndependentEntryTests(unittest.IsolatedAsyncioTestCase):
-    open = NativeIntakeTests.open
-    build = NativeIntakeTests.build
-    send = NativeIntakeTests.send
-    claim = NativeIntakeTests.claim
-    proposal = NativeIntakeTests.proposal
-    select = NativeIntakeTests.select
-    capture = NativeIntakeTests.capture
-    admit = NativeIntakeTests.admit
-    counts = NativeIntakeTests.counts
-    task = NativeIntakeTests.task
+    open = fixture.NativeIntakeTests.open
+    build = fixture.NativeIntakeTests.build
+    send = fixture.NativeIntakeTests.send
+    claim = fixture.NativeIntakeTests.claim
+    proposal = fixture.NativeIntakeTests.proposal
+    select = fixture.NativeIntakeTests.select
+    capture = fixture.NativeIntakeTests.capture
+    admit = fixture.NativeIntakeTests.admit
+    counts = fixture.NativeIntakeTests.counts
+    task = fixture.NativeIntakeTests.task
+    reopen = fixture.NativeIntakeTests.reopen
 
     def setUp(self):
-        NativeIntakeTests.setUp(self)
+        fixture.NativeIntakeTests.setUp(self)
 
     def configured(self):
         # Use an independently created directory inside the synthetic fixture.
