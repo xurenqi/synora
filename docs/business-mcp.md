@@ -19,3 +19,7 @@
 ## HTTP 与身份候选
 
 `business_mcp_http.build_http_app` 使用官方 SDK Streamable HTTP（无状态），逐请求验证现有 AccessIdentity 签名断言，工具调用前重新验证，并交由同一 Access 应用的现有本地 API 重新核验；仅固定回环地址，不转发 OAuth bearer，不跨 Access 应用传递断言。必须由独立管理员核验同一应用/受众及可信边缘路由。Cloudflare Managed OAuth 可在边缘负责用户授权与发现（https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/）。当前仅未挂载候选，无公网地址、无真实 OAuth 流程验证、无生产 Access 配置变更。禁止把其他应用的 token 当作此服务凭据。原接口授权和确认仍有效，实际撤销时效取决于边缘策略与 JWT 到期；必须验收。
+
+## 独立受众候选（推荐替代原同应用模式）
+
+business_access.BusinessAccessIdentity 复用原签名验证，要求同一可信 issuer、独立 audience、原已认证成员映射的子集，拒绝包含多个受众的业务断言。可信宿主必须提供独立、逐次核对的 authorize(identity) 回调；缺失或失效一律拒绝。原网页验证器及授权完全不变。make_business_handler 只提供上述九种业务方法对应的固定路由，复用原 make_handler 的房间权限、认知准入及审核；不注册模型配置、个人资料、房间管理、自主开关、服务器或发布接口。HTTP 工厂仅把业务签名断言送到同一业务受众的独立本地应用组件，不传给原网站、不转发 OAuth bearer。未安装监听器或边缘路由；没有真实独立 Access 应用、授权回调持久化宿主或真实 OAuth 回执，须独立审查后验收。原同应用模式仅保留为历史隔离测试，不作为生产发布方案。与原受阻迁移无关。
