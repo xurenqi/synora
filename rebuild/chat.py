@@ -19,7 +19,7 @@ from .layers import Layers, selection_message, DEFAULT_L0
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment
-from . import feedback, auto_feedback, cognition, observe, layer_view
+from . import feedback, auto_feedback, cognition, observe, layer_view, longterm
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -32,6 +32,7 @@ class Chat:
         self.lock_dir.mkdir(mode=0o700, exist_ok=True)
         self.store = Store(root / "rebuild-chat.sqlite3")
         self.layers = Layers(self.store)
+        longterm.init(self.store)
         self.states = StateSpace(self.store)
         self.independent_environment = independent_environment
         self.automatic_feedback = automatic_feedback
@@ -268,7 +269,7 @@ class Chat:
                 observed={**observed,"blocks":event_data["state_snapshot"]}
             if self.independent_environment and event_data.get("environment_update") is False:
                 observed=None
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0))
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=longterm.selected(db,owner))
         try:
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
@@ -276,8 +277,13 @@ class Chat:
         except Exception as exc:
             logging.getLogger(__name__).warning("cognitive feedback unconfirmed: %s",type(exc).__name__)
             return {"state":"uncertain","note":None}
-        with self.store.transaction(write=False) as db:
-            return feedback.existing(db,event,provider,turn_id)
+        with self.store.transaction() as db:
+            result=feedback.existing(db,event,provider,turn_id)
+            if self.independent_environment and provider==feedback.SELECTOR and result and result.get("note"):
+                # Only a confirmed feedback receipt grounded in a still-live source turn.
+                self._owner(db,owner,session)
+                longterm.promote(db,self.store,owner,turn,result["note"].get("long_term"))
+            return result
 
     def _automatic_feedback(self, owner, session, turn_id, reply_provider, prompt, event, observation, runtime):
         # Serialize selection across sessions of this owner without delaying other requests.
@@ -347,6 +353,9 @@ class Chat:
             evidence["layer_view"]={"history_turns":[r["id"] for r in reversed(rows[:plan.retained_turns])],
                 "units":plan.units,"layers":self.layers._read(db,owner),
                 "feedback_route":"Qwen" if self.independent_environment else "dialogue"}
+            durable=longterm.selected(db,owner)
+            if durable and longterm.message(durable) in messages:
+                evidence["layer_view"]["long_term"]=durable
             manual=self.layers.manual(db,owner)
             if any(item["body"] for item in manual.values()):
                 evidence["manual_context_snapshot"]=manual
@@ -430,6 +439,11 @@ def make_app(chat, verified_identity, origin, settings=None):
                 return response("200 OK",chat.live_state(owner))
             if method=="GET" and path=="/api/state/history":
                 return response("200 OK",chat.states.history(owner))
+            if method=="GET" and path.startswith("/api/cognition/long-term/"):
+                mid=path.rsplit("/",1)[-1]
+                if not ID.fullmatch(mid): raise ValueError("invalid memory id")
+                with chat.store.transaction(write=False) as db:
+                    return response("200 OK",longterm.history(db,owner,mid))
             if method=="GET" and path.startswith("/api/cognition/view/"):
                 parts=path.split("/")
                 if len(parts)!=6 or (parts[4]!="none" and not ID.fullmatch(parts[4])):
@@ -439,7 +453,9 @@ def make_app(chat, verified_identity, origin, settings=None):
                 with chat.store.transaction(write=False) as db:
                     activity=feedback.activity(db,owner)
                     selected=feedback.selected_context(db,owner,time.time())
-                return response("200 OK",{"manual":chat.layers.managed(owner),"automatic":activity,"selected":selected})
+                    durable=longterm.entries(db,owner)
+                    effective=longterm.selected(db,owner)
+                return response("200 OK",{"manual":chat.layers.managed(owner),"automatic":activity,"selected":selected,"long_term":durable,"effective_long_term":effective})
             if method=="GET" and path=="/api/layers":
                 return response("200 OK",chat.layers.read(owner))
             if method=="GET" and path=="/api/sessions":
@@ -474,6 +490,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                     if chat.independent_environment:
                         return response("403 Forbidden",{"error":"independent environment is read-only"})
                     return response("200 OK",chat.states.write(owner,body["blocks"],body["revision"]))
+                if path=="/api/cognition/long-term":
+                    return response("200 OK",longterm.manage(chat.store,owner,body["id"],body["revision"],body["action"],body.get("body")))
                 if path=="/api/layers":
                     return response("200 OK",chat.layers.write(owner,body["layer"],body["body"],body["revision"]))
                 if path=="/api/sessions":
