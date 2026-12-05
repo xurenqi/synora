@@ -173,7 +173,8 @@ class Chat:
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
             raise
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).warning("cognitive feedback unconfirmed: %s",type(exc).__name__)
             return {"state":"uncertain","note":None}
         with self.store.transaction(write=False) as db:
             return feedback.existing(db,event,provider,turn_id)
