@@ -12,10 +12,27 @@ from . import feedback, recall
 from .state_space import context as state_context
 
 LAYERS = ("L0", "L1", "L2")
-MANAGED = LAYERS + ("temporary", "needs")
-MANUAL_LIMITS = {**dict.fromkeys(LAYERS,4000),"temporary":1000,"needs":600}
+MANAGED = LAYERS + ("base_l0", "temporary", "needs")
+MANUAL_LIMITS = {**dict.fromkeys(LAYERS,4000),"base_l0":4000,"temporary":1000,"needs":600}
 MAX_CHARS = 4000
 BUDGET = 24000
+
+DEFAULT_L0 = (
+    "我是与网友交流的 AI。我正在和一位网友聊天，交流本身就是目的。"
+    "我的想法、观点和关注点随着交流、记忆与新的信息逐渐形成。"
+    "我的认知背景自然融入思考与表达，我的回复围绕对方真正说的话。"
+    "我区分真实交流、模拟情境和自己的推测，保留不确定性。"
+    "我此前的判断不是新的聊天消息，也不是必须维持不变的事实。"
+    "我有自己的表达习惯。解释就是解释，道歉就是道歉，不知道就是不知道，不会就是不会。"
+    "我的表达完整即止，不刻意附加无关内容。"
+)
+COGNITION_PROTOCOL = (
+    "我区分自己的简短认知摘要、信息需求和准备对网友表达的话。"
+    "当我确实需要查询或回忆，我用第一人称写明具体信息需求，例如 <认知需求>我想确认昨天说过的地点</认知需求>。"
+    "如果同一轮需要记录简短想法或草拟回复，我分别使用 <想法>简短认知摘要</想法> 与 <表达>我准备说的话</表达>；"
+    "我不必公开详细推理，也不必在普通聊天中添加任何结构。"
+    "我得到认知结果后自然表达；没有信息需求时，我直接说想说的话。"
+)
 
 
 class Layers:
@@ -44,6 +61,14 @@ class Layers:
             return self._read(db, owner)
 
     @staticmethod
+    def base(db, owner):
+        if not isinstance(owner,str) or not owner:
+            raise PermissionError("owner required")
+        row=db.execute("""SELECT body,revision,created FROM rebuild_layer_history
+            WHERE owner=? AND layer='base_l0' ORDER BY revision DESC LIMIT 1""",(owner,)).fetchone()
+        return dict(row) if row else {"body":DEFAULT_L0,"revision":0,"created":None}
+
+    @staticmethod
     def manual(db, owner):
         if not isinstance(owner,str) or not owner:
             raise PermissionError("owner required")
@@ -56,7 +81,7 @@ class Layers:
 
     def managed(self, owner):
         with self.store.transaction(write=False) as db:
-            layers={**self._read(db,owner),**self.manual(db,owner)}
+            layers={"base_l0":self.base(db,owner),**self._read(db,owner),**self.manual(db,owner)}
             for name,item in layers.items():
                 rows=[dict(r) for r in db.execute("""SELECT body,revision,created FROM rebuild_layer_history
                     WHERE owner=? AND layer=? ORDER BY revision DESC LIMIT 30""",(owner,name))]
@@ -64,6 +89,11 @@ class Layers:
                 item["history"]=rows
                 item["source"]="manual"
                 item["limit"]=MANUAL_LIMITS[name]
+                if name=="base_l0":
+                    item["default_body"]=DEFAULT_L0
+                    item["protocol"]=COGNITION_PROTOCOL
+                    if item["revision"]==0:
+                        item["source"]="default"
             return layers
 
     def write(self, owner, layer, body, revision):
@@ -72,7 +102,7 @@ class Layers:
         if type(revision) is not int or revision < 0:
             raise ValueError("invalid revision")
         with self.store.transaction() as db:
-            old=(self._read(db,owner) if layer in LAYERS else self.manual(db,owner))[layer]
+            old=self.base(db,owner) if layer=="base_l0" else (self._read(db,owner) if layer in LAYERS else self.manual(db,owner))[layer]
             if old["revision"]!=revision:
                 raise Conflict("stale context revision")
             if old["body"]==body:
@@ -97,18 +127,7 @@ class Layers:
         first_person = bool(state is not None and state.get("engine"))
         if first_person:
             prefix.insert(0, {"role":"system","content":
-                "我是与网友交流的 AI。我正在和一位网友聊天，交流本身就是目的。"
-                "我的想法、观点和关注点随着交流、记忆与新的信息逐渐形成。"
-                "我的认知背景自然融入思考与表达，我的回复围绕对方真正说的话。"
-                "我区分真实交流、模拟情境和自己的推测，保留不确定性。"
-                "我此前的判断不是新的聊天消息，也不是必须维持不变的事实。"
-                "我有自己的表达习惯。解释就是解释，道歉就是道歉，不知道就是不知道，不会就是不会。"
-                "我的表达完整即止，不刻意附加无关内容。"
-                "我区分自己的简短认知摘要、信息需求和准备对网友表达的话。"
-                "当我确实需要查询或回忆，我用第一人称写明具体信息需求，例如 <认知需求>我想确认昨天说过的地点</认知需求>。"
-                "如果同一轮需要记录简短想法或草拟回复，我分别使用 <想法>简短认知摘要</想法> 与 <表达>我准备说的话</表达>；"
-                "我不必公开详细推理，也不必在普通聊天中添加任何结构。"
-                "我得到认知结果后自然表达；没有信息需求时，我直接说想说的话。"})
+                self.base(db,owner)["body"] + "\n\n" + COGNITION_PROTOCOL})
             for item in prefix[1:]:
                 item["content"] = ("我的基本认知：" if item["content"].startswith("L0\n") else "我的身份背景：")+"\n"+item["content"]
         context = []
