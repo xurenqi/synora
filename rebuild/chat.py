@@ -198,6 +198,8 @@ def make_app(chat, verified_identity, origin, settings=None):
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
             if method=="GET" and path=="/api/sessions":
+                if settings is not None:
+                    chat.configure(settings.providers())
                 return response("200 OK",{"sessions":chat.sessions(owner),"providers":list(chat.runtime.providers)})
             if method=="GET" and path.startswith("/api/history/"):
                 return response("200 OK",chat.history(owner,path.rsplit("/",1)[-1]))
@@ -217,6 +219,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                 if path=="/api/sessions":
                     return response("201 Created",{"id":chat.create(owner,body.get("title","新对话"))})
                 if path=="/api/send":
+                    if settings is not None:
+                        chat.configure(settings.providers())
                     return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"]))
             return response("404 Not Found",{"error":"not found"})
         except KeyError:
