@@ -170,6 +170,8 @@ class Chat:
             observed=self.states._read(db,owner,event_data.get("state_revision",0))
             if "state_snapshot" in event_data:
                 observed={**observed,"blocks":event_data["state_snapshot"]}
+            if self.independent_environment and event_data.get("environment_update") is False:
+                observed=None
             messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment)
         try:
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
@@ -242,6 +244,8 @@ class Chat:
                 evidence["recall_snapshot"]=remembered
             if self.independent_environment:
                 evidence.update(environment_engine=observed["engine"],state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
+                baseline=auto_feedback.last_delivered_environment(db,owner)
+                evidence["environment_update"]=auto_feedback.significant_change(baseline,evidence)
             elif dynamics.has_rules(state):
                 evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
             event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
