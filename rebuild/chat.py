@@ -13,6 +13,7 @@ from pathlib import Path
 from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
 from synora.runtime import Runtime
+from .layers import Layers
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -24,6 +25,7 @@ class Chat:
         self.lock_dir = root / "session-locks"
         self.lock_dir.mkdir(mode=0o700, exist_ok=True)
         self.store = Store(root / "rebuild-chat.sqlite3")
+        self.layers = Layers(self.store)
         self.runtime = Runtime(self.store)
         for provider in providers:
             self.runtime.register_provider(provider)
@@ -150,15 +152,8 @@ class Chat:
             if db.execute("SELECT 1 FROM rebuild_turns WHERE session=? AND state='pending'",(session,)).fetchone():
                 raise Conflict("conversation has a pending turn")
             rows=db.execute("SELECT prompt,answer FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created DESC,rowid DESC LIMIT 20",(session,)).fetchall()
-            messages=[]
-            remaining=24000-len(prompt)
-            for row in rows:
-                size=len(row["prompt"])+len(row["answer"])
-                if size>remaining:
-                    break
-                messages[0:0]=[{"role":"user","content":row["prompt"]},{"role":"assistant","content":row["answer"]}]
-                remaining-=size
-            messages.append({"role":"user","content":prompt})
+            plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],prompt)
+            messages=plan.messages
             event=self.store._event(db,"rebuild.chat.requested",{"session":session,"turn":request_id},owner)
             db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
         try:
@@ -197,6 +192,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                 return response("200 OK",index.read_text(encoding="utf-8"),html=True)
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
+            if method=="GET" and path=="/api/layers":
+                return response("200 OK",chat.layers.read(owner))
             if method=="GET" and path=="/api/sessions":
                 if settings is not None:
                     chat.configure(settings.providers())
@@ -216,6 +213,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                     raise ValueError("invalid body")
                 if path=="/api/settings" and settings is not None:
                     return response("200 OK",settings.update(body,chat))
+                if path=="/api/layers":
+                    return response("200 OK",chat.layers.write(owner,body["layer"],body["body"],body["revision"]))
                 if path=="/api/sessions":
                     return response("201 Created",{"id":chat.create(owner,body.get("title","新对话"))})
                 if path=="/api/send":
