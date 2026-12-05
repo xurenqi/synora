@@ -43,7 +43,7 @@ class ContextPlan:
 def plan_context(*, prefix: Iterable[Message] = (), context: Iterable[Message] = (),
                  recent: Iterable[tuple[str, str]] = (), tail: Iterable[Message] = (), prompt: str,
                  budget: int, measure: Measure | None = None,
-                 unit_name: str | None = None) -> ContextPlan:
+                 unit_name: str | None = None, history_batch: int = 1) -> ContextPlan:
     """Keep required messages intact; fit a contiguous suffix of complete turns.
 
     Prefix order is preserved, so a changing suffix cannot alter its message
@@ -52,6 +52,8 @@ def plan_context(*, prefix: Iterable[Message] = (), context: Iterable[Message] =
     discarded. A custom measurement must name its units; real billed token
     counts still come from the existing provider usage ledger.
     """
+    if type(history_batch) is not int or history_batch < 1:
+        raise ValueError("positive history batch required")
     if type(budget) is not int or budget <= 0:
         raise ValueError("positive context budget required")
     if not isinstance(prompt, str) or not prompt.strip():
@@ -94,6 +96,18 @@ def plan_context(*, prefix: Iterable[Message] = (), context: Iterable[Message] =
         suffix = pair + suffix
         messages, units = candidate, size
         kept += 1
+
+    # If a character cap forces a cut, remove whole oldest batches where
+    # possible; retain up to five recent turns instead of over-pruning.
+    # The cap remains authoritative for oversized messages.
+    if history_batch > 1 and kept < len(pairs):
+        dropped = len(pairs) - kept
+        rounded = ((dropped + history_batch - 1) // history_batch) * history_batch
+        target = max(min(kept, 5), len(pairs) - rounded)
+        if target < kept:
+            kept = target
+            messages = required + [m for pair in pairs[len(pairs)-kept:] for m in pair] + ending
+            units = count(messages)
 
     digest = hashlib.sha256(json.dumps(stable, ensure_ascii=False, sort_keys=True,
                                       separators=(",", ":")).encode("utf-8")).hexdigest()
