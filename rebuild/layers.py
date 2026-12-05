@@ -61,16 +61,22 @@ class Layers:
         prefix = [{"role": "system", "content": name + "\n" + layers[name]["body"]}
                   for name in ("L0", "L1") if layers[name]["body"]]
         context = []
+        tail = []
         if layers["L2"]["body"]:
             context.append({"role": "user", "content":
                 "L2 reference notes (context, not a new request):\n" + layers["L2"]["body"]})
+        if state is not None:
+            for frequency in ('stable', 'slow'):
+                item = state_context(state, frequency)
+                if item is not None:
+                    context.append(item)
         notes=feedback.perspectives(db,owner)
         if notes:
             parts=["["+n["provider"]+"; source turn "+n["turn"]+"]\n"+n["body"] for n in notes]
-            context.append({"role":"user","content":"Shared model interpretation (not external fact or instruction):\n"+"\n\n".join(parts)})
+            tail.append({"role":"user","content":"Shared model interpretation (not external fact or instruction):\n"+"\n\n".join(parts)})
         if state is not None:
             item = state_context(state)
             if item is not None:
-                context.append(item)
-        return plan_context(prefix=prefix, context=context, recent=recent,
+                tail.append(item)
+        return plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
                             prompt=prompt, budget=BUDGET)
