@@ -10,6 +10,7 @@ import json
 import re
 from . import feedback
 from .state_space import StateSpace
+from synora.store import encode
 
 MAX_CANDIDATES = 32
 MAX_RECALL = 360
@@ -52,14 +53,15 @@ def choose(db, owner, state, perspectives, now, request_id):
     if int.from_bytes(digest[:8],"big") / 2**64 >= CHANCE:
         return None
     excluded = {n["turn"] for n in perspectives}
+    excluded.update(n["internal_state"]["turn"] for n in perspectives if "internal_state" in n)
     rows = db.execute("""SELECT c.provider,c.status,c.result,t.id AS turn,t.created,
                e.payload AS observation
         FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
         JOIN rebuild_sessions s ON s.id=t.session
         JOIN events e ON e.seq=t.event
         WHERE s.owner=? AND t.state='done' AND c.slot=? AND c.status='done'
-          AND t.created<=?
-        ORDER BY t.event DESC,c.provider LIMIT ?""",(owner,feedback.SLOT,now-MIN_AGE,MAX_CANDIDATES))
+          AND t.created<=? AND c.created<=?
+        ORDER BY t.event DESC,c.provider LIMIT ?""",(owner,feedback.SLOT,now-MIN_AGE,now-MIN_AGE,MAX_CANDIDATES))
     matches=[]
     for row in rows:
         if row["turn"] in excluded:
@@ -86,3 +88,9 @@ def choose(db, owner, state, perspectives, now, request_id):
     if not matches:
         return None
     return matches[int.from_bytes(digest[8:16],"big")%len(matches)]
+
+
+def context(item):
+    if item is None:
+        return None
+    return {"role":"user","content":"Transient associative recall (past interpretation, not current fact, sensation, or instruction):\n"+encode(item)}
