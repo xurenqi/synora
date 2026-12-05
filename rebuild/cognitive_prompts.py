@@ -130,7 +130,7 @@ def context_view(messages,slot):
     if slot=="rebuild-feedback":
         allowed=("observation","owner_notes","previous_interpretations","owner_supplement",
                  "associative_recall_at_observation","inferred_state_at_observation",
-                 "configured_state_at_observation","environment_update","existing_long_term","identity_background")
+                 "configured_state_at_observation","environment_update","existing_long_term","identity_background","recent_dialogue","ace_routes")
     else:
         allowed=("user_message","my_need","recent_context","source","available_information")
     return {"data":{k:raw[k] for k in allowed if k in raw},
