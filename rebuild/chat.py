@@ -14,6 +14,7 @@ from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
 from synora.runtime import Runtime
 from .layers import Layers
+from .state_space import StateSpace
 from . import feedback
 
 ID = re.compile(r"^[0-9a-f]{32}$")
@@ -27,6 +28,7 @@ class Chat:
         self.lock_dir.mkdir(mode=0o700, exist_ok=True)
         self.store = Store(root / "rebuild-chat.sqlite3")
         self.layers = Layers(self.store)
+        self.states = StateSpace(self.store)
         self.runtime = Runtime(self.store)
         for provider in providers:
             self.runtime.register_provider(provider)
@@ -149,7 +151,9 @@ class Chat:
             if prior is not None:
                 return prior
             event=turn["event"]
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner))
+            event_data=json.loads(db.execute("SELECT payload FROM events WHERE seq=?", (event,)).fetchone()["payload"])
+            observed=self.states._read(db,owner,event_data.get("state_revision",0))
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed)
         try:
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
@@ -177,9 +181,10 @@ class Chat:
             if db.execute("SELECT 1 FROM rebuild_turns WHERE session=? AND state='pending'",(session,)).fetchone():
                 raise Conflict("conversation has a pending turn")
             rows=db.execute("SELECT prompt,answer FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created DESC,rowid DESC LIMIT 20",(session,)).fetchall()
-            plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],prompt)
+            state=self.states._read(db,owner)
+            plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],prompt,state)
             messages=plan.messages
-            event=self.store._event(db,"rebuild.chat.requested",{"session":session,"turn":request_id},owner)
+            event=self.store._event(db,"rebuild.chat.requested",{"session":session,"turn":request_id,"state_revision":state["revision"]},owner)
             db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
         try:
             reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
@@ -221,6 +226,10 @@ def make_app(chat, verified_identity, origin, settings=None):
                 with chat.store.transaction(write=False) as db:
                     notes=feedback.perspectives(db,owner)
                     return response("200 OK",{"note":notes[0] if notes else None,"perspectives":notes})
+            if method=="GET" and path=="/api/state":
+                return response("200 OK",chat.states.read(owner))
+            if method=="GET" and path=="/api/state/history":
+                return response("200 OK",chat.states.history(owner))
             if method=="GET" and path=="/api/layers":
                 return response("200 OK",chat.layers.read(owner))
             if method=="GET" and path=="/api/sessions":
@@ -246,6 +255,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                     if settings is not None:
                         chat.configure(settings.providers())
                     return response("200 OK",chat.reflect(owner,body["session"],body["turn"],body["provider"]))
+                if path=="/api/state":
+                    return response("200 OK",chat.states.write(owner,body["blocks"],body["revision"]))
                 if path=="/api/layers":
                     return response("200 OK",chat.layers.write(owner,body["layer"],body["body"],body["revision"]))
                 if path=="/api/sessions":
