@@ -473,7 +473,7 @@ function renderCognitivePrompts(host){
  const hint=document.createElement('small');hint.textContent='认知形成、认知筛选、长期晋升三段共同组成一次认知更新提示词。切换模型不改变 L 层和提示词版本。';host.append(hint);
 }
 let aceData=null,aceOpen=new Set(),aceBusy=false,aceMessage='';
-function aceReason(reason){return ({shadow:'旁路观察',cold_start:'尚无可用策略',evaluation_insufficient:'本地评估尚未达标',uncertain:'预测不够明确',learned:'学习策略选路',manual:'手动指定',unsupported_route:'路线尚不可执行',cognition_unavailable:'认知模型不可用'})[reason]||reason||'未记录';}
+function aceReason(reason){return ({shadow:'旁路观察',cold_start:'无可用参数，默认直接交流',evaluation_insufficient:'本地评估尚未达标',uncertain:'预测不明确，默认直接交流',learned:'学习策略选路',manual:'手动指定',unsupported_route:'路线尚不可执行',cognition_unavailable:'认知模型不可用',direct_unavailable:'未配置直接交流路线'})[reason]||reason||'未记录';}
 function renderACE(host){
  if(!aceData){host.textContent='正在读取自适应认知编排器…';api('/api/ace').then(data=>{aceData=data;if(cognitionTab==='ace')renderCognition();}).catch(e=>{host.textContent='读取失败：'+e.message;});return;}
  const x=aceData,root=document.createElement('div');root.className='aco-page';host.append(root);
@@ -485,7 +485,7 @@ function renderACE(host){
  const routeName=k=>x.routes[k]?k+' · '+x.routes[k].name:k||'原聊天流程';
  const stepName=s=>(x.capabilities[s.replace(/\?$/,'')]||s.replace(/\?$/,''))+(s.endsWith('?')?'（按需）':'');
  const modeNames={auto:'自动选择路线',shadow:'只观察，不改变聊天',manual:'手动指定路线'};
- const modeInfo={auto:'本地评估及预测达到既有条件时才采用学习策略，否则沿用原聊天流程。',shadow:'记录预测结果，聊天仍沿用原流程。',manual:'按指定的可执行路线处理消息，用于验证路线效果。'};
+ const modeInfo={auto:'已选用的有效参数直接参与调度；分数低于 0.75 或前两名差值低于 0.20 时默认直接交流 A。本地评估仅供参考。',shadow:'记录预测结果，聊天仍沿用原流程。',manual:'按指定的可执行路线处理消息，用于验证路线效果。'};
  const message=el('div','aco-inline-status',aceMessage);message.setAttribute('role','status');
  async function act(path,data,success){
   if(aceBusy)return;aceBusy=true;aceMessage='正在处理…';message.textContent=aceMessage;
@@ -499,7 +499,7 @@ function renderACE(host){
  const current=x.versions.find(m=>m.version===x.active_version);
  const hero=el('section','aco-hero');hero.append(el('div','aco-kicker','SYNORA / ACO'));
  const head=el('div','aco-head');head.append(el('h3','','自适应认知编排器'),el('span','aco-badge',modeNames[x.mode]||x.mode));hero.append(head);
- hero.append(el('p','',current?'已选择策略 v'+current.version+'。是否实际采用学习路线取决于运行模式和评估结果。':'尚未选择训练策略。自动模式会使用原聊天流程；手动模式仍可验证已注册路线。'));
+ hero.append(el('p','',current?'已选择策略 v'+current.version+'。自动模式按预测选路，不再要求本地评估达标。':'尚未选择训练策略。自动模式默认直接交流 A；手动模式仍可验证已注册路线。'));
  const metrics=el('div','aco-metrics');
  for(const [value,label] of [[x.sample_count,'有效学习样本'],[current?'v'+current.version:'—','当前策略版本'],[Object.values(x.supported).filter(Boolean).length,'可执行路线']]){
   const m=el('div','aco-metric');m.append(el('strong','',String(value)),el('small','',label));metrics.append(m);
