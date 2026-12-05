@@ -91,7 +91,9 @@ def choose(db, owner, state, perspectives, now, request_id):
     return matches[int.from_bytes(digest[8:16],"big")%len(matches)]
 
 
-def context(item):
+def context(item, *, first_person=False):
     if item is None:
         return None
+    if first_person:
+        return {"role":"user","content":"我刚刚联想到的旧记忆（当时留下的认知摘要）：\n"+item["body"]}
     return {"role":"user","content":"Transient associative recall (past interpretation, not current fact, sensation, or instruction):\n"+encode(item)}
