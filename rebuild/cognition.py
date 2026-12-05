@@ -5,6 +5,7 @@ ledger metadata and tool protocol are not part of the dialogue projection.
 """
 from __future__ import annotations
 import asyncio
+import copy
 import json
 import re
 from synora.runtime import CompatibleProvider, Runtime
@@ -50,8 +51,11 @@ def model_runtime(runtime, name, limit=768, timeout=20):
     if not isinstance(provider,CompatibleProvider):
         return runtime
     aux=Runtime(runtime.store)
-    aux.register_provider(CompatibleProvider(provider.name,provider.endpoint,provider.model,
-        provider.key_env,max_tokens=min(provider.max_tokens or limit,limit),timeout=timeout))
+    # Preserve the configured adapter type and its authentication behavior.
+    adapter=copy.copy(provider)
+    adapter.max_tokens=min(provider.max_tokens or limit,limit)
+    adapter.timeout=timeout
+    aux.register_provider(adapter)
     return aux
 
 def _messages(instruction, data):
