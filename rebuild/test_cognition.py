@@ -85,7 +85,7 @@ class CognitionTests(unittest.TestCase):
             self.assertEqual(chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","你说错了")["answer"],"对不起。")
             self.assertEqual(len(ds.requests),1)
             self.assertEqual(chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","继续")["answer"],"我暂时不知道。")
-            self.assertFalse(q.requests)
+            self.assertEqual(len(q.requests),1)  # ambiguous malformed draft, fail-soft classifier
             self.assertTrue(all(cognition.public_text(r["answer"]) for r in chat.history("owner",sid)))
 
     def test_local_memory_owner_isolation(self):
@@ -102,6 +102,71 @@ class CognitionTests(unittest.TestCase):
             self.assertEqual(data["history"][0]["reply"],"红茶")
             self.assertEqual(data["notes"],"饮品笔记A")
             self.assertEqual(cognition.memory_search(chat.store,"unknown","饮品")["history"],[])
+
+    def test_many_formats_and_non_requests(self):
+        inspect=lambda x: cognition.fmt.inspect(x,cognition.packet)
+        for text in (
+            '{"想法":"我先确认事实","愿望":"查天气","表达":"稍等"}',
+            '<想法>我先确认事实</想法><愿望>查天气</愿望><表达>稍等</表达>',
+            '### 我的想法\n我先确认事实\n**愿望：** 查天气\n### 最终回复\n稍等',
+            '【想法】我先确认事实\n【信息需求】查天气\n【表达】稍等',
+            '{"thought":"我先确认事实","information_need":"查天气","public_reply":"稍等",}',
+        ):
+            with self.subTest(text=text):
+                p=inspect(text)
+                self.assertEqual((p.mode,p.thought,p.need,p.reply),("structured","我先确认事实","查天气","稍等"))
+        for text in ("我想你了。","我不知道。","对不起。","今天挺开心的。","你想查什么？"):
+            self.assertEqual(inspect(text).mode,"plain")
+        for text in ("我想查一下昨天的记录。","我需要明天的天气预报。","我想知道你喜欢什么。","<想法>还没有结束","我想确认一下这件事。"):
+            self.assertEqual(inspect(text).mode,"ambiguous")
+
+    def test_structured_public_reply_no_extra_call(self):
+        with tempfile.TemporaryDirectory() as root:
+            ds=Sequence("DeepSeek",'{"thought":"我刚才答错了","reply":"对不起。"}')
+            q=Sequence("Qwen")
+            chat=Chat(root,[ds,q],independent_environment=True)
+            sid=chat.create("owner")
+            self.assertEqual(chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","你说错了")["answer"],"对不起。")
+            self.assertEqual(len(ds.requests),1)
+            self.assertFalse(q.requests)
+
+    def test_ambiguous_normal_expression_remains_original(self):
+        with tempfile.TemporaryDirectory() as root:
+            ds=Sequence("DeepSeek","我想知道你喜欢什么。")
+            q=Sequence("Qwen",'{"thought":"","need":"","reply":"我想知道你喜欢什么。"}')
+            chat=Chat(root,[ds,q],independent_environment=True)
+            sid=chat.create("owner")
+            self.assertEqual(chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","聊会天")["answer"],"我想知道你喜欢什么。")
+            self.assertEqual(len(ds.requests),1)
+            self.assertEqual(len(q.requests),1)
+
+    def test_natural_need_classification_and_final_expression(self):
+        with tempfile.TemporaryDirectory() as root:
+            ds=Sequence("DeepSeek","我想查一下天气。","<表达>明天有雨。</表达>")
+            q=Sequence("Qwen",'{"thought":"","need":"查询北京明天的天气","reply":""}',
+                '{"allow":true,"tool":"weather","args":{"city":"北京"}}',
+                '{"usable":true,"context":"我查到明天有雨。"}')
+            calls=[]
+            async def weather(args):
+                calls.append(args)
+                return {"weather":"rain"}
+            chat=Chat(root,[ds,q],independent_environment=True,cognitive_tools={"weather":("天气查询",weather)})
+            sid=chat.create("owner")
+            self.assertEqual(chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","北京明天会下雨吗")["answer"],"明天有雨。")
+            self.assertEqual(calls,[{"city":"北京"}])
+            self.assertEqual(len(q.requests),3)
+
+    def test_classifier_cannot_publish_malformed_internal_text_or_invent_reply(self):
+        for draft,proposed in (
+            ("<想法>内部资料","<想法>内部资料"),
+            ("我想查一下记录。","并不存在的回复"),
+        ):
+            with self.subTest(draft=draft),tempfile.TemporaryDirectory() as root:
+                ds=Sequence("DeepSeek",draft,"我不确定。")
+                q=Sequence("Qwen",json.dumps({"thought":"","need":"","reply":proposed}))
+                chat=Chat(root,[ds,q],independent_environment=True)
+                sid=chat.create("owner")
+                self.assertEqual(chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","继续")["answer"],"我不确定。")
 
 
 class McpConfigurationTests(unittest.IsolatedAsyncioTestCase):
