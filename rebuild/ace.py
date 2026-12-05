@@ -190,18 +190,30 @@ def _increment(store,owner,automatic):
         active=db.execute("""SELECT m.version,m.parameters,m.metrics FROM rebuild_ace_models m
             JOIN rebuild_ace_active a ON a.owner=m.owner AND a.version=m.version WHERE m.owner=?""",(owner,)).fetchone()
         if active is None: return None
-        prior=json.loads(active["metrics"])
-        if not _valid_model(db,owner,prior):
-            return {"version":active["version"],"adopted":False,"updates":0} if automatic else None
+        selected=active["version"]
         if automatic and not settings(db,owner)["auto_train"]:
-            return {"version":active["version"],"adopted":False,"updates":0}
+            return {"version":selected,"adopted":False,"updates":0}
+        prior=json.loads(active["metrics"])
+        # Corrected evidence can invalidate a child; recover its nearest valid
+        # retained ancestor instead of resetting learned weights.
+        while not _valid_model(db,owner,prior):
+            parent=prior.get("parent_version")
+            if type(parent) is not int or not 0<parent<active["version"]:
+                return {"version":selected,"adopted":False,"updates":0} if automatic else None
+            active=db.execute("SELECT version,parameters,metrics FROM rebuild_ace_models WHERE owner=? AND version=?",(owner,parent)).fetchone()
+            if active is None:
+                return {"version":selected,"adopted":False,"updates":0} if automatic else None
+            prior=json.loads(active["metrics"])
         current=routes(db,owner)
         sources=[list(x) for x in prior["sources"]]
         seen={tuple(x) for x in sources+prior.get("evaluated_sources",[])+prior.get("seen_sources",[])}
         rows=[r for r in reversed(_labels(db,owner)) if r["origin"] in ("human","teacher_context")
               and r["route"] in current and r["route_revision"]==current[r["route"]]["revision"]
               and route_kind(current[r["route"]]["steps"]) and (r["turn"],r["revision"]) not in seen]
-        if not rows: return {"version":active["version"],"adopted":False,"updates":0}
+        if not rows:
+            if selected!=active["version"]:
+                db.execute("UPDATE rebuild_ace_active SET version=? WHERE owner=?",(active["version"],owner))
+            return {"version":active["version"],"adopted":selected!=active["version"],"updates":0}
         weights=json.loads(active["parameters"])
         for r in rows:
             if r["route"] not in weights: weights[r["route"]]=[0.0]*(DIM+1)
