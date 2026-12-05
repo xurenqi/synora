@@ -11,6 +11,8 @@ from synora.store import Conflict
 SLOT = "rebuild-feedback"
 MAX_NOTE = 1200
 MAX_STATE = 400
+MAX_CHAT_CONTEXT = 360
+SELECTOR = "Qwen"
 
 
 def _internal(value):
@@ -44,18 +46,24 @@ def _note(row):
     if not isinstance(body, str) or not body.strip() or len(body) > MAX_NOTE:
         return None
     internal = None
+    selected = None
     if body.lstrip().startswith("{"):
         try:
             packet = json.loads(body)
         except ValueError:
             return None
-        if not isinstance(packet,dict) or set(packet)-{"note","internal_state"}:
+        if not isinstance(packet,dict) or set(packet)-{"note","internal_state","chat_context"}:
             return None
         body = packet.get("note")
         if not isinstance(body,str) or not body.strip() or len(body)>MAX_NOTE:
             return None
         internal = _internal(packet.get("internal_state"))
+        candidate = packet.get("chat_context")
+        if isinstance(candidate,str) and len(candidate)<=MAX_CHAT_CONTEXT:
+            selected = candidate.strip()
     note = {"body": body, "provider": row["provider"], "turn": row["turn"]}
+    if selected is not None:
+        note["chat_context"] = selected
     if internal is not None:
         note["internal_state"] = {**internal,"turn":row["turn"]}
     return note
@@ -91,6 +99,25 @@ def perspectives(db, owner):
     return list(latest_by_provider.values())
 
 
+def selected_context(db, owner, now):
+    """Only an explicit, recent selection by Qwen reaches dialogue.
+
+    Missing/invalid/empty selection or an unconfirmed latest attempt means
+    no extra context. Legacy notes are never automatically forwarded.
+    """
+    row = db.execute("""SELECT c.provider,c.status,c.result,c.created,t.id AS turn
+        FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
+        JOIN rebuild_sessions s ON s.id=t.session
+        WHERE s.owner=? AND c.slot=? AND c.provider=? AND t.state='done'
+        ORDER BY c.event_seq DESC,c.created DESC LIMIT 1""",(owner,SLOT,SELECTOR)).fetchone()
+    if row is None or not 0 <= now-row["created"] <= 3600:
+        return None
+    note = _note(row)
+    if not note or not note.get("chat_context"):
+        return None
+    return {"body":note["chat_context"],"turn":note["turn"],"provider":SELECTOR}
+
+
 def latest(db, owner):
     notes = perspectives(db, owner)
     return notes[0] if notes else None
@@ -107,7 +134,7 @@ def existing(db, event, provider, turn):
     return {"state": "done", "note": note} if note else {"state": "invalid", "note": None}
 
 
-def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None):
+def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False):
     data = {"observation": {"user": turn["prompt"], "assistant": turn["answer"],
                            "reply_provider": turn["provider"]},
             "owner_notes": layers["L2"]["body"], "previous_interpretations": prior}
@@ -117,6 +144,13 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
         data["inferred_state_at_observation"] = observed_internal
     if state is not None and state["blocks"]:
         data["configured_state_at_observation"] = state["blocks"]
+    if select_for_chat:
+        data["identity_background"] = {k:layers[k]["body"] for k in ("L0","L1")}
+    selection_prompt = ("我的 chat_context 是下一轮交流确实值得保留的简短认知，不是环境报告、行为指令或完整记忆。"
+        "我只保留对交流有实质影响的理解，最多360字符；没有值得保留的信息时我输出空字符串。"
+        "普通温光声变化、单纯问候、无关回忆不构成值得传递的认知。"
+        "我的 JSON 额外包含必填字段 \"chat_context\":\"\"，空值代表本次不传递任何认知。"
+        "note 用于内部记录，不默认进入聊天。") if select_for_chat else ""
     return [
         {"role": "system", "content":
          "我是与网友交流的 AI，此刻我回顾刚发生的交流，并整理自己的理解。"
@@ -126,6 +160,6 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
          "我不虚构事实、身份、行动、用户偏好或现实经历，也不改变外部环境。"
          "我的输出是一份简洁的第一人称认知记录，采用 JSON，不带 Markdown："
          "{\"note\":\"我对这次交流的理解\",\"internal_state\":{\"properties\":{\"属性名\":\"值\"},\"body\":\"我此刻推断的状态\"}}。"
-         "note 不超过750字符；internal_state 是可省略的模拟自我状态，不预设情绪，不代表真实感受；有依据的变化才记录完整新状态，最多8个标量属性且不超过400个JSON字符；无变化则省略。总JSON不超过1200字符。"},
+         "note 不超过750字符；internal_state 是可省略的模拟自我状态，不预设情绪，不代表真实感受；有依据的变化才记录完整新状态，最多8个标量属性且不超过400个JSON字符；无变化则省略。总JSON不超过1200字符。" + selection_prompt},
         {"role": "user", "content": json.dumps(data, ensure_ascii=False, separators=(",", ":"))}
     ]
