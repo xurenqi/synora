@@ -89,7 +89,7 @@ def inspect(text, parse_json):
         if m:
             current=_key(m["key"])
             saw=True
-            fields[current].append(m["body"])
+            fields[current].append(re.sub(r"^(?:\*\*|__)\s*","",m["body"]))
         elif current:
             fields[current].append(line)
         elif line.strip():
