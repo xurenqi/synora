@@ -149,7 +149,7 @@ class Chat:
             if prior is not None:
                 return prior
             event=turn["event"]
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.latest(db,owner))
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner))
         try:
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
@@ -219,7 +219,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                 return response("200 OK",settings.view())
             if method=="GET" and path=="/api/feedback":
                 with chat.store.transaction(write=False) as db:
-                    return response("200 OK",{"note":feedback.latest(db,owner)})
+                    notes=feedback.perspectives(db,owner)
+                    return response("200 OK",{"note":notes[0] if notes else None,"perspectives":notes})
             if method=="GET" and path=="/api/layers":
                 return response("200 OK",chat.layers.read(owner))
             if method=="GET" and path=="/api/sessions":
