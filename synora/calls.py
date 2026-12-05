@@ -62,6 +62,11 @@ class CallLedger:
                 ticket TEXT, created REAL NOT NULL, result TEXT,
                 PRIMARY KEY(event_seq,provider,slot)
             )""")
+            db.execute("""CREATE TABLE IF NOT EXISTS model_call_timing(
+                event_seq INTEGER NOT NULL, provider TEXT NOT NULL, slot TEXT NOT NULL,
+                finished REAL NOT NULL, elapsed REAL NOT NULL,
+                PRIMARY KEY(event_seq,provider,slot),
+                FOREIGN KEY(event_seq,provider,slot) REFERENCES model_calls(event_seq,provider,slot))""")
 
     def begin(self, event_seq, provider, slot, messages):
         if not isinstance(slot, str) or not slot.strip() or len(slot)>128:
@@ -98,6 +103,7 @@ class CallLedger:
             status="done" if reply is not None else "uncertain"
             db.execute("UPDATE model_calls SET status=?,ticket=NULL,result=? WHERE event_seq=? AND provider=? AND slot=?",
                        (status,result,*key))
+            db.execute("INSERT INTO model_call_timing VALUES(?,?,?,?,?)",(*key,time.time(),elapsed))
             db.execute("INSERT INTO usage VALUES(?,?,?,?,?,?,?)",
                        (uuid.uuid4().hex,provider.name,provider.model,encode(usage),elapsed,status,time.time()))
 
