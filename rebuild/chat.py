@@ -255,10 +255,11 @@ class Chat:
                 evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
             event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
             db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
+        had_demand=False
         try:
             if self.independent_environment:
                 tools=cognition.available_tools(self.store,owner,self.cognitive_tools)
-                answer=asyncio.run(cognition.dialogue(runtime,owner,event,provider,messages,prompt,tools))
+                answer,had_demand=asyncio.run(cognition.dialogue(runtime,owner,event,provider,messages,prompt,tools))
             else:
                 reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
                 answer=reply.text
@@ -268,7 +269,7 @@ class Chat:
             return {"state":"uncertain","answer":None}
         with self.store.transaction() as db:
             db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(answer,request_id))
-        if self.automatic_feedback:
+        if self.automatic_feedback and not had_demand:
             self._automatic_feedback(owner,session,request_id,provider,prompt,event,evidence,runtime)
         return {"state":"done","answer":answer}
 
