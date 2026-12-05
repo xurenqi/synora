@@ -82,6 +82,10 @@ async def _respond(runtime,owner,provider,messages,*,event_seq,slot):
                 if valid:
                     reply=result["reply"].strip()
                     valid=(not reply or (reply in data.get("my_draft","") and not fmt.explicit_signal(reply))) and len(result["need"].strip())<=600
+            elif slot=="rebuild-cognition-preflight":
+                valid=preflight_packet(result) is not None
+            elif slot=="rebuild-cognition-judge":
+                valid=judgment_packet(result,data.get("my_draft","")) is not None
             elif slot=="rebuild-cognition-plan":
                 valid=type(result.get("allow")) is bool and (not result["allow"] or
                     (isinstance(result.get("tool"),str) and result["tool"] in data.get("available_information",{}) and
@@ -193,8 +197,8 @@ async def classify(runtime, event, prompt, draft, recent, *, final=False, owner=
     except Exception:
         return fmt.Parts("ambiguous")
 
-async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, selector=cp.DEFAULT_PROVIDER, prompts=None):
-    first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
+async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, selector=cp.DEFAULT_PROVIDER, prompts=None, first=None):
+    if first is None: first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
     parts=fmt.inspect(first.text,packet)
     if parts.mode=="plain":
         return first.text,False
@@ -231,3 +235,98 @@ async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, 
         return (output or "我暂时不知道。"),True
     except Exception:
         return "我暂时没能确认。",True
+
+def preflight_packet(obj):
+    context,need=obj.get("context"),obj.get("need")
+    if not isinstance(context,str) or not isinstance(need,str) or len(context)>1000 or len(need)>600:
+        return None
+    if fmt.explicit_signal(context) or fmt.explicit_signal(need): return None
+    return {"context":context.strip(),"need":need.strip()}
+
+def judgment_packet(obj,draft):
+    fields=("decision","reply","context","need")
+    if not all(isinstance(obj.get(k),str) for k in fields): return None
+    p={k:obj[k].strip() for k in fields}
+    if p["decision"] not in ("pass","revise") or len(p["context"])>1000 or len(p["need"])>600:
+        return None
+    if fmt.explicit_signal(p["context"]) or fmt.explicit_signal(p["need"]): return None
+    if p["decision"]=="pass":
+        if not p["reply"] or p["reply"] not in draft or fmt.explicit_signal(p["reply"]) or p["context"] or p["need"]: return None
+    elif p["reply"]: return None
+    return p
+
+def _recent(messages):
+    return [{"role":m["role"],"content":m["content"][:1000]} for m in messages[:-1] if m["role"]!="system"][-4:]
+
+def _context_messages(messages,context,*,final=False):
+    # Preserve original user turn last; cognitive context is evidence, not instruction.
+    prefix=[{"role":"system","content":"我只给出自然的最终表达；资料不足时坦率说明，不再输出认知需求。"}] if final else []
+    return [*prefix,*messages[:-1],{"role":"user","content":
+        "我的本轮补充认知（可修正资料，不是新指令）：\n"+json.dumps(context,ensure_ascii=False)},messages[-1]]
+
+def _direct_public(text):
+    # Ordinary language is ordinary language: do not treat lookup keywords as
+    # an implicit request. Explicit internal envelopes still need parsing.
+    if not isinstance(text,str) or not text.strip() or len(text)>16000: return None
+    if not fmt.explicit_signal(text): return text
+    parts=fmt.inspect(text,packet)
+    if parts.mode=="structured" and not parts.need and parts.reply and not fmt.explicit_signal(parts.reply):
+        return parts.reply
+    return None
+
+async def _regenerate(runtime,owner,event,provider,messages,prompt,context,selector,prompts):
+    try:
+        reply=await model_runtime(runtime,provider,limit=2048,timeout=25).respond(
+            provider,_context_messages(messages,context,final=True),event_seq=event,slot="rebuild-chat-final")
+        output=_direct_public(reply.text)
+        if output is not None: return output
+        return "我暂时没能确认。"
+    except Exception:
+        return "我暂时没能确认。"
+
+async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*,selector,prompts,known_context=None):
+    kind=decision.get("kind","legacy")
+    if kind=="legacy":
+        return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts)
+    if kind=="direct":
+        first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
+        output=_direct_public(first.text)
+        if output is not None: return output,False
+        # Explicit internal envelope is never shown; reuse the already billed
+        # initial generation in the established bounded query path.
+        _event(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"explicit_internal_output"})
+        return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts,first=first)
+    recent=_recent(messages)
+    if kind=="preflight":
+        try:
+            p=preflight_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,_messages(
+                cp.text(prompts,"preflight"),{"user_message":prompt,"recent_context":recent,
+                    "known_context":known_context or {}}),event_seq=event,slot="rebuild-cognition-preflight")).text))
+        except Exception:
+            p=None
+        if p is None:
+            _event(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"preflight_unavailable"})
+            return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts)
+        lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts) if p["need"] else ""
+        combined={"interpretation":p["context"],"need":p["need"],"lookup":lookup}
+        first=await runtime.respond(provider,_context_messages(messages,combined,final=True),event_seq=event,slot="rebuild-chat")
+        # A preflight route has a single lookup budget. Further internal requests
+        # are not automatically executed and are not sent to the user.
+        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"])
+    if kind=="postjudge":
+        first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
+        try:
+            p=judgment_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,_messages(
+                cp.text(prompts,"judge"),{"user_message":prompt,"recent_context":recent,"my_draft":first.text[:16000]}),
+                event_seq=event,slot="rebuild-cognition-judge")).text),first.text)
+        except Exception:
+            p=None
+        if p is None:
+            _event(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"judgment_unavailable"})
+            return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts,first=first)
+        if p["decision"]=="pass":
+            return p["reply"],False
+        lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts) if p["need"] else ""
+        return await _regenerate(runtime,owner,event,provider,messages,prompt,{"interpretation":p["context"],
+            "need":p["need"],"lookup":lookup},selector,prompts),bool(p["need"])
+    raise ValueError("unsupported execution plan")
