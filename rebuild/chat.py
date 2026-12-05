@@ -232,7 +232,7 @@ class Chat:
             inferred=[{"provider":n["provider"],**n["internal_state"]} for n in perspectives if "internal_state" in n]
             if inferred:
                 evidence["inferred_snapshot"]=inferred
-            if remembered is not None and recall.context(remembered) in messages:
+            if remembered is not None and recall.context(remembered,first_person=self.independent_environment) in messages:
                 evidence["recall_snapshot"]=remembered
             if self.independent_environment:
                 evidence.update(environment_engine=observed["engine"],state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
