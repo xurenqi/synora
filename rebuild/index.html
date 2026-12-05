@@ -50,8 +50,8 @@ aside h2{font-size:11px;font-weight:600;letter-spacing:.06em;margin:25px 10px 9p
 .composer-tools{display:flex;align-items:center;gap:9px;padding:5px 9px 8px 13px;min-height:47px}
 .composer-hint{font-size:11px;color:#9b93a6;flex:1;min-width:0}
 #draft-count{font-size:11px;color:#90889e;white-space:nowrap;font-variant-numeric:tabular-nums}
-#expand-input{font-size:12px;min-height:32px;min-width:0;padding:6px 9px;background:transparent;color:#7c6f99}
-#expand-input:hover{background:#f3eff9}
+
+
 #send{min-width:74px;min-height:35px;padding:7px 15px;border-radius:10px;font-weight:600;font-size:13px}
 #send:disabled{background:#d4cfdf;color:#fff;opacity:1}
 #status{font-size:11px;line-height:1.4;min-height:0;margin:0 2px 5px;color:#91889e;padding:0}
@@ -65,15 +65,44 @@ aside h2{font-size:11px;font-weight:600;letter-spacing:.06em;margin:25px 10px 9p
  .composer{padding:6px 10px max(10px,env(safe-area-inset-bottom))}
  #text{font-size:16px;min-height:76px;height:76px;padding:10px 12px 6px}
  .composer-tools{gap:6px;padding:3px 7px 7px 10px;min-height:42px}
- .composer-hint{font-size:10px}#draft-count{font-size:10px}#expand-input{font-size:11px;padding:5px 6px}
+ .composer-hint{font-size:10px}#draft-count{font-size:10px}
  #send{min-width:60px;min-height:34px;padding:6px 12px}
  .message-actions button{min-height:30px}
 }
-</style></head><body><header><strong>Synora</strong><div style="display:flex;gap:8px"><button id="feedback">认知</button><button id="settings">设置</button><button id="toggle" aria-label="会话列表">会话</button></div></header><div class="layout"><aside id="sidebar"><button class="primary" id="new" style="width:100%">＋ 新对话</button><h2>最近会话</h2><div id="sessions"></div></aside><main><div class="bar"><strong id="title">聊天</strong><div style="display:flex;align-items:center;gap:6px;min-width:0"><button id="state-open" style="padding:8px 10px">状态</button><select id="provider" aria-label="模型" style="max-width:140px"></select></div></div><div id="messages" aria-live="polite"></div><div class="composer"><div id="status" role="status"></div><div id="share-toolbar" hidden><span id="share-count">已选 0 条</span><button id="share-export" type="button">分享所选</button><button id="share-cancel" type="button">取消</button></div><div id="reply-draft" hidden><span id="reply-text"></span><button id="reply-cancel" type="button">×</button></div><form id="form"><textarea id="text" rows="3" aria-label="消息" placeholder="说点什么…" maxlength="8000"></textarea><div class="composer-tools"><span class="composer-hint" id="composer-hint">Enter 换行 · Ctrl / ⌘ + Enter 发送</span><span id="draft-count" aria-label="字数"></span><button type="button" id="expand-input" aria-expanded="false" title="展开输入框">展开</button><button id="send" class="primary" type="submit" disabled>发送</button></div></form></div></main></div>
+
+#sessions .session-row{display:flex;align-items:center;border-radius:10px;min-width:0;gap:1px;margin:3px 0;padding-right:4px}
+#sessions .session-row:hover,#sessions .session-row.active{background:#e8e3f4}
+#sessions .session-row .session-title{flex:1;min-width:0;width:auto;margin:0;padding:10px 9px 10px 12px;text-overflow:ellipsis;overflow:hidden;background:transparent;border-radius:9px;color:#555060}
+#sessions .session-row.active .session-title{color:#52418c;font-weight:650}
+#sessions .session-row .session-menu-button{width:30px;min-width:30px;height:32px;display:grid;place-items:center;padding:0;margin:0;background:transparent;color:#827a92;font-size:19px}
+#sessions .session-menu-button:hover{background:#dcd4ec}
+.session-pin{display:inline-flex;color:#8879ac;margin-left:4px;flex:none}
+.session-pin svg{width:14px;height:14px}
+#session-menu{position:fixed;z-index:30;width:205px;max-width:calc(100vw - 20px);padding:5px;background:#fff;border:1px solid #e8e4ee;border-radius:13px;box-shadow:0 9px 32px #38294a25}
+#session-menu[hidden],#deleted-list[hidden],#export-save[hidden]{display:none!important}
+#session-menu button{display:flex;align-items:center;gap:10px;width:100%;padding:9px 11px;text-align:left;background:transparent;color:#383344;font-size:14px;border-radius:8px}
+#session-menu button:hover{background:#f0edf6}
+#session-menu button svg{width:17px;height:17px;flex:none}
+#session-menu .danger{color:#b43740;border-top:1px solid #f1eef3;margin-top:3px;border-radius:0 0 8px 8px}
+#deleted-list{margin:22px 8px 8px;color:#827a90;font-size:12px}
+#deleted-list summary{cursor:pointer}
+.deleted-row{display:flex;align-items:center;justify-content:space-between;gap:5px;margin:5px 0}
+.deleted-row span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.deleted-row button{font-size:11px;padding:5px 8px}
+#export-dialog label{display:flex;align-items:center;gap:8px;font-weight:400;margin:13px 0}
+#export-dialog label select{width:auto;flex:1}
+#export-dialog input[type=checkbox]{accent-color:var(--accent)}
+#export-preview{display:block;width:100%;height:180px;max-height:40dvh;font-size:13px;resize:vertical;margin:12px 0}
+#text{min-height:72px;height:72px}
+@media(max-width:650px){#text{min-height:68px;height:68px}#sessions .session-row .session-menu-button{height:38px;width:35px;min-width:35px}}
+</style></head><body><header><strong>Synora</strong><div style="display:flex;gap:8px"><button id="feedback">认知</button><button id="settings">设置</button><button id="toggle" aria-label="会话列表">会话</button></div></header><div class="layout"><aside id="sidebar"><button class="primary" id="new" style="width:100%">＋ 新对话</button><h2>最近会话</h2><div id="sessions"></div><details id="deleted-list" hidden><summary>最近删除</summary><div id="deleted-items"></div></details></aside><main><div class="bar"><strong id="title">聊天</strong><div style="display:flex;align-items:center;gap:6px;min-width:0"><button id="state-open" style="padding:8px 10px">状态</button><select id="provider" aria-label="模型" style="max-width:140px"></select></div></div><div id="messages" aria-live="polite"></div><div class="composer"><div id="status" role="status"></div><div id="share-toolbar" hidden><span id="share-count">已选 0 条</span><button id="share-export" type="button">分享所选</button><button id="share-cancel" type="button">取消</button></div><div id="reply-draft" hidden><span id="reply-text"></span><button id="reply-cancel" type="button">×</button></div><form id="form"><textarea id="text" rows="3" aria-label="消息" placeholder="说点什么…" maxlength="8000"></textarea><div class="composer-tools"><span class="composer-hint" id="composer-hint">Enter 换行 · Ctrl / ⌘ + Enter 发送</span><span id="draft-count" aria-label="字数"></span><button id="send" class="primary" type="submit" disabled>发送</button></div></form></div></main></div>
 <dialog id="config"><h2>模型设置</h2><small>连接你的模型服务。密钥仅在保存时提交，不会回显。</small><form id="config-form"><label for="config-provider">供应商</label><select id="config-provider"><option>DeepSeek</option><option>Qwen</option></select><label><input type="checkbox" id="config-enabled" checked> 启用</label><label for="config-model">模型 ID</label><input id="config-model" maxlength="128" autocomplete="off" placeholder="供应商实际模型 ID"><div id="config-qwen"><label for="config-endpoint">千问完整 Chat Completions 地址</label><input id="config-endpoint" type="url" autocomplete="off" maxlength="300" placeholder="https://.../compatible-mode/v1/chat/completions"></div><label for="config-key">API 密钥</label><input id="config-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="首次配置请填写"><p id="config-status" role="status"></p><footer><button type="button" id="config-close">关闭</button><button class="primary" type="submit">保存</button></footer></form></dialog>
 <dialog id="feedback-dialog"><h2>共享认知</h2><small>两个模型共享判断及自行推断的内部状态，可以保留分歧。推断不等于真实感受。</small><p id="feedback-note" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><small id="feedback-source"></small><p id="feedback-status" role="status"></p><footer><button id="feedback-close">关闭</button></footer><small>认知由系统按需自动更新，此处仅供查看。</small></dialog>
 <dialog id="state-dialog"><h2>状态空间</h2><small>像编辑笔记一样描述环境和内部状态。只有保存后的内容参与对话。</small><div id="state-empty" class="state-empty">还没有状态。可以从一个示例开始，也可以自由添加。</div><div class="state-actions"><button id="state-template">使用示例</button><button id="state-add">＋ 状态块</button><button id="state-preview-button">当前值</button></div><div id="state-preview" class="state-preview" hidden></div><div id="state-blocks"></div><details style="margin-top:12px"><summary>历史版本</summary><label for="state-history">选择版本</label><select id="state-history"><option value="">选择版本查看</option></select><button id="state-load" style="margin-top:8px">载入为草稿</button></details><p id="state-status" role="status"></p><footer><button id="state-close">关闭</button><button id="state-save" class="primary">保存</button></footer><small>保存不调用模型；自动变化规则在展开属性设置后可编辑。历史版本载入后保存会创建新版本。</small></dialog>
 <dialog id="share-dialog"><h2>分享对话</h2><small>仅包含所选消息正文，不含内部认知和运行记录。请确认内容后再分享。</small><textarea id="share-text" readonly aria-label="分享文本"></textarea><p id="share-status" role="status"></p><footer><button id="share-close">关闭</button><button id="share-copy">复制文本</button><button class="primary" id="share-native">分享</button></footer></dialog>
+<div id="session-menu" hidden role="menu"></div>
+<dialog id="rename-dialog"><h2>重命名会话</h2><form id="rename-form"><input id="rename-title" maxlength="100" required aria-label="会话名称"><footer><button type="button" id="rename-cancel">取消</button><button class="primary" type="submit">保存</button></footer></form></dialog>
+<dialog id="export-dialog"><h2 id="export-heading">保存到本地</h2><small id="export-description">默认仅包含聊天正文。</small><label>格式 <select id="export-format"><option value="md">Markdown (.md)</option><option value="txt">纯文本 (.txt)</option><option value="json">JSON (.json)</option></select></label><label><input id="export-details" type="checkbox">包含运行详情和认知记录（私人资料）</label><textarea id="export-preview" readonly aria-label="导出预览"></textarea><p id="export-status" role="status"></p><footer><button id="export-cancel">关闭</button><button id="export-save" class="primary">下载</button></footer></dialog>
 <script>
 const $=id=>document.getElementById(id);let current=null, busy=false, sessions=[], lastDone=null;
 async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error||'请求失败');return data;}
@@ -81,32 +110,21 @@ function status(text){$('status').textContent=text;}
 function emptyState(){const box=document.createElement("div");box.className="empty";const title=document.createElement("strong");title.textContent=current?"开始聊天":"欢迎来到 Synora";const p=document.createElement("p");p.textContent=$("provider").value?(current?"发送第一条消息吧。":"创建一个对话，开始聊天。"):"先连接 DeepSeek 或千问，再开始聊天。";box.append(title,p);const b=document.createElement("button");b.className="primary";b.textContent=$("provider").value?"新对话":"连接模型";b.onclick=()=>($("provider").value?$("new"):$("settings")).click();if(!current||!$("provider").value)box.append(b);$("messages").append(box);}
 function controls(){$('send').disabled=busy||!current||!$('provider').value||!$('text').value.trim();$('new').disabled=busy;$('feedback').disabled=busy;}
 
-let expandedInput=false;
 const input=$('text');
 function resizeInput(){
  const messages=$('messages');
  const atBottom=messages.scrollHeight-messages.clientHeight-messages.scrollTop<80;
  const base=parseFloat(getComputedStyle(input).minHeight)||84;
  const viewport=window.visualViewport?.height||window.innerHeight;
- const limit=Math.max(base,Math.floor(viewport*(expandedInput ? 0.60 : 0.40)));
- const floor=expandedInput?Math.max(base,Math.min(220,limit)):base;
+ const limit=Math.max(base,Math.floor(viewport*0.45));
  input.style.height='auto';
- const needed=Math.max(floor,input.scrollHeight);
+ const needed=Math.max(base,input.scrollHeight);
  input.style.height=Math.min(needed,limit)+'px';
  input.style.overflowY=needed>limit?'auto':'hidden';
  $('draft-count').textContent=input.value.length?input.value.length.toLocaleString('zh-CN')+' / 8,000':'';
  if(atBottom)messages.scrollTop=messages.scrollHeight;
  controls();
 }
-function setInputExpanded(value){
- expandedInput=value;
- $('expand-input').textContent=value?'收起':'展开';
- $('expand-input').setAttribute('aria-expanded',String(value));
- $('expand-input').title=value?'收起输入框':'展开输入框';
- resizeInput();
- if(value)input.focus();
-}
-$('expand-input').onclick=()=>setInputExpanded(!expandedInput);
 input.addEventListener('input',resizeInput);
 input.addEventListener('keydown',e=>{
  if(e.isComposing||e.keyCode===229)return;
@@ -204,9 +222,94 @@ async function liveObservation(session,turn,panel,bubbleNode,epoch){
   await new Promise(resolve=>setTimeout(resolve,800));
  }
 }
-function draw(){ $('sessions').replaceChildren();for(const s of sessions){let b=document.createElement('button');b.textContent=s.title;b.className=s.id===current?'active':'';b.onclick=()=>{if(!busy)selectSession(s.id).catch(e=>status(e.message));};$('sessions').append(b);}}
+
+let deletedSessions=[],menuSession=null,renameSession=null,exportSession=null,exportRevision=0,exportData=null;
+const sessionIcons={
+ pin:'M16 3l5 5-4 2-3 5-3 1-3-3-1-3 5-3 2-4z M9 15l-6 6',
+ rename:'M4 16v4h4L20 8l-4-4L4 16z M14 6l4 4',
+ share:'M12 16V3 M7 8l5-5 5 5 M5 12v8h14v-8',
+ save:'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
+ delete:'M4 7h16 M9 7V4h6v3 M6 7l1 14h10l1-14 M10 10v7 M14 10v7'
+};
+function sessionIcon(name){
+ const ns='http://www.w3.org/2000/svg';const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');
+ const p=document.createElementNS(ns,'path');p.setAttribute('d',sessionIcons[name]);p.setAttribute('stroke','currentColor');p.setAttribute('fill','none');p.setAttribute('stroke-width','1.7');p.setAttribute('stroke-linecap','round');p.setAttribute('stroke-linejoin','round');svg.append(p);return svg;
+}
+function closeSessionMenu(){$('session-menu').hidden=true;menuSession=null;}
+async function updateSession(s,action,value){
+ if(busy)return;
+ try{
+  const x=await api('/api/sessions/update',{session:s.id,action,value});
+  sessions=x.sessions;deletedSessions=x.deleted_sessions||[];
+  if(current&&!sessions.some(item=>item.id===current)){current=null;clearQuote();clearShare();if(sessions.length){await selectSession(sessions[0].id);return;}$('title').textContent='聊天';$('messages').replaceChildren();emptyState();}
+  if(current)$('title').textContent=sessions.find(item=>item.id===current)?.title||'聊天';
+  draw();controls();
+ }catch(e){status(e.message);}
+}
+function showSessionMenu(s,anchor){
+ if(busy)return;
+ if(menuSession===s.id&&!$('session-menu').hidden){closeSessionMenu();return;}
+ const menu=$('session-menu');menu.replaceChildren();menuSession=s.id;
+ const item=(icon,label,fn,danger=false)=>{const b=smallButton(label,()=>{closeSessionMenu();fn();});b.prepend(sessionIcon(icon));b.setAttribute('role','menuitem');if(danger)b.classList.add('danger');menu.append(b);};
+ item('pin',s.pinned_at?'取消置顶':'置顶',()=>updateSession(s,'pin',!s.pinned_at));
+ item('rename','重命名',()=>{renameSession=s;$('rename-title').value=s.title;$('rename-dialog').showModal();$('rename-title').focus();$('rename-title').select();});
+ item('share','分享',async()=>{try{const x=await api('/api/sessions/export',{session:s.id,include_details:false});showShare(exportTranscript(x,'txt'));}catch(e){status(e.message);}});
+ item('save','保存到本地',()=>openExport(s));
+ item('delete','删除',()=>{if(confirm('将「'+s.title+'」移至最近删除？可以恢复，原记录不会永久清除。'))updateSession(s,'delete',true);},true);
+ menu.hidden=false;const rect=anchor.getBoundingClientRect();menu.style.left=Math.max(8,Math.min(rect.left,innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.max(8,Math.min(rect.bottom+4,innerHeight-menu.offsetHeight-8))+'px';menu.querySelector('button')?.focus();
+}
+document.addEventListener('click',e=>{if(!$('session-menu').hidden&&!$('session-menu').contains(e.target)&&!e.target.closest('.session-menu-button'))closeSessionMenu();});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSessionMenu();});
+window.addEventListener('resize',closeSessionMenu);
+$('sidebar').addEventListener('scroll',closeSessionMenu);
+$('rename-cancel').onclick=()=>$('rename-dialog').close();
+$('rename-form').onsubmit=async e=>{e.preventDefault();const s=renameSession;const title=$('rename-title').value.trim();if(!s||!title)return;$('rename-dialog').close();await updateSession(s,'rename',title);};
+function exportTranscript(data,format){
+ if(format==='json')return JSON.stringify(data,null,2);
+ const md=format==='md',lines=[md?'# '+data.title:data.title];
+ for(const t of data.turns){
+  const when=typeof t.created==='number'?new Date(t.created*1000).toLocaleString('zh-CN'):'';
+  lines.push('',(md?'## ':'')+'我 '+when);
+  if(t.quote)lines.push((md?'> ':'引用：')+t.quote.author+'：'+t.quote.body.replaceAll('\n',md?'\n> ':'\n'),'');
+  lines.push(t.prompt,'',(md?'## ':'')+t.provider);
+  lines.push(t.state==='done'?t.answer:'[结果未确认]');
+  if(data.includes_details){lines.push('',(md?'### ':'')+'运行详情',t.details?observeText(t.details):'未知');}
+ }
+ return lines.join('\n');
+}
+function renderExport(){if(!exportData)return;const value=exportTranscript(exportData,$('export-format').value);$('export-preview').value=value.length>18000?value.slice(0,18000)+'\n…（预览省略，下载包含完整内容）':value;$('export-save').disabled=false;}
+async function refreshExport(){
+ const revision=++exportRevision,s=exportSession;
+ exportData=null;$('export-save').disabled=true;$('export-preview').value='';$('export-status').textContent='正在读取会话…';
+ try{const x=await api('/api/sessions/export',{session:s.id,include_details:$('export-details').checked});if(revision!==exportRevision||!$('export-dialog').open)return;exportData=x;renderExport();$('export-status').textContent='共 '+x.turns.length+' 轮 · 仅下载至本地';}catch(e){if(revision===exportRevision)$('export-status').textContent=e.message;}
+}
+function openExport(s){exportSession=s;$('export-format').value='md';$('export-details').checked=false;$('export-heading').textContent='保存到本地 · '+s.title;$('export-dialog').showModal();refreshExport();}
+$('export-cancel').onclick=()=>$('export-dialog').close();
+$('export-dialog').addEventListener('close',()=>{++exportRevision;exportData=null;exportSession=null;$('export-preview').value='';});
+$('export-format').onchange=renderExport;
+$('export-details').onchange=refreshExport;
+$('export-save').onclick=()=>{
+ if(!exportData)return;
+ const format=$('export-format').value,text=exportTranscript(exportData,format);
+ const name=exportData.title.replace(/[\\/:*?"<>|\u0000-\u001f]/g,'_').slice(0,80)||'Synora';
+ const url=URL.createObjectURL(new Blob([text],{type:format==='json'?'application/json;charset=utf-8':'text/plain;charset=utf-8'}));
+ const a=document.createElement('a');a.href=url;a.download=name+'.'+format;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+ $('export-status').textContent='已发起浏览器下载';
+};
+function draw(){
+ closeSessionMenu();$('sessions').replaceChildren();
+ for(const s of sessions){
+  const row=document.createElement('div');row.className='session-row'+(s.id===current?' active':'');
+  const b=smallButton(s.title,()=>{if(!busy)selectSession(s.id).catch(e=>status(e.message));});b.className='session-title';b.title=s.title;
+  if(s.pinned_at){const pin=document.createElement('span');pin.className='session-pin';pin.title='已置顶';pin.append(sessionIcon('pin'));row.append(pin);}
+  const more=smallButton('···',()=>showSessionMenu(s,more));more.className='session-menu-button';more.title='更多';more.setAttribute('aria-label',s.title+' 的更多操作');more.setAttribute('aria-haspopup','menu');
+  row.append(b,more);$('sessions').append(row);
+ }
+ $('deleted-list').hidden=!deletedSessions.length;$('deleted-items').replaceChildren();
+ for(const s of deletedSessions){const row=document.createElement('div');row.className='deleted-row';const name=document.createElement('span');name.textContent=s.title;name.title=s.title;row.append(name,smallButton('恢复',()=>updateSession(s,'restore',true)));$('deleted-items').append(row);}
+}
 async function selectSession(id){clearQuote();clearShare();current=id;lastDone=null;$('title').textContent=sessions.find(s=>s.id===id)?.title||'新对话';$('sidebar').classList.remove('open');draw();controls();await history();}
-async function load(){const x=await api('/api/sessions');sessions=x.sessions;let prev=$('provider').value;$('provider').replaceChildren();for(const name of x.providers){let o=document.createElement('option');o.value=name;o.textContent=name;$('provider').append(o);}if(x.providers.includes(prev))$('provider').value=prev;draw();controls();if(!current&&sessions.length)await selectSession(sessions[0].id);else if(!current){$('messages').replaceChildren();emptyState();}}
+async function load(){const x=await api('/api/sessions');sessions=x.sessions;deletedSessions=x.deleted_sessions||[];let prev=$('provider').value;$('provider').replaceChildren();for(const name of x.providers){let o=document.createElement('option');o.value=name;o.textContent=name;$('provider').append(o);}if(x.providers.includes(prev))$('provider').value=prev;draw();controls();if(!current&&sessions.length)await selectSession(sessions[0].id);else if(!current){$('messages').replaceChildren();emptyState();}}
 $('toggle').onclick=()=>$('sidebar').classList.toggle('open');
 $('provider').onchange=controls;
 $('new').onclick=async()=>{if(busy)return;try{let x=await api('/api/sessions',{title:'新对话'});await load();await selectSession(x.id);}catch(e){status(e.message);}};
@@ -222,7 +325,7 @@ $('form').onsubmit=async e=>{
  status('发送中');const epoch=++liveEpoch;
  const request=api('/api/send',{session,id,provider,text,reply_to});
  liveObservation(session,id,panel,pending,epoch);
- try{const r=await request;if(input.value===text){input.value='';setInputExpanded(false);}if(quoteDraft===reply_to)clearQuote();status(r.state==='done'?'':'结果未确认，不会自动重发');}
+ try{const r=await request;if(input.value===text){input.value='';resizeInput();}if(quoteDraft===reply_to)clearQuote();status(r.state==='done'?'':'结果未确认，不会自动重发');}
  catch{status('请求未确认；请查看历史后再决定是否发送。');}
  finally{++liveEpoch;try{await history();}catch{}busy=false;resizeInput();}
 };
