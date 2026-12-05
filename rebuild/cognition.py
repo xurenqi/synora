@@ -64,7 +64,7 @@ def _messages(instruction, data):
 
 async def _respond(runtime,owner,provider,messages,*,event_seq,slot):
     if owner is not None:
-        cp.record(runtime.store,owner,event_seq,slot,provider,messages[0]["content"])
+        cp.record(runtime.store,owner,event_seq,slot,provider,messages[0]["content"],context=cp.context_view(messages,slot))
     return await runtime.respond(provider,messages,event_seq=event_seq,slot=slot)
 
 def _event(store, owner, event, topic, payload):
