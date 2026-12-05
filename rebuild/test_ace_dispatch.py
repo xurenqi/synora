@@ -1,0 +1,134 @@
+import json
+import tempfile
+import unittest
+import uuid
+from rebuild.chat import Chat
+from rebuild import ace,observe,cognition
+from synora.runtime import Reply
+
+class Recorder:
+    def __init__(self,name,outputs,log):
+        self.name=name
+        self.model="test"
+        self.outputs=list(outputs)
+        self.log=log
+        self.requests=[]
+    async def complete(self,messages):
+        self.log.append(self.name)
+        self.requests.append(messages)
+        value=self.outputs.pop(0)
+        if isinstance(value,Exception): raise value
+        return Reply(value,{})
+
+def tid(): return uuid.uuid4().hex
+
+class DispatchTests(unittest.TestCase):
+    def run_route(self,route,ds_outputs,q_outputs,text="你好",tool=None):
+        with tempfile.TemporaryDirectory() as root:
+            log=[]
+            ds=Recorder("dialogue-model",ds_outputs,log)
+            q=Recorder("cognition-model",q_outputs,log)
+            chat=Chat(root,[ds,q],independent_environment=True,cognitive_tools=tool or {})
+            owner="a"; session=chat.create(owner)
+            from rebuild import cognitive_prompts as cp
+            cp.set_role(chat.store,owner,q.name,chat.runtime.providers)
+            ace.save_settings(chat.store,owner,"manual",route,False)
+            turn=tid()
+            result=chat.send(owner,session,turn,ds.name,text)
+            snap=observe.snapshot(chat,owner,session,turn)
+            self.assertEqual(result["state"],"done")
+            self.assertEqual(snap["ace_dispatch"]["route"],route)
+            self.assertEqual(len(log),snap["call_count"])
+            self.assertEqual(chat.send(owner,session,turn,ds.name,text),result)
+            self.assertEqual(len(log),snap["call_count"])
+            return result["answer"],log,ds.requests,q.requests,snap
+
+    def test_a_direct_natural_question(self):
+        answer,log,_,_,snap=self.run_route("A",["我想知道你喜欢什么。"],[])
+        self.assertEqual(answer,"我想知道你喜欢什么。")
+        self.assertEqual(log,["dialogue-model"])
+
+    def test_b_preflight_actual_order_and_context(self):
+        answer,log,ds,q,snap=self.run_route("B",["你好。"],
+            ['{"context":"这是普通问候","need":"","ace_route":"A"}'])
+        self.assertEqual(log,["cognition-model","dialogue-model"])
+        self.assertIn("这是普通问候",ds[0][-2]["content"])
+        self.assertEqual(ds[0][-1]["content"],"你好")
+        self.assertEqual(snap["stages"][0]["label"],"前置认知")
+
+    def test_c_postjudge_pass_and_revision(self):
+        answer,log,_,_,_=self.run_route("C",["你好。"],
+            ['{"decision":"pass","reply":"你好。","context":"","need":"","ace_route":"C"}'])
+        self.assertEqual((answer,log),("你好。",["dialogue-model","cognition-model"]))
+        answer,log,ds,_,_=self.run_route("C",["初次回复。","修正后回复。"],
+            ['{"decision":"revise","reply":"","context":"注意用户当前问题","need":"","ace_route":"C"}'])
+        self.assertEqual((answer,log),("修正后回复。",["dialogue-model","cognition-model","dialogue-model"]))
+        self.assertIn("注意用户当前问题",ds[1][-2]["content"])
+        self.assertIsNone(cognition.judgment_packet({"decision":"pass","reply":"内部摘要","context":"","need":""},"<想法>内部摘要</想法><表达>你好。</表达>"))
+
+    def test_b_lookup_one_bounded_tool(self):
+        looked=[]
+        async def lookup(args):
+            looked.append(args)
+            return {"value":"example"}
+        answer,log,ds,_,_=self.run_route("B",["我找到资料了。"],[
+            '{"context":"","need":"查资料","ace_route":"B"}',
+            '{"allow":true,"tool":"lookup","args":{},"ace_route":"B"}',
+            '{"usable":true,"context":"资料存在","ace_route":"B"}'
+        ],tool={"lookup":("只读查找",lookup)})
+        self.assertEqual(looked,[{}])
+        self.assertEqual(log,["cognition-model"]*3+["dialogue-model"])
+        self.assertIn("资料存在",ds[0][-2]["content"])
+
+    def test_unavailable_cognition_fallback_no_repeat(self):
+        answer,log,_,_,snap=self.run_route("C",["你好。"],[ValueError("bad model")])
+        self.assertEqual(answer,"你好。")
+        self.assertEqual(log,["dialogue-model","cognition-model"])
+        self.assertTrue(any(x["label"]=="ACE 降级" for x in snap["stages"]))
+
+    def test_auto_train_and_execute_gated_model(self):
+        with tempfile.TemporaryDirectory() as root:
+            log=[];ds=Recorder("DeepSeek",["好。"]*40,log)
+            q=Recorder("Qwen",['{"context":"补充认知","need":""}']*4,log)
+            chat=Chat(root,[ds,q],independent_environment=True)
+            owner="a";session=chat.create(owner)
+            # Purely synthetic offline samples. Diverse surface forms, separable
+            # classes, chronological holdout, no production API calls.
+            ace.save_settings(chat.store,owner,"shadow",None,False)
+            for i in range(36):
+                turn=tid()
+                prompt=("晚上好今天轻松聊天你好" if i%2==0 else "查询昨天历史记录资料回忆") + str(i)
+                chat.send(owner,session,turn,ds.name,prompt)
+                ace.correct(chat.store,owner,turn,"A" if i%2==0 else "B",0)
+            self.assertEqual(ace.view(chat.store,owner)["versions"],[])
+            ace.save_settings(chat.store,owner,"auto",None,True)
+            turn=tid()
+            chat.send(owner,session,turn,ds.name,"晚上好今天轻松聊天你好")
+            v=ace.view(chat.store,owner)
+            self.assertEqual(len(v["versions"]),1)
+            self.assertGreaterEqual(v["versions"][0]["agreement"],.8)
+            self.assertEqual(v["predictions"][0]["dispatch"]["reason"],"cold_start")
+            turn=tid()
+            chat.send(owner,session,turn,ds.name,"查询昨天历史记录资料回忆")
+            snap=observe.snapshot(chat,owner,session,turn)
+            self.assertEqual(snap["ace_dispatch"]["route"],"B")
+            self.assertEqual(snap["ace_dispatch"]["reason"],"learned")
+            self.assertEqual(log[-2:],["Qwen","DeepSeek"])
+            self.assertEqual(len(ace.view(chat.store,owner)["versions"]),1)
+            ace.save_route(chat.store,owner,"B","变更前置",["memory_search","dialogue"],0)
+            turn=tid()
+            chat.send(owner,session,turn,ds.name,"查询昨天历史记录资料回忆")
+            self.assertIsNone(observe.snapshot(chat,owner,session,turn)["ace_dispatch"]["route"])
+            self.assertEqual(log[-1],"DeepSeek")
+
+    def test_new_route_alias_and_unimplemented_composition(self):
+        with tempfile.TemporaryDirectory() as root:
+            log=[];ds=Recorder("DeepSeek",["好。"],log);chat=Chat(root,[ds],independent_environment=True)
+            ace.save_route(chat.store,"a","D","直接路线别名",["dialogue"],0)
+            ace.save_route(chat.store,"a","E","未接入能力组合",["memory_search","dialogue"],0)
+            with self.assertRaises(ValueError): ace.save_settings(chat.store,"a","manual","E",False)
+            ace.save_settings(chat.store,"a","manual","D",False)
+            session=chat.create("a");turn=tid()
+            chat.send("a",session,turn,"DeepSeek","你好")
+            self.assertEqual(observe.snapshot(chat,"a",session,turn)["ace_dispatch"]["route"],"D")
+            self.assertEqual(log,["DeepSeek"])
