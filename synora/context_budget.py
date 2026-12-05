@@ -41,14 +41,14 @@ class ContextPlan:
 
 
 def plan_context(*, prefix: Iterable[Message] = (), context: Iterable[Message] = (),
-                 recent: Iterable[tuple[str, str]] = (), prompt: str,
+                 recent: Iterable[tuple[str, str]] = (), tail: Iterable[Message] = (), prompt: str,
                  budget: int, measure: Measure | None = None,
                  unit_name: str | None = None) -> ContextPlan:
     """Keep required messages intact; fit a contiguous suffix of complete turns.
 
     Prefix order is preserved, so a changing suffix cannot alter its message
     digest. This is a local stability indicator, not proof of provider caching.
-    Recent pairs must arrive oldest first. Required context is never silently
+    Recent pairs must arrive oldest first. Tail messages are required and follow retained history. Required context is never silently
     discarded. A custom measurement must name its units; real billed token
     counts still come from the existing provider usage ledger.
     """
@@ -72,7 +72,7 @@ def plan_context(*, prefix: Iterable[Message] = (), context: Iterable[Message] =
 
     stable = _copy_messages(prefix)
     required = stable + _copy_messages(context)
-    current = {"role": "user", "content": prompt}
+    ending = _copy_messages(tail) + [{"role": "user", "content": prompt}]
     pairs = []
     for turn in recent:
         if not isinstance(turn, (tuple, list)) or len(turn) != 2 or not all(isinstance(x, str) for x in turn):
@@ -80,14 +80,14 @@ def plan_context(*, prefix: Iterable[Message] = (), context: Iterable[Message] =
         pairs.append([{"role": "user", "content": turn[0]},
                       {"role": "assistant", "content": turn[1]}])
 
-    messages = required + [current]
+    messages = required + ending
     units = count(messages)
     if units > budget:
         raise ValueError("required context exceeds budget")
     suffix = []
     kept = 0
     for pair in reversed(pairs):
-        candidate = required + pair + suffix + [current]
+        candidate = required + pair + suffix + ending
         size = count(candidate)
         if size > budget:
             break
