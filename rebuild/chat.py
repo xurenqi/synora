@@ -45,7 +45,7 @@ class Chat:
                 created REAL NOT NULL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS rebuild_session_options(
                 session TEXT PRIMARY KEY REFERENCES rebuild_sessions(id),
-                pinned_at REAL, archived_at REAL)""")
+                pinned_at REAL, deleted_at REAL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS rebuild_turns(
                 id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES rebuild_sessions(id),
                 event INTEGER NOT NULL REFERENCES events(seq), provider TEXT NOT NULL,
@@ -70,7 +70,8 @@ class Chat:
 
     @staticmethod
     def _owner(db, owner, session):
-        if not owner or not db.execute("SELECT 1 FROM rebuild_sessions WHERE id=? AND owner=?", (session,owner)).fetchone():
+        if not owner or not db.execute("""SELECT 1 FROM rebuild_sessions s LEFT JOIN rebuild_session_options o ON o.session=s.id
+                WHERE s.id=? AND s.owner=? AND o.deleted_at IS NULL""", (session,owner)).fetchone():
             raise KeyError("conversation not found")
 
     def create(self, owner, title="新对话"):
@@ -81,28 +82,33 @@ class Chat:
             db.execute("INSERT INTO rebuild_sessions VALUES(?,?,?,?)",(sid,owner,title,time.time()))
         return sid
 
-    def sessions(self, owner):
+    def sessions(self, owner, *, deleted=False):
         if not owner:
             raise PermissionError("authentication required")
         with self.store.transaction(write=False) as db:
             return [dict(r) for r in db.execute("""SELECT s.id,s.title,s.created,
-                o.pinned_at,o.archived_at FROM rebuild_sessions s
+                o.pinned_at,o.deleted_at FROM rebuild_sessions s
                 LEFT JOIN rebuild_session_options o ON o.session=s.id
-                WHERE s.owner=? ORDER BY (o.archived_at IS NOT NULL),
-                (o.pinned_at IS NULL),o.pinned_at DESC,s.created DESC""",(owner,))]
+                WHERE s.owner=? AND (o.deleted_at IS NOT NULL)=?
+                ORDER BY (o.pinned_at IS NULL),o.pinned_at DESC,s.created DESC""",(owner,int(deleted)))]
+
+    def session_lists(self,owner):
+        return {"sessions":self.sessions(owner),"deleted_sessions":self.sessions(owner,deleted=True)}
 
     def update_session(self, owner, session, action, value=None):
-        """Only mutate the selected owner's session metadata; never delete messages."""
+        """Only mutate session metadata. Delete is reversible; no permanent purge."""
         if not isinstance(session,str) or not ID.fullmatch(session):
             raise KeyError("conversation not found")
-        if action not in ("rename","pin","archive"):
+        if action not in ("rename","pin","delete","restore"):
             raise ValueError("invalid session action")
         if action=="rename":
             if not isinstance(value,str) or not value.strip() or len(value.strip())>100:
                 raise ValueError("invalid title")
             value=value.strip()
-        elif type(value) is not bool:
+        elif action=="pin" and type(value) is not bool:
             raise ValueError("invalid session option")
+        elif action in ("delete","restore") and value is not True:
+            raise ValueError("explicit confirmation required")
         lock=self._session_lock(session)
         try:
             lock.acquire()
@@ -110,19 +116,53 @@ class Chat:
             raise Conflict("conversation has a live turn") from None
         try:
             with self.store.transaction() as db:
-                self._owner(db,owner,session)
+                if action=="restore":
+                    if not owner or not db.execute("""SELECT 1 FROM rebuild_sessions s
+                        JOIN rebuild_session_options o ON o.session=s.id
+                        WHERE s.id=? AND s.owner=? AND o.deleted_at IS NOT NULL""",(session,owner)).fetchone():
+                        raise KeyError("deleted conversation not found")
+                else:
+                    self._owner(db,owner,session)
                 if action=="rename":
                     db.execute("UPDATE rebuild_sessions SET title=? WHERE id=? AND owner=?",(value,session,owner))
                 else:
                     db.execute("INSERT OR IGNORE INTO rebuild_session_options(session) VALUES(?)",(session,))
-                    now=time.time() if value else None
                     if action=="pin":
-                        db.execute("UPDATE rebuild_session_options SET pinned_at=? WHERE session=?",(now,session))
+                        db.execute("UPDATE rebuild_session_options SET pinned_at=? WHERE session=?",(time.time() if value else None,session))
                     else:
-                        db.execute("UPDATE rebuild_session_options SET archived_at=? WHERE session=?",(now,session))
+                        db.execute("UPDATE rebuild_session_options SET deleted_at=?,pinned_at=NULL WHERE session=?",
+                            (time.time() if action=="delete" else None,session))
         finally:
             lock.release()
-        return {"sessions":self.sessions(owner)}
+        return self.session_lists(owner)
+
+    def export_session(self, owner, session, include_details=False):
+        if type(include_details) is not bool:
+            raise ValueError("invalid export option")
+        with self.store.transaction(write=False) as db:
+            self._owner(db,owner,session)
+            title=db.execute("SELECT title FROM rebuild_sessions WHERE id=?",(session,)).fetchone()["title"]
+            # Unlike the recent-history projection, an export includes every turn.
+            rows=[dict(r) for r in db.execute("""SELECT t.id,t.provider,t.prompt,t.answer,t.state,t.created,e.payload
+                FROM rebuild_turns t JOIN events e ON e.seq=t.event
+                WHERE t.session=? ORDER BY t.created,t.rowid""",(session,))]
+        for row in rows:
+            quote=observe.obj(row.pop("payload")).get("quote")
+            if isinstance(quote,dict):
+                row["quote"]={k:quote[k] for k in ("author","body") if k in quote}
+            if row["state"]!="done":
+                row["answer"]=None
+            if include_details:
+                try:
+                    info=observe.snapshot(self,owner,session,row["id"])
+                    info.pop("answer",None)
+                    info.pop("turn",None)
+                    row["details"]=info
+                except Exception:
+                    row["details"]=None
+            # No database identifiers or raw provider results in the downloadable transcript.
+            row.pop("id",None)
+        return {"title":title,"turns":rows,"includes_details":include_details}
 
     def _session_lock(self, session):
         if not isinstance(session,str) or not ID.fullmatch(session):
@@ -394,7 +434,7 @@ def make_app(chat, verified_identity, origin, settings=None):
             if method=="GET" and path=="/api/sessions":
                 if settings is not None:
                     chat.configure(settings.providers())
-                return response("200 OK",{"sessions":chat.sessions(owner),"providers":list(chat.runtime.providers)})
+                return response("200 OK",{**chat.session_lists(owner),"providers":list(chat.runtime.providers)})
             if method=="GET" and path.startswith("/api/observe/"):
                 parts=path.split("/")
                 if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
@@ -427,6 +467,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                     return response("200 OK",chat.layers.write(owner,body["layer"],body["body"],body["revision"]))
                 if path=="/api/sessions":
                     return response("201 Created",{"id":chat.create(owner,body.get("title","新对话"))})
+                if path=="/api/sessions/export":
+                    return response("200 OK",chat.export_session(owner,body["session"],body.get("include_details",False)))
                 if path=="/api/sessions/update":
                     return response("200 OK",chat.update_session(owner,body["session"],body["action"],body.get("value")))
                 if path=="/api/send":
