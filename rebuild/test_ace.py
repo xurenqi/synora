@@ -88,6 +88,8 @@ class AceTests(unittest.TestCase):
                     json.dumps({"usable":True,"context":"资料存在","ace_route":"B" if disagree else "C"},ensure_ascii=False))
                 async def lookup(args): return {"available":True}
                 chat=Chat(root,[ds,q],independent_environment=True,cognitive_tools={"lookup":("资料查询",lookup)})
+                # Explicitly exercise the legacy cognition workflow in shadow mode.
+                ace.save_settings(chat.store,"a","shadow",None,False)
                 session=chat.create("a");turn=uuid.uuid4().hex
                 self.assertEqual(chat.send("a",session,turn,"DeepSeek","还有资料吗")["answer"],"我查到了。")
                 self.assertEqual((len(ds.requests),len(q.requests)),(2,3))
