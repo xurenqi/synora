@@ -23,7 +23,7 @@ class Reply:
 
 class CompatibleProvider:
     """OpenAI-compatible endpoint configured by the operator, never by a model."""
-    def __init__(self, name, endpoint, model, key_env, *, max_tokens=None):
+    def __init__(self, name, endpoint, model, key_env, *, max_tokens=None, timeout=90):
         url = urlparse(endpoint)
         if url.scheme != "https" or not url.hostname or url.username or url.password or url.fragment:
             raise ValueError("provider requires an HTTPS endpoint")
@@ -31,6 +31,7 @@ class CompatibleProvider:
             raise ValueError("invalid output token limit")
         self.name, self.endpoint, self.model, self.key_env = name, endpoint, model, key_env
         self.max_tokens = max_tokens
+        self.timeout = timeout
 
     async def complete(self, messages):
         return await asyncio.to_thread(self._complete, messages)
@@ -42,7 +43,7 @@ class CompatibleProvider:
             payload["max_tokens"] = self.max_tokens
         req = Request(self.endpoint, data=json.dumps(payload).encode(), headers={"Authorization": "Bearer " + key,
                              "Content-Type": "application/json"}, method="POST")
-        with build_opener(NoRedirect()).open(req, timeout=90) as response:
+        with build_opener(NoRedirect()).open(req, timeout=self.timeout) as response:
             raw = response.read(8_000_001)
         if len(raw) > 8_000_000:
             raise ValueError("provider response too large")
