@@ -78,7 +78,7 @@ def perspectives(db, owner):
     rows = db.execute("""SELECT c.provider,c.status,c.result,t.id AS turn
         FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
         JOIN rebuild_sessions s ON s.id=t.session
-        WHERE s.owner=? AND t.state='done' AND c.slot=? AND c.status='done'
+        WHERE s.owner=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so WHERE so.session=s.id AND so.deleted_at IS NOT NULL) AND t.state='done' AND c.slot=? AND c.status='done'
         ORDER BY c.event_seq DESC,c.created DESC,c.provider""", (owner, SLOT))
     latest_by_provider = {}
     for row in rows:
@@ -108,7 +108,7 @@ def selected_context(db, owner, now):
     row = db.execute("""SELECT c.provider,c.status,c.result,c.created,t.id AS turn
         FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
         JOIN rebuild_sessions s ON s.id=t.session
-        WHERE s.owner=? AND c.slot=? AND c.provider=? AND t.state='done'
+        WHERE s.owner=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so WHERE so.session=s.id AND so.deleted_at IS NOT NULL) AND c.slot=? AND c.provider=? AND t.state='done'
         ORDER BY c.event_seq DESC,c.created DESC LIMIT 1""",(owner,SLOT,SELECTOR)).fetchone()
     if row is None or not 0 <= now-row["created"] <= 3600:
         return None
