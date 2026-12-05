@@ -1,3 +1,4 @@
+import json
 import tempfile
 import unittest
 import uuid
@@ -96,3 +97,62 @@ class FeedbackTests(unittest.TestCase):
         self.assertIn("B: uncertain", shared)
         self.assertNotIn("older evidence inspected late", shared)
         self.assertIn(second, shared)
+
+
+    def test_inferred_states_evolve_and_preserve_original_observation(self):
+        from rebuild import feedback
+        owner="owner"
+        sid=self.chat.create(owner)
+        configured=[{"name":"环境","source":"simulated","properties":{"温度":18},"body":""}]
+        self.chat.states.write(owner,configured,0)
+        first=uuid.uuid4().hex
+        second=uuid.uuid4().hex
+        third=uuid.uuid4().hex
+        self.chat.send(owner,sid,first,"a","First observation")
+        self.a.answer=json.dumps({"note":"A interprets evidence","internal_state":{"properties":{"好奇":0.6},"body":"tentative"}},ensure_ascii=False)
+        a=self.chat.reflect(owner,sid,first,"a")
+        self.assertEqual(a["note"]["internal_state"]["properties"]["好奇"],0.6)
+        self.assertEqual(len(self.a.requests),2)
+        self.assertEqual(len(self.b.requests),0)
+        self.chat.send(owner,sid,second,"b","New observation")
+        self.assertTrue(any('"好奇":0.6' in m["content"] for m in self.b.requests[-1]))
+        self.b.answer=json.dumps({"note":"B disagrees","internal_state":{"properties":{"注意力":"focused"},"body":"new"}},ensure_ascii=False)
+        self.chat.reflect(owner,sid,second,"b")
+        self.a.answer=json.dumps({"note":"A updated","internal_state":{"properties":{"好奇":0.2},"body":"revised"}},ensure_ascii=False)
+        self.chat.reflect(owner,sid,second,"a")
+        data=json.loads(self.a.requests[-1][-1]["content"])
+        self.assertEqual(data["inferred_state_at_observation"][0]["properties"]["好奇"],0.6)
+        self.assertTrue(any(n["provider"]=="b" for n in data["previous_interpretations"]))
+        self.chat.send(owner,sid,third,"a","Next")
+        shared=next(m["content"] for m in self.a.requests[-1] if m["content"].startswith("Shared model interpretation"))
+        self.assertIn('"好奇":0.2',shared)
+        self.assertIn('"注意力":"focused"',shared)
+        self.assertEqual(self.chat.states.read(owner)["blocks"],configured)
+        reopened=Chat(self.root,[self.a,self.b])
+        with reopened.store.transaction(write=False) as db:
+            self.assertEqual(len(feedback.perspectives(db,owner)),2)
+            self.assertEqual(feedback.perspectives(db,"other"),[])
+        self.assertEqual(reopened.reflect(owner,sid,first,"a"),a)
+        self.assertEqual(len(self.a.requests),4)
+
+    def test_omitted_or_invalid_state_preserves_latest_valid_state(self):
+        from rebuild import feedback
+        sid=self.chat.create("owner")
+        turns=[uuid.uuid4().hex for _ in range(4)]
+        for rid in turns:
+            self.chat.send("owner",sid,rid,"b","observe")
+        def state(value):
+            return json.dumps({"note":"interpretation","internal_state":{"properties":{"focus":value},"body":""}})
+        self.a.answer=state(0.8)
+        self.chat.reflect("owner",sid,turns[1],"a")
+        self.a.answer=state(0.1)
+        self.chat.reflect("owner",sid,turns[0],"a")
+        self.a.answer=json.dumps({"note":"valid note","internal_state":{"properties":{"focus":{"invalid":1}},"body":""}})
+        self.assertEqual(self.chat.reflect("owner",sid,turns[2],"a")["note"]["body"],"valid note")
+        self.a.answer=json.dumps({"note":"no new state"})
+        self.chat.reflect("owner",sid,turns[3],"a")
+        with self.chat.store.transaction(write=False) as db:
+            n=feedback.perspectives(db,"owner")[0]
+            self.assertEqual(n["body"],"no new state")
+            self.assertEqual(n["internal_state"]["properties"]["focus"],0.8)
+            self.assertEqual(n["internal_state"]["turn"],turns[1])
