@@ -1,0 +1,28 @@
+# Synora independent rebuild (development)
+
+This new application has its own database and WSGI composition. It reuses
+generic Store, Runtime, CompatibleProvider and CallLedger only, not the old
+chat host, activation, identity database, gateway or migration code.
+
+- Standard HTTPS authentication: Cloudflare Access signed application JWT,
+  fixed issuer/audience, explicitly configured owner email. No trusted raw
+  email header or anonymous fallback.
+- Standard model configuration: owner-managed server environment. Browser
+  lists configured models only, not secrets. DeepSeek and Qwen use their
+  OpenAI-compatible HTTPS endpoints. Set the actual model IDs for the account.
+- Config variables (no values or secrets are included):
+  SYNORA_ORIGIN, SYNORA_ACCESS_ISSUER, SYNORA_ACCESS_AUDIENCE,
+  SYNORA_OWNER_EMAIL, SYNORA_DATA_DIR, SYNORA_DEEPSEEK_MODEL,
+  DEEPSEEK_API_KEY, SYNORA_QWEN_MODEL, SYNORA_QWEN_ENDPOINT, DASHSCOPE_API_KEY.
+- WSGI factory: rebuild.host:create_app. Requirements: gunicorn and PyJWT
+  with cryptography. Bind only to the loopback interface behind the verified
+  HTTPS ingress. A production owner must provision new credentials, a separate
+  data directory and explicitly authorize installation and activation through
+  the supported server management process. No old release is authorized by
+  this candidate, and no old grant or configuration is transferred.
+- Offline tests: python -m unittest discover -s rebuild -p 'test_*.py' -v
+
+Phase one excludes group chat, structured cognition, memory retrieval,
+streaming, web credential editing and background inference. Pending calls
+surviving a process crash require investigation, not automatic replay. Browser
+and real provider/HTTPS acceptance are still required before public service.
