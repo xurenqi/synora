@@ -1,0 +1,184 @@
+"""ACE stage 1: versioned shadow learning and capability/route registry.
+
+A small trainable softmax classifier over hashed character n-grams. It predicts,
+never authorizes or executes actions. A label is a teacher recommendation, not
+proof of a better counterfactual route. No raw conversation copy or pickle.
+"""
+from __future__ import annotations
+import hashlib
+import json
+import math
+import time
+from collections import Counter
+from synora.store import Conflict
+
+DIM=1024
+CAPABILITIES={"dialogue":"交流模型","cognition":"认知模型","memory_search":"本地只读记忆检索","tool":"已授权工具"}
+ROUTES={"A":{"name":"直接交流","steps":["dialogue"]},
+        "B":{"name":"前置认知","steps":["cognition","dialogue"]},
+        "C":{"name":"后置判决","steps":["dialogue","cognition","dialogue?"]}}
+MAX_SAMPLES=2000
+
+def init(store):
+    with store.transaction() as db:
+        db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_routes(
+            owner TEXT NOT NULL,name TEXT NOT NULL,revision INTEGER NOT NULL,
+            definition TEXT NOT NULL,PRIMARY KEY(owner,name,revision))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_labels(
+            owner TEXT NOT NULL,turn TEXT NOT NULL,revision INTEGER NOT NULL,
+            route TEXT,origin TEXT NOT NULL,teacher_event INTEGER,created REAL NOT NULL,
+            PRIMARY KEY(owner,turn,revision))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_models(
+            owner TEXT NOT NULL,version INTEGER NOT NULL,parameters TEXT NOT NULL,
+            metrics TEXT NOT NULL,created REAL NOT NULL,PRIMARY KEY(owner,version))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_predictions(
+            owner TEXT NOT NULL,turn TEXT NOT NULL,version INTEGER,
+            scores TEXT NOT NULL,created REAL NOT NULL,PRIMARY KEY(owner,turn))""")
+
+def routes(db,owner):
+    result={k:{**v,"revision":0} for k,v in ROUTES.items()}
+    for r in db.execute("""SELECT r.* FROM rebuild_ace_routes r WHERE owner=?
+        AND revision=(SELECT max(x.revision) FROM rebuild_ace_routes x
+                      WHERE x.owner=r.owner AND x.name=r.name)""",(owner,)):
+        result[r["name"]]={**json.loads(r["definition"]),"revision":r["revision"]}
+    return result
+
+def save_route(store,owner,key,name,steps,revision):
+    if not isinstance(key,str) or not 1<=len(key)<=24 or not key.isascii() or not key.replace("_","").isalnum():
+        raise ValueError("invalid route id")
+    if not isinstance(name,str) or not 1<=len(name.strip())<=80 or not isinstance(steps,list) or not 1<=len(steps)<=8:
+        raise ValueError("invalid route")
+    if any(not isinstance(s,str) or s.rstrip("?") not in CAPABILITIES or s not in (s.rstrip("?"),s.rstrip("?")+"?") for s in steps):
+        raise ValueError("unknown capability")
+    with store.transaction() as db:
+        old=routes(db,owner).get(key)
+        current=old["revision"] if old else 0
+        if type(revision) is not int or revision!=current: raise Conflict("stale route")
+        if not old and len(routes(db,owner))>=32: raise ValueError("route limit")
+        definition={"name":name.strip(),"steps":steps}
+        db.execute("INSERT INTO rebuild_ace_routes VALUES(?,?,?,?)",(owner,key,current+1,json.dumps(definition,ensure_ascii=False)))
+        return {**definition,"revision":current+1}
+
+def features(text):
+    # Stable feature mapping, bounded work, no keyword routing or vocabulary file.
+    s=" ".join(text.casefold().split())[:1600]
+    c=Counter()
+    for n in (1,2,3):
+        for i in range(len(s)-n+1):
+            h=hashlib.blake2s(s[i:i+n].encode(),digest_size=4).digest()
+            c[int.from_bytes(h,"big")%DIM]+=1
+    norm=math.sqrt(sum(v*v for v in c.values())) or 1
+    return {k:v/norm for k,v in c.items()}
+
+def scores(weights,x):
+    if not weights: return {}
+    raw={k:sum(w[i]*v for i,v in x.items())+w[DIM] for k,w in weights.items()}
+    peak=max(raw.values())
+    p={k:math.exp(v-peak) for k,v in raw.items()}
+    total=sum(p.values())
+    return {k:v/total for k,v in p.items()}
+
+def fit(samples,labels,epochs=12):
+    weights={k:[0.0]*(DIM+1) for k in labels}
+    if not weights: return weights
+    for _ in range(epochs):
+        for x,y in samples:
+            p=scores(weights,x)
+            for k,w in weights.items():
+                delta=.15*((1 if k==y else 0)-p[k])
+                for i,v in x.items(): w[i]+=delta*v
+                w[DIM]+=delta
+    return weights
+
+def _source(db,owner,turn):
+    return db.execute("""SELECT t.id,t.prompt,t.event,t.state FROM rebuild_turns t
+        JOIN rebuild_sessions s ON s.id=t.session LEFT JOIN rebuild_session_options o ON o.session=s.id
+        WHERE t.id=? AND s.owner=? AND o.deleted_at IS NULL AND t.state='done'""",(turn,owner)).fetchone()
+
+def teaching_window(db,owner,session,event,selector):
+    # Same-session completed evidence since last completed maintenance; cap six.
+    last=db.execute("""SELECT max(c.event_seq) FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
+        JOIN rebuild_sessions s ON s.id=t.session WHERE s.owner=? AND t.session=? AND c.slot='rebuild-feedback'
+        AND c.provider=? AND c.status='done' AND c.event_seq<?""",(owner,session,selector,event)).fetchone()[0] or 0
+    rows=db.execute("""SELECT t.id,t.prompt,t.answer FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session
+        LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE s.owner=? AND t.session=? AND o.deleted_at IS NULL
+        AND t.state='done' AND t.event>? AND t.event<=? ORDER BY t.event DESC LIMIT 6""",
+        (owner,session,last,event)).fetchall()
+    return [{"ref":str(i+1),"turn":r["id"],"user":r["prompt"][:1600],"assistant":r["answer"][:800]} for i,r in enumerate(reversed(rows))]
+
+def teach(db,owner,event,window,proposals):
+    if not isinstance(proposals,list) or len(proposals)>6: return
+    refs={r["ref"]:r["turn"] for r in window}
+    known=routes(db,owner)
+    for p in proposals:
+        if not isinstance(p,dict) or set(p)!={"ref","route"} or not isinstance(p["ref"],str) or not isinstance(p["route"],str): continue
+        turn=refs.get(p["ref"]); route=p["route"]
+        if turn is None or route not in known or not _source(db,owner,turn): continue
+        # Never replace an existing teacher or human label on a repeat.
+        db.execute("INSERT OR IGNORE INTO rebuild_ace_labels VALUES(?,?,1,?,?,?,?)",
+                   (owner,turn,route,"teacher",event,time.time()))
+
+def correct(store,owner,turn,route,revision):
+    with store.transaction() as db:
+        if not _source(db,owner,turn): raise KeyError("source turn unavailable")
+        if route is not None and (not isinstance(route,str) or route not in routes(db,owner)): raise ValueError("unknown route")
+        old=db.execute("SELECT max(revision) FROM rebuild_ace_labels WHERE owner=? AND turn=?",(owner,turn)).fetchone()[0] or 0
+        if type(revision) is not int or revision!=old: raise Conflict("stale label")
+        db.execute("INSERT INTO rebuild_ace_labels VALUES(?,?,?,?,?,?,?)",(owner,turn,old+1,route,"human",None,time.time()))
+        return {"turn":turn,"route":route,"revision":old+1}
+
+def _labels(db,owner):
+    return db.execute("""SELECT l.*,t.prompt,t.event FROM rebuild_ace_labels l
+        JOIN rebuild_turns t ON t.id=l.turn JOIN rebuild_sessions s ON s.id=t.session
+        LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE l.owner=? AND s.owner=?
+        AND o.deleted_at IS NULL AND t.state='done'
+        AND l.revision=(SELECT max(x.revision) FROM rebuild_ace_labels x WHERE x.owner=l.owner AND x.turn=l.turn)
+        ORDER BY t.event DESC LIMIT ?""",(owner,owner,MAX_SAMPLES)).fetchall()
+
+def train(store,owner):
+    with store.transaction(write=False) as db:
+        labels=routes(db,owner)
+        rows=[dict(r) for r in reversed(_labels(db,owner)) if r["route"] in labels]
+        generation=db.execute("SELECT max(version) FROM rebuild_ace_models WHERE owner=?",(owner,)).fetchone()[0] or 0
+    if len(rows)<12 or len({r["route"] for r in rows})<2:
+        raise ValueError("need at least 12 labeled samples and two routes")
+    # Chronological holdout; evaluation measures agreement, not real dialogue quality.
+    cut=max(1,int(len(rows)*.8))
+    samples=[(features(r["prompt"]),r["route"]) for r in rows]
+    trained_labels=sorted({y for _,y in samples[:cut]})
+    if len(trained_labels)<2: raise ValueError("training split requires two routes")
+    weights=fit(samples[:cut],trained_labels)
+    correct_count=sum(max(scores(weights,x),key=scores(weights,x).get)==y for x,y in samples[cut:])
+    metrics={"samples":len(rows),"train":cut,"holdout":len(rows)-cut,"agreement":correct_count/(len(rows)-cut),
+             "human":sum(r["origin"]=="human" for r in rows),"mode":"shadow"}
+    with store.transaction() as db:
+        latest=db.execute("SELECT max(version) FROM rebuild_ace_models WHERE owner=?",(owner,)).fetchone()[0] or 0
+        if latest!=generation: raise Conflict("training version changed")
+        # Reject if data/route definitions changed while training.
+        if routes(db,owner)!=labels or [(r["turn"],r["revision"]) for r in reversed(_labels(db,owner)) if r["route"] in labels]!=[(r["turn"],r["revision"]) for r in rows]:
+            raise Conflict("training data changed")
+        db.execute("INSERT INTO rebuild_ace_models VALUES(?,?,?,?,?)",(owner,generation+1,json.dumps(weights),json.dumps(metrics),time.time()))
+    return {"version":generation+1,**metrics}
+
+def predict(db,owner,turn,prompt):
+    row=db.execute("SELECT version,parameters FROM rebuild_ace_models WHERE owner=? ORDER BY version DESC LIMIT 1",(owner,)).fetchone()
+    p=scores(json.loads(row["parameters"]),features(prompt)) if row else {}
+    db.execute("INSERT OR IGNORE INTO rebuild_ace_predictions VALUES(?,?,?,?,?)",(owner,turn,row["version"] if row else None,json.dumps(p),time.time()))
+
+def view(store,owner):
+    with store.transaction(write=False) as db:
+        labels=_labels(db,owner)
+        versions=[{"version":r["version"],**json.loads(r["metrics"]),"created":r["created"]} for r in db.execute(
+            "SELECT version,metrics,created FROM rebuild_ace_models WHERE owner=? ORDER BY version DESC LIMIT 30",(owner,))]
+        # All actual cognitive receipts, including failures, as observations rather than invented labels.
+        calls=[dict(r) for r in db.execute("""SELECT c.slot,c.status,count(*) AS count
+            FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq JOIN rebuild_sessions s ON s.id=t.session
+            LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE s.owner=? AND o.deleted_at IS NULL
+            AND (c.slot LIKE 'rebuild-cognition-%' OR c.slot='rebuild-feedback') GROUP BY c.slot,c.status""",(owner,))]
+        predictions=[{"turn":r["turn"],"version":r["version"],"scores":json.loads(r["scores"])} for r in db.execute(
+            """SELECT p.* FROM rebuild_ace_predictions p JOIN rebuild_turns t ON t.id=p.turn
+            JOIN rebuild_sessions s ON s.id=t.session LEFT JOIN rebuild_session_options o ON o.session=s.id
+            WHERE p.owner=? AND s.owner=? AND o.deleted_at IS NULL ORDER BY p.created DESC LIMIT 20""",(owner,owner))]
+        return {"mode":"shadow","capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
+                "sample_count":sum(r["route"] is not None for r in labels),"samples":[{k:r[k] for k in ("turn","prompt","revision","route","origin","created")} for r in labels[:30]],
+                "versions":versions,"predictions":predictions}
