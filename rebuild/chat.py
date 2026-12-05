@@ -274,7 +274,7 @@ class Chat:
                 observed=None
             messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=longterm.selected(db,owner),prompts=prompts)
         try:
-            cp.record(self.store,owner,event,feedback.SLOT,provider,messages[0]["content"])
+            cp.record(self.store,owner,event,feedback.SLOT,provider,messages[0]["content"],context=cp.context_view(messages,feedback.SLOT))
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
             raise
