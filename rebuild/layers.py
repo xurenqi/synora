@@ -16,6 +16,16 @@ MANAGED = LAYERS + ("base_l0", "temporary", "needs")
 MANUAL_LIMITS = {**dict.fromkeys(LAYERS,4000),"base_l0":4000,"temporary":1000,"needs":600}
 MAX_CHARS = 4000
 BUDGET = 24000
+HISTORY_BATCH = 10
+HISTORY_HIGH = 30
+
+
+def history_limit(db, session):
+    """An append-only window between ten-turn cuts; archived rows stay intact."""
+    count = db.execute("SELECT count(*) FROM rebuild_turns WHERE session=? AND state='done'", (session,)).fetchone()[0]
+    if count < HISTORY_HIGH:
+        return count
+    return HISTORY_HIGH - HISTORY_BATCH + (count - HISTORY_HIGH) % HISTORY_BATCH
 
 DEFAULT_L0 = (
     "我是与网友交流的 AI。我正在和一位网友聊天，交流本身就是目的。"
@@ -32,6 +42,7 @@ COGNITION_PROTOCOL = (
     "如果同一轮需要记录简短想法或草拟回复，我分别使用 <想法>简短认知摘要</想法> 与 <表达>我准备说的话</表达>；"
     "我不必公开详细推理，也不必在普通聊天中添加任何结构。"
     "我得到认知结果后自然表达；没有信息需求时，我直接说想说的话。"
+    "当本轮已提供补充认知或信息需求与结果时，我只给出自然的最终表达，资料不足时坦率说明，不再输出新的认知需求。"
 )
 
 
@@ -167,18 +178,18 @@ class Layers:
             if item is not None:
                 tail.append(item)
         plan = plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
-                            prompt=prompt, budget=BUDGET)
+                            prompt=prompt, budget=BUDGET, history_batch=HISTORY_BATCH)
         if first_person:
             durable=longterm.selected(db,owner)
             if durable:
                 try:
-                    plan=plan_context(prefix=prefix,context=context+[longterm.message(durable)],recent=recent,tail=tail,prompt=prompt,budget=BUDGET)
+                    plan=plan_context(prefix=prefix,context=context+[longterm.message(durable)],recent=recent,tail=tail,prompt=prompt,budget=BUDGET, history_batch=HISTORY_BATCH)
                 except ValueError:
                     pass  # Optional memory must never block a valid chat.
         item = None if first_person else recall.context(remembered)
         if item is not None and plan.units + len(item["content"]) <= BUDGET:
             return plan_context(prefix=prefix, context=context, recent=recent, tail=tail+[item],
-                                prompt=prompt, budget=BUDGET)
+                                prompt=prompt, budget=BUDGET, history_batch=HISTORY_BATCH)
         return plan
 
 
