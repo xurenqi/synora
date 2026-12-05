@@ -11,6 +11,7 @@ import math
 import time
 from collections import Counter
 from synora.store import Conflict
+from . import aco_semantic
 
 DIM=1024
 CAPABILITIES={"dialogue":"交流模型","cognition":"认知模型","memory_search":"本地只读记忆检索","tool":"已授权工具"}
@@ -87,14 +88,14 @@ def features(text):
 
 def scores(weights,x):
     if not weights: return {}
-    raw={k:sum(w[i]*v for i,v in x.items())+w[DIM] for k,w in weights.items()}
+    raw={k:sum(w[i]*v for i,v in x.items())+w[-1] for k,w in weights.items()}
     peak=max(raw.values())
     p={k:math.exp(v-peak) for k,v in raw.items()}
     total=sum(p.values())
     return {k:v/total for k,v in p.items()}
 
-def fit(samples,labels,epochs=8):
-    weights={k:[0.0]*(DIM+1) for k in labels}
+def fit(samples,labels,epochs=8,*,dimension=DIM):
+    weights={k:[0.0]*(dimension+1) for k in labels}
     if not weights: return weights
     for _ in range(epochs):
         for x,y in samples:
@@ -102,7 +103,7 @@ def fit(samples,labels,epochs=8):
             for k,w in weights.items():
                 delta=.15*((1 if k==y else 0)-p[k])
                 for i,v in x.items(): w[i]+=delta*v
-                w[DIM]+=delta
+                w[-1]+=delta
     return weights
 
 def _source(db,owner,turn):
@@ -216,16 +217,19 @@ def _increment(store,owner,automatic):
                 db.execute("UPDATE rebuild_ace_active SET version=? WHERE owner=?",(active["version"],owner))
             return {"version":active["version"],"adopted":selected!=active["version"],"updates":0}
         weights=json.loads(active["parameters"])
+        feature_id=prior.get("feature_id",FEATURE_ID)
+        dimension=policy_dimension(feature_id)
         for r in rows:
-            if r["route"] not in weights: weights[r["route"]]=[0.0]*(DIM+1)
-            x=features(r["prompt"]); p=scores(weights,x)
+            if r["route"] not in weights: weights[r["route"]]=[0.0]*(dimension+1)
+            x=policy_features(r["prompt"],feature_id); p=scores(weights,x)
             for k,w in weights.items():
                 delta=INCREMENT_RATE*((1 if k==r["route"] else 0)-p[k])
                 for i,v in x.items(): w[i]+=delta*v
-                w[DIM]+=delta
+                w[-1]+=delta
             sources.append([r["turn"],r["revision"]])
         generation=db.execute("SELECT max(version) FROM rebuild_ace_models WHERE owner=?",(owner,)).fetchone()[0] or 0
         metrics={"origin":"incremental","parent_version":active["version"],"updates":len(rows),"learning_rate":INCREMENT_RATE,
+            "feature_id":feature_id,"dimension":dimension,
             "samples":len(sources),"train":len(sources),"distinct_inputs":len({r["prompt"] for r in rows}),
             "holdout":0,"holdout_classes":0,"baseline":0.0,"agreement":0.0,"human":sum(r["origin"]=="human" for r in rows),
             "mode":"shadow","route_revisions":{k:current[k]["revision"] for k in weights},"sources":sources,
@@ -273,16 +277,29 @@ def train(store,owner,*,automatic=False):
 
 FEATURE_ID="blake2s32-be-char-1-3-casefold-whitespace-1600-l2-v1"
 
+def policy_dimension(feature_id):
+    if feature_id==FEATURE_ID: return DIM
+    if feature_id==aco_semantic.FEATURE_ID: return aco_semantic.DIM
+    raise ValueError("unknown policy feature family")
+
+def policy_features(text,feature_id):
+    if feature_id==FEATURE_ID: return features(text)
+    if feature_id==aco_semantic.FEATURE_ID: return aco_semantic.features(text)
+    raise ValueError("unknown policy feature family")
+
 def import_policy(store,owner,package):
     """Import data only; external evaluation is descriptive, never local evidence."""
-    if not isinstance(package,dict) or package.get("schema")!="synora.aco.policy.v1" or package.get("feature_id")!=FEATURE_ID or package.get("dimension")!=DIM:
+    if not isinstance(package,dict) or package.get("schema")!="synora.aco.policy.v1":
         raise ValueError("incompatible policy format")
+    feature_id=package.get("feature_id")
+    dimension=policy_dimension(feature_id)
+    if package.get("dimension")!=dimension: raise ValueError("incompatible policy dimension")
     weights=package.get("parameters")
     definitions=package.get("routes")
     if not isinstance(weights,dict) or not 2<=len(weights)<=32 or not isinstance(definitions,dict) or set(weights)!=set(definitions):
         raise ValueError("invalid policy routes")
     for w in weights.values():
-        if not isinstance(w,list) or len(w)!=DIM+1 or any(type(v) not in (int,float) or abs(v)>1e6 or not math.isfinite(v) for v in w):
+        if not isinstance(w,list) or len(w)!=dimension+1 or any(type(v) not in (int,float) or abs(v)>1e6 or not math.isfinite(v) for v in w):
             raise ValueError("invalid weights")
     external=package.get("metrics",{})
     if not isinstance(external,dict): raise ValueError("invalid metrics")
@@ -301,8 +318,8 @@ def import_policy(store,owner,package):
                 raise ValueError("incompatible route definition")
         metrics={"samples":0,"distinct_inputs":0,"holdout":0,"holdout_classes":0,"baseline":1.0,"agreement":0.0,"train":0,"human":0,"mode":"shadow",
                  "route_revisions":{k:current[k]["revision"] for k in weights},"sources":[],"evaluated_sources":[],
-                 "origin":"offline_import","reported_metrics":reported,
-                 "package_sha256":hashlib.sha256(json.dumps({"parameters":weights,"routes":definitions,"feature_id":FEATURE_ID},sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()}
+                 "origin":"offline_import","reported_metrics":reported,"feature_id":feature_id,"dimension":dimension,
+                 "package_sha256":hashlib.sha256(json.dumps({"parameters":weights,"routes":definitions,"feature_id":feature_id},sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()}
         generation=db.execute("SELECT max(version) FROM rebuild_ace_models WHERE owner=?",(owner,)).fetchone()[0] or 0
         db.execute("INSERT INTO rebuild_ace_models VALUES(?,?,?,?,?)",(owner,generation+1,json.dumps(weights,allow_nan=False),json.dumps(metrics),time.time()))
     return {"version":generation+1,"origin":"offline_import","adopted":False,"reported_metrics":reported}
@@ -325,7 +342,7 @@ def evaluate_import(store,owner,version):
         rows=[r for r in reversed(_labels(db,owner)) if r["route"] in current and r["route_revision"]==current[r["route"]]["revision"]]
         if not rows: raise ValueError("no local labels")
         counts=Counter(r["route"] for r in rows)
-        agreement=sum(max(p,key=p.get)==r["route"] for r in rows for p in [scores(weights,features(r["prompt"]))])/len(rows)
+        agreement=sum(max(p,key=p.get)==r["route"] for r in rows for p in [scores(weights,policy_features(r["prompt"],metrics.get("feature_id",FEATURE_ID)))])/len(rows)
         metrics.update(samples=len(rows),distinct_inputs=len({r["prompt"] for r in rows}),holdout=len(rows),
                        holdout_classes=len(counts),baseline=max(counts.values())/len(rows),agreement=agreement,
                        human=sum(r["origin"]=="human" for r in rows),evaluated_sources=[[r["turn"],r["revision"]] for r in rows])
@@ -354,6 +371,8 @@ def activate(store,owner,version):
         metrics=json.loads(row["metrics"])
         if metrics.get("deleted_at") is not None: raise KeyError("unknown model")
         if not _valid_model(db,owner,metrics): raise Conflict("training evidence changed")
+        if metrics.get("feature_id",FEATURE_ID)==aco_semantic.FEATURE_ID:
+            policy_features("你好",aco_semantic.FEATURE_ID)
         db.execute("INSERT INTO rebuild_ace_active VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET version=excluded.version",(owner,version))
     return {"version":version,"mode":"shadow"}
 
@@ -389,7 +408,17 @@ def predict(db,owner,turn,prompt):
     row=db.execute("""SELECT m.version,m.parameters,m.metrics FROM rebuild_ace_models m
         JOIN rebuild_ace_active a ON a.owner=m.owner AND a.version=m.version WHERE m.owner=?""",(owner,)).fetchone()
     valid=row and _valid_model(db,owner,json.loads(row["metrics"]))
-    p=scores(json.loads(row["parameters"]),features(prompt)) if valid else {}
+    metrics=json.loads(row["metrics"]) if valid else {}
+    try:
+        p=scores(json.loads(row["parameters"]),policy_features(prompt,metrics.get("feature_id",FEATURE_ID))) if valid else {}
+    except Exception:
+        # A broken optional encoder never takes down dialogue; use the most
+        # recent retained compatible hashed policy if available.
+        p={};valid=False
+        for backup in db.execute("SELECT version,parameters,metrics FROM rebuild_ace_models WHERE owner=? ORDER BY version DESC",(owner,)):
+            m=json.loads(backup["metrics"])
+            if m.get("feature_id",FEATURE_ID)!=FEATURE_ID or not _valid_model(db,owner,m): continue
+            row=backup;metrics=m;valid=True;p=scores(json.loads(row["parameters"]),features(prompt));break
     db.execute("INSERT OR IGNORE INTO rebuild_ace_predictions VALUES(?,?,?,?,?)",(owner,turn,row["version"] if valid else None,json.dumps(p),time.time()))
     return {"version":row["version"] if valid else None,"scores":p,"metrics":json.loads(row["metrics"]) if valid else {}}
 
