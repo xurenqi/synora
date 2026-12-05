@@ -156,7 +156,7 @@ class Chat:
             observed=self.states._read(db,owner,event_data.get("state_revision",0))
             if "state_snapshot" in event_data:
                 observed={**observed,"blocks":event_data["state_snapshot"]}
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed)
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"))
         try:
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
@@ -187,9 +187,13 @@ class Chat:
             state=self.states._read(db,owner)
             sampled_at=time.time()
             observed=dynamics.evaluate(state,sampled_at)
-            plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],prompt,observed)
+            perspectives=feedback.perspectives(db,owner)
+            plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],prompt,observed,perspectives)
             messages=plan.messages
             evidence={"session":session,"turn":request_id,"state_revision":state["revision"]}
+            inferred=[{"provider":n["provider"],**n["internal_state"]} for n in perspectives if "internal_state" in n]
+            if inferred:
+                evidence["inferred_snapshot"]=inferred
             if dynamics.has_rules(state):
                 evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
             event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
