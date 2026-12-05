@@ -48,5 +48,16 @@ class ContextBudgetTest(unittest.TestCase):
             plan_context(prompt="?", budget=10, measure=lambda _: True, unit_name="test")
 
 
+    def test_volatile_tail_keeps_history_order_and_budget(self):
+        prefix = [{"role": "system", "content": "base"}]
+        tail = [{"role": "user", "content": "state"}]
+        a = plan_context(prefix=prefix, recent=[("old", "answer"), ("new", "reply")],
+                         tail=tail, prompt="?", budget=18)
+        self.assertEqual([m["content"] for m in a.messages],
+                         ["base", "new", "reply", "state", "?"])
+        self.assertEqual((a.retained_turns, a.omitted_turns, a.units), (1, 1, 18))
+        with self.assertRaisesRegex(ValueError, "required context exceeds budget"):
+            plan_context(prefix=prefix, tail=tail, prompt="?", budget=9)
+
 if __name__ == "__main__":
     unittest.main()
