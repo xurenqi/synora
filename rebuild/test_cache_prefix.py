@@ -15,27 +15,27 @@ class CachePrefixTests(unittest.TestCase):
     def test_append_and_batch_cut_keep_all_archived_turns(self):
         with tempfile.TemporaryDirectory() as root:
             log=[]
-            ds=Recorder("DeepSeek",["回复"]*42,log)
+            ds=Recorder("DeepSeek",["回复"]*52,log)
             chat=Chat(root,[ds],independent_environment=True)
             owner="owner"; session=chat.create(owner)
             ace.save_settings(chat.store,owner,"manual","A",False)
-            for i in range(42):
+            for i in range(52):
                 if i==35: # no in-memory state is required across restarts
                     chat=Chat(root,[ds],independent_environment=True)
                 result=chat.send(owner,session,tid(),ds.name,"消息"+str(i))
                 self.assertEqual(result["state"],"done")
                 msgs=ds.requests[-1]
                 history=msgs[1:-1]
-                expected=i if i<30 else 20+(i-30)%10
+                expected=i if i<30 else 10+(i-30)%20
                 self.assertEqual(len(history),2*expected)
                 self.assertEqual([m["content"] for m in history[::2]],["消息"+str(j) for j in range(i-expected,i)])
-                if i and i not in (30,40):
+                if i and i not in (30,50):
                     self.assertEqual(msgs[:len(ds.requests[-2])],ds.requests[-2])
-            self.assertEqual(len(chat.history(owner,session)),42)
-            self.assertEqual(view(chat,owner,session)["archive_count"],42)
-            self.assertEqual(view(chat,owner,session)["latest"]["retained"],21)
-            self.assertEqual(len(view(chat,owner,session)["candidate"]),22)
-            self.assertEqual(len(log),42)
+            self.assertEqual(len(chat.history(owner,session)),52)
+            self.assertEqual(view(chat,owner,session)["archive_count"],52)
+            self.assertEqual(view(chat,owner,session)["latest"]["retained"],11)
+            self.assertEqual(len(view(chat,owner,session)["candidate"]),12)
+            self.assertEqual(len(log),52)
 
     def test_routes_share_prefix_and_c_revision_preserves_first_request(self):
         with tempfile.TemporaryDirectory() as root:
@@ -64,13 +64,13 @@ class CachePrefixTests(unittest.TestCase):
 
     def test_character_cap_batch_cut_without_losing_recent_reserve(self):
         pairs=[("u"*100,"a"*100)]*29
-        plan=plan_context(recent=pairs,prompt="now",budget=5000,history_batch=10)
-        self.assertEqual(plan.retained_turns,19)
+        plan=plan_context(recent=pairs,prompt="now",budget=5000,history_batch=20)
+        self.assertEqual(plan.retained_turns,9)
         self.assertLessEqual(plan.units,5000)
-        self.assertEqual(plan.omitted_turns,10)
-        tight=plan_context(recent=pairs,prompt="now",budget=1300,history_batch=10)
+        self.assertEqual(plan.omitted_turns,20)
+        tight=plan_context(recent=pairs,prompt="now",budget=1300,history_batch=20)
         self.assertEqual(tight.retained_turns,5)
-        tiny=plan_context(recent=pairs,prompt="now",budget=403,history_batch=10)
+        tiny=plan_context(recent=pairs,prompt="now",budget=403,history_batch=20)
         self.assertEqual(tiny.retained_turns,2)
         default=plan_context(recent=pairs,prompt="now",budget=5000)
         self.assertEqual(default.retained_turns,24)
