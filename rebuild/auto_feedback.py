@@ -33,13 +33,13 @@ def significant_change(previous, current):
     return False
 
 
-def last_delivered_environment(db,owner):
+def last_delivered_environment(db,owner,selector=SELECTOR):
     rows=db.execute("""SELECT e.payload FROM model_calls c
         JOIN rebuild_turns t ON t.event=c.event_seq
         JOIN rebuild_sessions s ON s.id=t.session
         JOIN events e ON e.seq=t.event
         WHERE s.owner=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so WHERE so.session=s.id AND so.deleted_at IS NOT NULL) AND c.slot=? AND c.provider=? AND c.status='done'
-        AND t.state='done' ORDER BY c.event_seq DESC""",(owner,SLOT,SELECTOR))
+        AND t.state='done' ORDER BY c.event_seq DESC""",(owner,SLOT,selector))
     for row in rows:
         data=json.loads(row["payload"])
         if data.get("environment_update") is not False and _environment_properties(data) is not None:
