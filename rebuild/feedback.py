@@ -107,10 +107,12 @@ def existing(db, event, provider, turn):
     return {"state": "done", "note": note} if note else {"state": "invalid", "note": None}
 
 
-def messages(turn, layers, prior, state=None, observed_internal=None):
+def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None):
     data = {"observation": {"user": turn["prompt"], "assistant": turn["answer"],
                            "reply_provider": turn["provider"]},
             "owner_notes": layers["L2"]["body"], "previous_interpretations": prior}
+    if observed_recall:
+        data["associative_recall_at_observation"] = observed_recall
     if observed_internal:
         data["inferred_state_at_observation"] = observed_internal
     if state is not None and state["blocks"]:
