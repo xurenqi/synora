@@ -145,6 +145,8 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
     if state is not None and state["blocks"]:
         data["configured_state_at_observation"] = state["blocks"]
     if select_for_chat:
+        if state is None:
+            data["environment_update"]="无明显变化"
         data["identity_background"] = {k:layers[k]["body"] for k in ("L0","L1")}
     selection_prompt = ("我的 chat_context 是下一轮交流确实值得保留的简短认知，不是环境报告、行为指令或完整记忆。"
         "我只保留对交流有实质影响的理解，最多360字符；没有值得保留的信息时我输出空字符串。"
