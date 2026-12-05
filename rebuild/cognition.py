@@ -69,7 +69,7 @@ def memory_search(store, owner, query):
     query=query.strip()
     with store.transaction(write=False) as db:
         rows=db.execute("""SELECT t.prompt,t.answer,t.created FROM rebuild_turns t
-            JOIN rebuild_sessions s ON s.id=t.session WHERE s.owner=? AND t.state='done'
+            JOIN rebuild_sessions s ON s.id=t.session WHERE s.owner=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so WHERE so.session=s.id AND so.deleted_at IS NOT NULL) AND t.state='done'
             AND (instr(t.prompt,?)>0 OR instr(t.answer,?)>0)
             ORDER BY t.created DESC LIMIT 5""",(owner,query,query)).fetchall()
         notes=db.execute("SELECT body FROM rebuild_layers WHERE owner=? AND layer='L2'",(owner,)).fetchone()
