@@ -86,7 +86,7 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(log,["dialogue-model","cognition-model"])
         self.assertTrue(any(x["label"]=="ACE 降级" for x in snap["stages"]))
 
-    def test_auto_train_and_execute_gated_model(self):
+    def test_auto_train_and_execute_selected_model(self):
         with tempfile.TemporaryDirectory() as root:
             log=[];ds=Recorder("DeepSeek",["好。"]*40,log)
             q=Recorder("Qwen",['{"context":"补充认知","need":""}']*4,log)
@@ -118,7 +118,7 @@ class DispatchTests(unittest.TestCase):
             ace.save_route(chat.store,owner,"B","变更前置",["memory_search","dialogue"],0)
             turn=tid()
             chat.send(owner,session,turn,ds.name,"查询昨天历史记录资料回忆")
-            self.assertIsNone(observe.snapshot(chat,owner,session,turn)["ace_dispatch"]["route"])
+            self.assertEqual(observe.snapshot(chat,owner,session,turn)["ace_dispatch"]["route"],"A")
             self.assertEqual(log[-1],"DeepSeek")
 
     def test_new_route_alias_and_unimplemented_composition(self):
