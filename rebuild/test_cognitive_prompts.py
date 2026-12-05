@@ -4,7 +4,7 @@ import tempfile
 import unittest
 import uuid
 from rebuild.chat import Chat,make_app
-from rebuild import cognitive_prompts as cp,observe,longterm
+from rebuild import cognitive_prompts as cp,observe,longterm,ace
 from rebuild.test_cognition import Sequence
 from synora.store import Conflict
 
@@ -30,7 +30,7 @@ class PromptTests(unittest.TestCase):
             self.assertEqual(len(q.requests),1)
             self.assertEqual(len(ds.requests),1)
             instruction=ds.requests[0][0]["content"]
-            self.assertEqual(instruction,"自定义认知形成正文。"+cp.DEFAULTS["selection"]+"自定义长期晋升正文。")
+            self.assertEqual(instruction,"自定义认知形成正文。"+cp.DEFAULTS["selection"]+"自定义长期晋升正文。"+ace.TEACHING_PROTOCOL)
             snap=observe.snapshot(chat,owner,s,tid)
             stage=next(x for x in snap["stages"] if x["label"]=="认知更新")
             self.assertEqual(stage["provider"],"DeepSeek")
