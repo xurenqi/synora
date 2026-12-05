@@ -4,6 +4,8 @@ on:
     branches: [development/rebuild-v1]
     paths:
       - 'rebuild/**'
+      - 'synora/**'
+      - 'pyproject.toml'
       - '.github/workflows/rebuild-offline.yml'
   workflow_dispatch:
 permissions:
@@ -18,3 +20,28 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r rebuild/requirements.txt
       - run: python -m unittest discover -s rebuild -p 'test_*.py' -v
+      - name: Build Python distribution
+        run: python -m pip wheel --no-deps --wheel-dir dist .
+      - name: Verify installed distribution outside source checkout
+        run: |
+          python -m pip install --no-deps dist/*.whl
+          cd "$RUNNER_TEMP"
+          python - <<'PY'
+          from pathlib import Path
+          from importlib.resources import files
+          from rebuild.host import create_app
+          from synora.runtime import Runtime
+          import rebuild.host
+          import os
+          assert not Path(rebuild.host.__file__).resolve().is_relative_to(Path(os.environ["GITHUB_WORKSPACE"]).resolve())
+          assert callable(create_app)
+          assert callable(Runtime)
+          assert files("rebuild").joinpath("index.html").is_file()
+          print("Installed wheel contains the rebuild entry point and HTML asset.")
+          PY
+          python -m pip check
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synora-rebuild-wheel
+          path: dist/*.whl
+          if-no-files-found: error
