@@ -199,7 +199,8 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
             data["identity_background"]["base_l0"]=base_cognition
     selection_prompt=(cp.text(prompts,"selection")+cp.text(prompts,"promotion")) if select_for_chat else ""
     if teaching_window:
-        data["recent_dialogue"]=[{k:v for k,v in row.items() if k!="turn"} for row in teaching_window]
+        data["recent_dialogue"]=[{k:v for k,v in row.items() if k not in ("turn","_context_pool")} for row in teaching_window]
+        data["context_pool"]=teaching_window[-1].get("_context_pool",{})
         data["ace_routes"]={k:{"name":v["name"],"steps":v["steps"]} for k,v in route_options.items()}
         selection_prompt+=ace.TEACHING_PROTOCOL
     return [
