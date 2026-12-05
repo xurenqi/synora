@@ -182,13 +182,13 @@ function observeText(x){
  if(x.usage){lines.push('输入 / 输出 Token：'+count(x.usage.input_tokens)+' / '+count(x.usage.output_tokens),'总 Token：'+count(x.usage.total_tokens),'缓存命中率：'+(typeof x.usage.cache_hit_ratio==='number'?(x.usage.cache_hit_ratio*100).toFixed(1)+'%':'未知'));}
  if(x.ace_dispatch)lines.push('ACO 认知路线：'+(x.ace_dispatch.route||'原流程')+' · '+aceReason(x.ace_dispatch.reason));
  if(x.selected_context)lines.push('本轮已选认知：'+x.selected_context);
- for(const p of x.stages||[]){lines.push([stamp(p.started),p.provider,p.label,p.status,p.kind==='model'?seconds(p.elapsed):null].filter(Boolean).join(' · '));if(p.usage)lines.push('  输入 / 输出：'+count(p.usage.input_tokens)+' / '+count(p.usage.output_tokens)+'；完成：'+stamp(p.finished));if(p.detail)lines.push('  '+p.detail);}
+ for(const p of x.stages||[]){lines.push([stamp(p.started),p.provider,p.label==='ACE 降级'?'ACO 降级':p.label,p.status,p.kind==='model'?seconds(p.elapsed):null].filter(Boolean).join(' · '));if(p.usage)lines.push('  输入 / 输出：'+count(p.usage.input_tokens)+' / '+count(p.usage.output_tokens)+'；完成：'+stamp(p.finished));if(p.detail)lines.push('  '+p.detail);}
  return lines.join('\n');
 }
 function updateObserve(panel,x){
  panel._snapshot=x;
  const latest=x.stages?.at(-1);
- panel.querySelector('summary').textContent=x.state==='pending'?(latest?'运行详情 · '+latest.label+' '+(latest.status==='pending'?'进行中':''):'运行详情 · 准备中'):'运行详情';
+ panel.querySelector('summary').textContent=x.state==='pending'?(latest?'运行详情 · '+(latest.label==='ACE 降级'?'ACO 降级':latest.label)+' '+(latest.status==='pending'?'进行中':''):'运行详情 · 准备中'):'运行详情';
  const body=panel.querySelector('.observe-body');
  body.replaceChildren();
  if(x.state==='not_started'){body.textContent='请求尚未登记';return;}
@@ -200,7 +200,7 @@ function updateObserve(panel,x){
  const states={pending:'进行中',done:'完成',uncertain:'未确认',selected:'已选取',unavailable:'不可用',not_selected:'未选取',not_usable:'未采用',invalid_arguments:'参数无效',result_too_large:'结果过大'};
  for(const p of x.stages||[]){
   const line=document.createElement('div');line.className='observe-line';
-  const title=document.createElement('span');title.textContent=(p.provider?p.provider+' · ':'')+p.label;
+  const title=document.createElement('span');title.textContent=(p.provider?p.provider+' · ':'')+(p.label==='ACE 降级'?'ACO 降级':p.label);
   const meta=document.createElement('small');meta.textContent=[stamp(p.started),states[p.status]||p.status,p.kind==='model'?seconds(p.elapsed):null].filter(Boolean).join(' · ');
   line.append(title,meta);body.append(line);
   if(p.detail||p.usage){const d=document.createElement('div');d.className='observe-detail';d.textContent=p.detail||('输入 '+count(p.usage.input_tokens)+' / 输出 '+count(p.usage.output_tokens)+'；完成 '+stamp(p.finished));body.append(d);}
@@ -442,7 +442,7 @@ function renderACE(host){
  const toggle=()=>{forced.hidden=mode.value!=='manual';};mode.onchange=toggle;toggle();
  controls.append(mode,forced,autoLabel,smallButton('保存调度设置',()=>act('/api/ace/settings',{mode:mode.value,forced:mode.value==='manual'?forced.value:null,auto_train:auto.checked})));host.append(controls);
  const v=x.versions.find(v=>v.version===x.active_version);
- cognitionCard(host,'训练状态',x.sample_count+' 条标注 · '+(v?'旁路模型 v'+v.version+' · 留出集 '+v.holdout+' 条 · 标签一致率 '+(v.agreement*100).toFixed(1)+'%':'尚未训练'));
+ cognitionCard(host,'训练状态',x.sample_count+' 条标注 · '+(v?'当前策略 v'+v.version+' · '+(v.origin==='offline_import'?'本地导入 · 本地标签评估 ':'在线训练 · 留出集 ')+v.holdout+' 条'+(v.holdout?' · 标签一致率 '+(v.agreement*100).toFixed(1)+'%':' · 尚未评估'):'尚未训练'));
  host.append(smallButton('训练新版本',()=>act('/api/ace/train',{})));
  const importBox=document.createElement('div');importBox.className='cognition-card';
  const importTitle=document.createElement('strong');importTitle.textContent='导入本地训练成果';
