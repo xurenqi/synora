@@ -3,6 +3,10 @@ import json
 import tempfile
 import unittest
 import uuid
+import time
+import subprocess
+import sys
+from synora.store import Conflict
 from rebuild.chat import Chat, make_app
 from synora.runtime import Reply
 
@@ -33,6 +37,64 @@ class ChatTests(unittest.TestCase):
         self.assertEqual(self.chat.sessions("other"),[])
         with self.assertRaises(KeyError):
             self.chat.history("other",sid)
+
+    def pending(self, sid, *, ledger=None):
+        rid=uuid.uuid4().hex
+        with self.chat.store.transaction() as db:
+            event=self.chat.store._event(db,"rebuild.chat.requested",{"session":sid,"turn":rid},"owner")
+            db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",
+                (rid,sid,event,"mock","interrupted",time.time()))
+        if ledger is not None:
+            ticket,_=self.chat.runtime.calls.begin(event,self.provider,"rebuild-chat",[{"role":"user","content":"interrupted"}])
+            if ledger=="done":
+                self.chat.runtime.calls.finish(event,self.provider,"rebuild-chat",ticket,reply=Reply("saved reply",{}))
+        return rid,event
+
+    def test_recover_saved_receipt_without_model_call(self):
+        sid=self.chat.create("owner")
+        rid,event=self.pending(sid,ledger="done")
+        reopened=Chat(self.tmp.name,[self.provider])
+        row=reopened.history("owner",sid)[0]
+        self.assertEqual((row["state"],row["answer"]),("done","saved reply"))
+        self.assertEqual(reopened.send("owner",sid,rid,"mock","interrupted")["answer"],"saved reply")
+        self.assertEqual(self.provider.requests,[])
+        reopened.send("owner",sid,uuid.uuid4().hex,"mock","next")
+        self.assertEqual(self.provider.requests[0][1]["content"],"saved reply")
+
+    def test_live_turn_not_recovered_then_interrupted_turn_can_continue(self):
+        sid=self.chat.create("owner")
+        rid,event=self.pending(sid,ledger="pending")
+        reopened=Chat(self.tmp.name,[self.provider])
+        with self.chat._session_lock(sid):
+            self.assertEqual(reopened.history("owner",sid)[0]["state"],"pending")
+            with self.assertRaises(Conflict):
+                reopened.send("owner",sid,uuid.uuid4().hex,"mock","next")
+            with self.assertRaises(KeyError):
+                reopened.history("other",sid)
+        self.assertEqual(reopened.history("owner",sid)[0]["state"],"uncertain")
+        self.assertEqual(reopened.runtime.calls.status(event,"mock","rebuild-chat")["status"],"uncertain")
+        self.assertEqual(reopened.send("owner",sid,rid,"mock","interrupted")["state"],"uncertain")
+        self.assertEqual(self.provider.requests,[])
+        self.assertEqual(reopened.send("owner",sid,uuid.uuid4().hex,"mock","next")["state"],"done")
+        self.assertEqual(len(self.provider.requests),1)
+
+    def test_interrupted_before_ledger_creation(self):
+        sid=self.chat.create("owner")
+        rid,event=self.pending(sid)
+        self.assertEqual(self.chat.send("owner",sid,uuid.uuid4().hex,"mock","next")["state"],"done")
+        self.assertEqual(self.chat.history("owner",sid)[0]["state"],"uncertain")
+        self.assertIsNone(self.chat.runtime.calls.status(event,"mock","rebuild-chat"))
+        self.assertEqual(len(self.provider.requests),1)
+
+    def test_process_exit_releases_native_session_lock(self):
+        sid=self.chat.create("owner")
+        self.pending(sid,ledger="pending")
+        path=str(self.chat.lock_dir / (sid+".lock"))
+        subprocess.run([sys.executable,"-c",
+            "import os,sys; from filelock import FileLock; lock=FileLock(sys.argv[1]); lock.acquire(); os._exit(0)",
+            path],check=True,timeout=10)
+        self.assertEqual(self.chat.history("owner",sid)[0]["state"],"uncertain")
+        self.assertEqual(self.provider.requests,[])
 
     def test_wsgi_boundary(self):
         app=make_app(self.chat,lambda env: env.get("verified_test_identity"),"https://example.test")

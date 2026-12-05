@@ -15,8 +15,8 @@ chat host, activation, identity database, gateway or migration code.
   SYNORA_ORIGIN, SYNORA_ACCESS_ISSUER, SYNORA_ACCESS_AUDIENCE,
   SYNORA_OWNER_EMAIL, SYNORA_DATA_DIR, SYNORA_DEEPSEEK_MODEL,
   DEEPSEEK_API_KEY, SYNORA_QWEN_MODEL, SYNORA_QWEN_ENDPOINT, DASHSCOPE_API_KEY.
-- WSGI factory: rebuild.host:create_app. Requirements: gunicorn and PyJWT
-  with cryptography. Bind only to the loopback interface behind the verified
+- WSGI factory: rebuild.host:create_app. Requirements: gunicorn, PyJWT
+  with cryptography, and filelock (the rebuild package extra). Bind only to the loopback interface behind the verified
   HTTPS ingress. A production owner must provision new credentials, a separate
   data directory and explicitly authorize installation and activation through
   the supported server management process. No old release is authorized by
@@ -24,6 +24,5 @@ chat host, activation, identity database, gateway or migration code.
 - Offline tests: python -m unittest discover -s rebuild -p 'test_*.py' -v
 
 Phase one excludes group chat, structured cognition, memory retrieval,
-streaming and background inference. Pending calls
-surviving a process crash require investigation, not automatic replay. Browser
+streaming and background inference. Per-session native file locks coordinate active calls on the local instance filesystem. Interrupted pending turns recover from a saved completed call receipt when available; otherwise they are marked uncertain, with no automatic model replay. Use a local filesystem that supports native locks, and do not run older versions that do not use these locks against the same active database. Browser
 and real provider/HTTPS acceptance are still required before public service.

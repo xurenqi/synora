@@ -10,6 +10,7 @@ import re
 import time
 import uuid
 from pathlib import Path
+from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
 from synora.runtime import Runtime
 
@@ -20,6 +21,8 @@ class Chat:
     def __init__(self, directory, providers):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.lock_dir = root / "session-locks"
+        self.lock_dir.mkdir(mode=0o700, exist_ok=True)
         self.store = Store(root / "rebuild-chat.sqlite3")
         self.runtime = Runtime(self.store)
         for provider in providers:
@@ -62,7 +65,52 @@ class Chat:
         with self.store.transaction(write=False) as db:
             return [dict(r) for r in db.execute("SELECT id,title,created FROM rebuild_sessions WHERE owner=? ORDER BY created DESC LIMIT 100",(owner,))]
 
+    def _session_lock(self, session):
+        if not isinstance(session,str) or not ID.fullmatch(session):
+            raise KeyError("conversation not found")
+        return FileLock(str(self.lock_dir / (session+".lock")), timeout=0, mode=0o600)
+
+    def _recover_pending(self, db, owner, session):
+        """Only while holding the session lock; never contact the model."""
+        self._owner(db,owner,session)
+        rows=db.execute("""SELECT t.id,t.event,t.provider,c.status AS call_status,c.result
+            FROM rebuild_turns t LEFT JOIN model_calls c ON c.event_seq=t.event
+            AND c.provider=t.provider AND c.slot='rebuild-chat'
+            WHERE t.session=? AND t.state='pending'""",(session,)).fetchall()
+        for row in rows:
+            answer=None
+            if row["call_status"]=="done":
+                try:
+                    value=json.loads(row["result"])
+                    if isinstance(value,dict) and isinstance(value.get("text"),str):
+                        answer=value["text"]
+                except (ValueError,TypeError):
+                    pass
+            state="done" if answer is not None else "uncertain"
+            db.execute("UPDATE rebuild_turns SET state=?,answer=? WHERE id=? AND state='pending'",
+                (state,answer,row["id"]))
+            if row["call_status"]=="pending":
+                db.execute("""UPDATE model_calls SET status='uncertain',ticket=NULL
+                    WHERE event_seq=? AND provider=? AND slot='rebuild-chat' AND status='pending'""",
+                    (row["event"],row["provider"]))
+            self.store._event(db,"rebuild.chat.recovered",{"session":session,"turn":row["id"],"state":state},owner)
+
     def history(self, owner, session):
+        with self.store.transaction(write=False) as db:
+            self._owner(db,owner,session)
+            pending=db.execute("SELECT 1 FROM rebuild_turns WHERE session=? AND state='pending'",(session,)).fetchone()
+        if pending:
+            lock=self._session_lock(session)
+            try:
+                lock.acquire()
+            except Timeout:
+                pass  # A live request still owns this session.
+            else:
+                try:
+                    with self.store.transaction() as db:
+                        self._recover_pending(db,owner,session)
+                finally:
+                    lock.release()
         with self.store.transaction(write=False) as db:
             self._owner(db,owner,session)
             return [dict(r) for r in db.execute("""SELECT id,provider,prompt,answer,state,created FROM
@@ -70,6 +118,21 @@ class Chat:
                 ORDER BY created ASC""",(session,))]
 
     def send(self, owner, session, request_id, provider, prompt):
+        with self.store.transaction(write=False) as db:
+            self._owner(db,owner,session)
+        lock=self._session_lock(session)
+        try:
+            lock.acquire()
+        except Timeout:
+            raise Conflict("conversation has a live turn") from None
+        try:
+            with self.store.transaction() as db:
+                self._recover_pending(db,owner,session)
+            return self._send_locked(owner,session,request_id,provider,prompt)
+        finally:
+            lock.release()
+
+    def _send_locked(self, owner, session, request_id, provider, prompt):
         if not isinstance(request_id,str) or not ID.fullmatch(request_id):
             raise ValueError("invalid request id")
         runtime=self.runtime
