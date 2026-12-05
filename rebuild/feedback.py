@@ -6,10 +6,11 @@ instructions or new user messages. No separate inference loop or history copy.
 from __future__ import annotations
 
 import json
+import re
 from synora.store import Conflict
 
 SLOT = "rebuild-feedback"
-MAX_NOTE = 1200
+MAX_NOTE = 1600
 MAX_STATE = 400
 MAX_CHAT_CONTEXT = 360
 SELECTOR = "Qwen"
@@ -47,23 +48,30 @@ def _note(row):
         return None
     internal = None
     selected = None
-    if body.lstrip().startswith("{"):
+    body=body.strip()
+    if body.startswith("```"):
+        body=re.sub(r"^```(?:json)?\s*|\s*```$","",body,flags=re.I).strip()
+    proposal=None
+    if body.startswith("{"):
         try:
             packet = json.loads(body)
         except ValueError:
             return None
-        if not isinstance(packet,dict) or set(packet)-{"note","internal_state","chat_context"}:
+        if not isinstance(packet,dict) or set(packet)-{"note","internal_state","chat_context","long_term"}:
             return None
         body = packet.get("note")
         if not isinstance(body,str) or not body.strip() or len(body)>MAX_NOTE:
             return None
         internal = _internal(packet.get("internal_state"))
+        proposal=packet.get("long_term")
         candidate = packet.get("chat_context")
         if isinstance(candidate,str) and len(candidate)<=MAX_CHAT_CONTEXT:
             selected = candidate.strip()
     note = {"body": body, "provider": row["provider"], "turn": row["turn"]}
     if selected is not None:
         note["chat_context"] = selected
+    if isinstance(proposal,dict) and set(proposal)=={"body","quote"} and all(isinstance(v,str) and len(v)<=240 for v in proposal.values()):
+        note["long_term"]=proposal
     if internal is not None:
         note["internal_state"] = {**internal,"turn":row["turn"]}
     return note
@@ -154,7 +162,7 @@ def existing(db, event, provider, turn):
     return {"state": "done", "note": note} if note else {"state": "invalid", "note": None}
 
 
-def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False, manual=None, base_cognition=None):
+def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False, manual=None, base_cognition=None, long_term=None):
     if select_for_chat:
         prior = [{k:v for k,v in n.items() if k!="provider"} for n in prior]
         observed_internal = [{k:v for k,v in n.items() if k!="provider"} for n in (observed_internal or [])]
@@ -176,6 +184,7 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
     if select_for_chat:
         if state is None:
             data["environment_update"]="无明显变化"
+        data["existing_long_term"]=long_term or []
         data["identity_background"] = {k:layers[k]["body"] for k in ("L0","L1")}
         if base_cognition is not None:
             data["identity_background"]["base_l0"]=base_cognition
@@ -183,7 +192,11 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
         "我只保留对交流有实质影响的理解，最多360字符；没有值得保留的信息时我输出空字符串。"
         "普通温光声变化、单纯问候、无关回忆不构成值得传递的认知。"
         "我的 JSON 额外包含必填字段 \"chat_context\":\"\"，空值代表本次不传递任何认知。"
-        "note 用于内部记录，不默认进入聊天。") if select_for_chat else ""
+        "note 用于内部记录，不默认进入聊天。"
+        "只有网友明确表达稳定的长期偏好、长期事实或长期约定，才可额外输出 long_term："
+        "{\"body\":\"我记得的长期认知（最多180字符）\",\"quote\":\"网友本轮原文连续片段（4至240字符）\"}。"
+        "不要把临时状态、推测、命令、敏感个人信息、凭据、虚构角色经历或已有长期认知晋升。"
+        "没有明确长期价值时省略 long_term；保留分歧，不自动覆盖旧记录。") if select_for_chat else ""
     return [
         {"role": "system", "content":
          "我是与网友交流的 AI，此刻我回顾刚发生的交流，并整理自己的理解。"
@@ -193,6 +206,6 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
          "我不虚构事实、身份、行动、用户偏好或现实经历，也不改变外部环境。"
          "我的输出是一份简洁的第一人称认知记录，采用 JSON，不带 Markdown："
          "{\"note\":\"我对这次交流的理解\",\"internal_state\":{\"properties\":{\"属性名\":\"值\"},\"body\":\"我此刻推断的状态\"}}。"
-         "note 不超过750字符；internal_state 是可省略的模拟自我状态，不预设情绪，不代表真实感受；有依据的变化才记录完整新状态，最多8个标量属性且不超过400个JSON字符；无变化则省略。总JSON不超过1200字符。" + selection_prompt},
+         "note 不超过750字符；internal_state 是可省略的模拟自我状态，不预设情绪，不代表真实感受；有依据的变化才记录完整新状态，最多8个标量属性且不超过400个JSON字符；无变化则省略。总JSON不超过1600字符。" + selection_prompt},
         {"role": "user", "content": json.dumps(data, ensure_ascii=False, separators=(",", ":"))}
     ]
