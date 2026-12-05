@@ -15,7 +15,7 @@ from pathlib import Path
 from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
 from synora.runtime import Runtime, CompatibleProvider
-from .layers import Layers, selection_message, DEFAULT_L0
+from .layers import Layers, selection_message, DEFAULT_L0, history_limit
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment
@@ -348,7 +348,7 @@ class Chat:
                 return {"state":old["state"],"answer":old["answer"]}
             if db.execute("SELECT 1 FROM rebuild_turns WHERE session=? AND state='pending'",(session,)).fetchone():
                 raise Conflict("conversation has a pending turn")
-            rows=db.execute("SELECT id,prompt,answer FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created DESC,rowid DESC LIMIT 20",(session,)).fetchall()
+            rows=db.execute("SELECT id,prompt,answer FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created DESC,rowid DESC LIMIT ?",(session,history_limit(db,session))).fetchall()
             quote=None
             model_prompt=prompt
             if reply_to is not None:
