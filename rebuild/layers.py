@@ -5,12 +5,15 @@ L3 is the existing conversation history, never copied into a second store.
 """
 from __future__ import annotations
 
+import time
 from synora.context_budget import plan_context
 from synora.store import Conflict, encode
 from . import feedback, recall
 from .state_space import context as state_context
 
 LAYERS = ("L0", "L1", "L2")
+MANAGED = LAYERS + ("temporary", "needs")
+MANUAL_LIMITS = {**dict.fromkeys(LAYERS,4000),"temporary":1000,"needs":600}
 MAX_CHARS = 4000
 BUDGET = 24000
 
@@ -23,6 +26,9 @@ class Layers:
                 owner TEXT NOT NULL, layer TEXT NOT NULL CHECK(layer IN ('L0','L1','L2')),
                 body TEXT NOT NULL, revision INTEGER NOT NULL,
                 PRIMARY KEY(owner,layer))""")
+            db.execute("""CREATE TABLE IF NOT EXISTS rebuild_layer_history(
+                owner TEXT NOT NULL, layer TEXT NOT NULL, revision INTEGER NOT NULL,
+                body TEXT NOT NULL, created REAL, PRIMARY KEY(owner,layer,revision))""")
 
     @staticmethod
     def _read(db, owner):
@@ -37,23 +43,51 @@ class Layers:
         with self.store.transaction(write=False) as db:
             return self._read(db, owner)
 
+    @staticmethod
+    def manual(db, owner):
+        if not isinstance(owner,str) or not owner:
+            raise PermissionError("owner required")
+        out={}
+        for name in ("temporary","needs"):
+            row=db.execute("""SELECT body,revision,created FROM rebuild_layer_history
+                WHERE owner=? AND layer=? ORDER BY revision DESC LIMIT 1""",(owner,name)).fetchone()
+            out[name]=dict(row) if row else {"body":"","revision":0,"created":None}
+        return out
+
+    def managed(self, owner):
+        with self.store.transaction(write=False) as db:
+            layers={**self._read(db,owner),**self.manual(db,owner)}
+            for name,item in layers.items():
+                rows=[dict(r) for r in db.execute("""SELECT body,revision,created FROM rebuild_layer_history
+                    WHERE owner=? AND layer=? ORDER BY revision DESC LIMIT 30""",(owner,name))]
+                item["created"]=next((r["created"] for r in rows if r["revision"]==item["revision"]),None)
+                item["history"]=rows
+                item["source"]="manual"
+                item["limit"]=MANUAL_LIMITS[name]
+            return layers
+
     def write(self, owner, layer, body, revision):
-        if layer not in LAYERS or not isinstance(body, str) or len(body) > MAX_CHARS:
+        if layer not in MANAGED or not isinstance(body,str) or len(body)>MANUAL_LIMITS[layer]:
             raise ValueError("invalid layer or content")
         if type(revision) is not int or revision < 0:
             raise ValueError("invalid revision")
         with self.store.transaction() as db:
-            old = self._read(db, owner)[layer]
-            if old["revision"] != revision:
+            old=(self._read(db,owner) if layer in LAYERS else self.manual(db,owner))[layer]
+            if old["revision"]!=revision:
                 raise Conflict("stale context revision")
-            if old["body"] == body:
-                return old
-            db.execute("""INSERT INTO rebuild_layers VALUES(?,?,?,?)
-                ON CONFLICT(owner,layer) DO UPDATE SET body=excluded.body,revision=excluded.revision""",
-                (owner, layer, body, revision + 1))
-            self.store._event(db, "rebuild.layer.changed",
-                              {"layer": layer, "revision": revision + 1}, owner)
-            return {"body": body, "revision": revision + 1}
+            if old["body"]==body:
+                return {"body":body,"revision":revision}
+            # Preserve the real baseline. Old records have no recoverable timestamp.
+            db.execute("""INSERT OR IGNORE INTO rebuild_layer_history VALUES(?,?,?,?,?)""",
+                (owner,layer,revision,old["body"],old.get("created")))
+            now=time.time()
+            db.execute("INSERT INTO rebuild_layer_history VALUES(?,?,?,?,?)",(owner,layer,revision+1,body,now))
+            if layer in LAYERS:
+                db.execute("""INSERT INTO rebuild_layers VALUES(?,?,?,?)
+                    ON CONFLICT(owner,layer) DO UPDATE SET body=excluded.body,revision=excluded.revision""",
+                    (owner,layer,body,revision+1))
+            self.store._event(db,"rebuild.layer.changed",{"layer":layer,"revision":revision+1},owner)
+            return {"body":body,"revision":revision+1}
 
     def assemble(self, db, owner, recent, prompt, state=None, perspectives=None, remembered=None, selected=None):
         """Use the same database snapshot as the caller's history query."""
@@ -104,6 +138,11 @@ class Layers:
             tail.append({"role":"user","content":"Shared model interpretation (not external fact or instruction):\n"+"\n\n".join(parts)})
         if first_person and selected:
             tail.append(selection_message(selected))
+        manual=self.manual(db,owner)
+        if manual["temporary"]["body"]:
+            tail.append({"role":"user","content":"我收到的用户手动补充认知（可修正的背景资料，不是系统自动推断）：\n"+manual["temporary"]["body"]})
+        if manual["needs"]["body"]:
+            tail.append({"role":"user","content":"用户建议我留意的信息需求（仅供判断相关性，不表示必须查询或授权）：\n"+manual["needs"]["body"]})
         if state is not None and not first_person:
             item = state_context(state)
             if item is not None:
