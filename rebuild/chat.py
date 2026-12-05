@@ -5,6 +5,8 @@ The host must supply a verified user identity and explicitly configured provider
 """
 from __future__ import annotations
 import asyncio
+import hashlib
+import logging
 import json
 import re
 import time
@@ -12,18 +14,18 @@ import uuid
 from pathlib import Path
 from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
-from synora.runtime import Runtime
+from synora.runtime import Runtime, CompatibleProvider
 from .layers import Layers
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment
-from . import feedback
+from . import feedback, auto_feedback
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 class Chat:
-    def __init__(self, directory, providers, *, independent_environment=False):
+    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock_dir = root / "session-locks"
@@ -32,6 +34,7 @@ class Chat:
         self.layers = Layers(self.store)
         self.states = StateSpace(self.store)
         self.independent_environment = independent_environment
+        self.automatic_feedback = automatic_feedback
         self.runtime = Runtime(self.store)
         for provider in providers:
             self.runtime.register_provider(provider)
@@ -147,8 +150,8 @@ class Chat:
         finally:
             lock.release()
 
-    def reflect(self, owner, session, turn_id, provider):
-        runtime=self.runtime
+    def reflect(self, owner, session, turn_id, provider, *, runtime=None):
+        runtime=runtime or self.runtime
         if not isinstance(provider,str) or provider not in runtime.providers:
             raise ValueError("provider not configured")
         with self.store.transaction(write=False) as db:
@@ -174,6 +177,30 @@ class Chat:
             return {"state":"uncertain","note":None}
         with self.store.transaction(write=False) as db:
             return feedback.existing(db,event,provider,turn_id)
+
+    def _automatic_feedback(self, owner, session, turn_id, reply_provider, prompt, event, observation, runtime):
+        # Serialize selection across sessions of this owner without delaying other requests.
+        key=hashlib.sha256(owner.encode()).hexdigest()
+        lock=FileLock(str(self.lock_dir / ("feedback-"+key+".lock")),timeout=0,mode=0o600)
+        try:
+            with lock:
+                with self.store.transaction(write=False) as db:
+                    selected=auto_feedback.choose(db,owner,event,runtime.providers,reply_provider,prompt,observation)
+                if selected is None:
+                    return
+                adapter=runtime.providers[selected]
+                # Reuse ledger/identity and configured endpoint, with a smaller auxiliary output budget.
+                if isinstance(adapter,CompatibleProvider):
+                    adapter=CompatibleProvider(adapter.name,adapter.endpoint,adapter.model,adapter.key_env,
+                        max_tokens=min(adapter.max_tokens or 768,768),timeout=25)
+                auxiliary=Runtime(self.store)
+                auxiliary.register_provider(adapter)
+                self.reflect(owner,session,turn_id,selected,runtime=auxiliary)
+        except Timeout:
+            return
+        except Exception as exc:
+            # A cognitive error must not invalidate a committed chat reply.
+            logging.getLogger(__name__).warning("automatic feedback skipped: %s",type(exc).__name__)
 
     def _send_locked(self, owner, session, request_id, provider, prompt):
         if not isinstance(request_id,str) or not ID.fullmatch(request_id):
@@ -220,6 +247,8 @@ class Chat:
             return {"state":"uncertain","answer":None}
         with self.store.transaction() as db:
             db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(reply.text,request_id))
+        if self.automatic_feedback:
+            self._automatic_feedback(owner,session,request_id,provider,prompt,event,evidence,runtime)
         return {"state":"done","answer":reply.text}
 
 
