@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from synora.context_budget import plan_context
 from synora.store import Conflict, encode
-from . import feedback, recall
+from . import feedback, recall, longterm
 from .state_space import context as state_context
 
 LAYERS = ("L0", "L1", "L2")
@@ -168,6 +168,13 @@ class Layers:
                 tail.append(item)
         plan = plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
                             prompt=prompt, budget=BUDGET)
+        if first_person:
+            durable=longterm.selected(db,owner)
+            if durable:
+                try:
+                    plan=plan_context(prefix=prefix,context=context+[longterm.message(durable)],recent=recent,tail=tail,prompt=prompt,budget=BUDGET)
+                except ValueError:
+                    pass  # Optional memory must never block a valid chat.
         item = None if first_person else recall.context(remembered)
         if item is not None and plan.units + len(item["content"]) <= BUDGET:
             return plan_context(prefix=prefix, context=context, recent=recent, tail=tail+[item],
