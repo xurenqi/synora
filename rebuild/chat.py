@@ -19,7 +19,7 @@ from .layers import Layers, selection_message, DEFAULT_L0
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment
-from . import feedback, auto_feedback, cognition, observe, layer_view, longterm
+from . import feedback, auto_feedback, cognition, observe, layer_view, longterm, cognitive_prompts as cp
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -33,6 +33,7 @@ class Chat:
         self.store = Store(root / "rebuild-chat.sqlite3")
         self.layers = Layers(self.store)
         longterm.init(self.store)
+        cp.init(self.store)
         self.states = StateSpace(self.store)
         self.independent_environment = independent_environment
         self.automatic_feedback = automatic_feedback
@@ -247,13 +248,15 @@ class Chat:
         finally:
             lock.release()
 
-    def reflect(self, owner, session, turn_id, provider, *, runtime=None):
+    def reflect(self, owner, session, turn_id, provider, *, runtime=None, selector=None, prompts=None):
         runtime=runtime or self.runtime
         if not isinstance(provider,str) or provider not in runtime.providers:
             raise ValueError("provider not configured")
-        if self.independent_environment and provider != feedback.SELECTOR:
-            raise PermissionError("cognitive feedback is assigned to Qwen")
         with self.store.transaction(write=False) as db:
+            selector=selector if selector is not None else cp.role(db,owner)
+            if self.independent_environment and provider!=selector:
+                raise PermissionError("provider is not assigned to cognition")
+            if prompts is None: prompts=cp.snapshot(db,owner)
             self._owner(db,owner,session)
             turn=db.execute("SELECT * FROM rebuild_turns WHERE id=? AND session=? AND state='done'",
                             (turn_id,session)).fetchone()
@@ -269,8 +272,9 @@ class Chat:
                 observed={**observed,"blocks":event_data["state_snapshot"]}
             if self.independent_environment and event_data.get("environment_update") is False:
                 observed=None
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=longterm.selected(db,owner))
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=longterm.selected(db,owner),prompts=prompts)
         try:
+            cp.record(self.store,owner,event,feedback.SLOT,provider,messages[0]["content"])
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
             raise
@@ -279,25 +283,26 @@ class Chat:
             return {"state":"uncertain","note":None}
         with self.store.transaction() as db:
             result=feedback.existing(db,event,provider,turn_id)
-            if self.independent_environment and provider==feedback.SELECTOR and result and result.get("note"):
+            if self.independent_environment and provider==selector and result and result.get("note"):
                 # Only a confirmed feedback receipt grounded in a still-live source turn.
                 self._owner(db,owner,session)
                 longterm.promote(db,self.store,owner,turn,result["note"].get("long_term"))
             return result
 
-    def _automatic_feedback(self, owner, session, turn_id, reply_provider, prompt, event, observation, runtime):
+    def _automatic_feedback(self, owner, session, turn_id, reply_provider, prompt, event, observation, runtime, selector=None, prompts=None):
         # Serialize selection across sessions of this owner without delaying other requests.
         key=hashlib.sha256(owner.encode()).hexdigest()
         lock=FileLock(str(self.lock_dir / ("feedback-"+key+".lock")),timeout=0,mode=0o600)
         try:
             with lock:
                 with self.store.transaction(write=False) as db:
-                    providers=runtime.providers if not self.independent_environment else [p for p in runtime.providers if p==feedback.SELECTOR]
+                    selector=selector if selector is not None else cp.role(db,owner)
+                    providers=runtime.providers if not self.independent_environment else [p for p in runtime.providers if p==selector]
                     selected=auto_feedback.choose(db,owner,event,providers,reply_provider,prompt,observation)
                 if selected is None:
                     return
                 auxiliary=cognition.model_runtime(runtime,selected,limit=768,timeout=25)
-                self.reflect(owner,session,turn_id,selected,runtime=auxiliary)
+                self.reflect(owner,session,turn_id,selected,runtime=auxiliary,selector=selector,prompts=prompts)
         except Timeout:
             return
         except Exception as exc:
@@ -346,13 +351,15 @@ class Chat:
             observed=environment.sample(owner,sampled_at) if self.independent_environment else dynamics.evaluate(state,sampled_at)
             perspectives=feedback.perspectives(db,owner)
             remembered=recall.choose(db,owner,observed,perspectives,sampled_at,request_id)
-            selected=feedback.selected_context(db,owner,sampled_at) if self.independent_environment else None
+            selector=cp.role(db,owner)
+            prompts=cp.snapshot(db,owner)
+            selected=feedback.selected_context(db,owner,sampled_at,selector) if self.independent_environment else None
             plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected)
             messages=plan.messages
             evidence={"session":session,"turn":request_id,"state_revision":state["revision"],"requested_at":requested_at}
             evidence["layer_view"]={"history_turns":[r["id"] for r in reversed(rows[:plan.retained_turns])],
                 "units":plan.units,"layers":self.layers._read(db,owner),
-                "feedback_route":"Qwen" if self.independent_environment else "dialogue"}
+                "feedback_route":selector if self.independent_environment else "dialogue"}
             durable=longterm.selected(db,owner)
             if durable and longterm.message(durable) in messages:
                 evidence["layer_view"]["long_term"]=durable
@@ -371,7 +378,7 @@ class Chat:
             if self.independent_environment:
                 evidence["base_cognition_snapshot"]=self.layers.base(db,owner)["body"]
                 evidence.update(environment_engine=observed["engine"],state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
-                baseline=auto_feedback.last_delivered_environment(db,owner)
+                baseline=auto_feedback.last_delivered_environment(db,owner,selector)
                 evidence["environment_update"]=auto_feedback.significant_change(baseline,evidence)
             elif dynamics.has_rules(state):
                 evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
@@ -381,7 +388,7 @@ class Chat:
         try:
             if self.independent_environment:
                 tools=cognition.available_tools(self.store,owner,self.cognitive_tools)
-                answer,had_demand=asyncio.run(cognition.dialogue(runtime,owner,event,provider,messages,model_prompt,tools))
+                answer,had_demand=asyncio.run(cognition.dialogue(runtime,owner,event,provider,messages,model_prompt,tools,selector=selector,prompts=prompts))
             else:
                 reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
                 answer=reply.text
@@ -394,7 +401,7 @@ class Chat:
             db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(answer,request_id))
             self._completion(db,owner,event,"done")
         if self.automatic_feedback and not had_demand:
-            self._automatic_feedback(owner,session,request_id,provider,prompt,event,evidence,runtime)
+            self._automatic_feedback(owner,session,request_id,provider,prompt,event,evidence,runtime,selector,prompts)
         return {"state":"done","answer":answer}
 
     def _completion(self,db,owner,event,state):
@@ -429,6 +436,9 @@ def make_app(chat, verified_identity, origin, settings=None):
                 return response("200 OK",index.read_text(encoding="utf-8"),html=True)
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
+            if method=="GET" and path=="/api/cognition/prompts":
+                if settings is not None: chat.configure(settings.providers())
+                return response("200 OK",{**cp.managed(chat.store,owner),"available":list(chat.runtime.providers)})
             if method=="GET" and path=="/api/feedback":
                 with chat.store.transaction(write=False) as db:
                     notes=feedback.perspectives(db,owner)
@@ -452,7 +462,7 @@ def make_app(chat, verified_identity, origin, settings=None):
             if method=="GET" and path=="/api/cognition/manage":
                 with chat.store.transaction(write=False) as db:
                     activity=feedback.activity(db,owner)
-                    selected=feedback.selected_context(db,owner,time.time())
+                    selected=feedback.selected_context(db,owner,time.time(),cp.role(db,owner))
                     durable=longterm.entries(db,owner)
                     effective=longterm.selected(db,owner)
                 return response("200 OK",{"manual":chat.layers.managed(owner),"automatic":activity,"selected":selected,"long_term":durable,"effective_long_term":effective})
@@ -482,6 +492,11 @@ def make_app(chat, verified_identity, origin, settings=None):
                     raise ValueError("invalid body")
                 if path=="/api/settings" and settings is not None:
                     return response("200 OK",settings.update(body,chat))
+                if path=="/api/cognition/prompts":
+                    return response("200 OK",cp.write(chat.store,owner,body["name"],body["body"],body["revision"]))
+                if path=="/api/cognition/role":
+                    if settings is not None: chat.configure(settings.providers())
+                    return response("200 OK",{"provider":cp.set_role(chat.store,owner,body["provider"],chat.runtime.providers)})
                 if path=="/api/feedback":
                     if settings is not None:
                         chat.configure(settings.providers())
