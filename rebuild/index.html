@@ -35,32 +35,43 @@ $('config-form').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.dis
 let stateRevision=0,stateHistory=[];
 function field(tag,value,placeholder){const e=document.createElement(tag);e.value=value??'';if(placeholder)e.placeholder=placeholder;return e;}
 function frequencySelect(value='fast',label='变化频率'){const e=document.createElement('select');e.setAttribute('aria-label',label);e.title=label;for(const [v,t] of [['stable','固定'],['slow','低频'],['fast','高频']])e.append(new Option(t,v));e.value=value;return e;}
-function stateProperty(host,key='',value='',frequency='fast'){
+function stateProperty(host,key='',value='',frequency='fast',rule=null){
  const row=document.createElement('div');row.style.cssText='display:grid;grid-template-columns:minmax(0,1fr) 88px 32px;gap:5px;margin:6px 0';
  const k=field('input',key,'属性名');k.setAttribute('aria-label','属性名');k.maxLength=60;
  const kind=document.createElement('select');kind.setAttribute('aria-label','属性类型');for(const [v,t] of [['text','文本'],['number','数值'],['boolean','真假'],['list','列表'],['null','空值']]){const o=document.createElement('option');o.value=v;o.textContent=t;kind.append(o);}
  kind.value=value===null?'null':Array.isArray(value)?'list':typeof value==='number'?'number':typeof value==='boolean'?'boolean':'text';
  const val=field('textarea',typeof value==='string'?value:JSON.stringify(value),'内容');val.setAttribute('aria-label','属性值');val.style.cssText='grid-column:1/-1;min-height:48px';val.maxLength=500;
  const remove=document.createElement('button');remove.textContent='×';remove.setAttribute('aria-label','删除属性');remove.style.padding='4px';remove.onclick=()=>row.remove();
- const freq=frequencySelect(frequency);freq.style.gridColumn='1/-1';row.append(k,kind,remove,val,freq);row.read=()=>{if(!k.value.trim())throw Error('属性名不能为空');let v=val.value;if(kind.value==='number'){if(!v.trim()||!Number.isFinite(Number(v)))throw Error('请输入有效数值');v=Number(v);}else if(kind.value==='boolean'){if(v!=='true'&&v!=='false')throw Error('真假值请输入 true 或 false');v=v==='true';}else if(kind.value==='list'){v=JSON.parse(v);if(!Array.isArray(v))throw Error('列表请输入 JSON 数组');}else if(kind.value==='null')v=null;return [k.value.trim(),v,freq.value];};host.append(row);
+ const freq=frequencySelect(frequency);freq.style.gridColumn='1/-1';
+ const mode=document.createElement('select');mode.setAttribute('aria-label','时间变化方式');mode.style.gridColumn='1/-1';for(const [v,t] of [['','不自动变化'],['approach','逐渐趋近目标值'],['wave','周期波动']])mode.append(new Option(t,v));mode.value=rule?.mode||'';
+ const params=document.createElement('div');params.style.gridColumn='1/-1';
+ const amount=field('input',rule?.target??rule?.amplitude??'','目标值或波动幅度');amount.type='number';amount.step='any';amount.setAttribute('aria-label','目标值或幅度');
+ const seconds=field('input',rule?.seconds??'60','时长或周期（秒）');seconds.type='number';seconds.min='1';seconds.step='1';seconds.setAttribute('aria-label','时长或周期（秒）');
+ const hint=document.createElement('small');hint.textContent='基准值为属性值；时间从保存规则时开始。仅模拟数值可自动变化。';
+ params.append(amount,seconds,hint);
+ function refreshRule(){const numeric=kind.value==='number';mode.hidden=!numeric;params.hidden=!numeric||!mode.value;amount.placeholder=mode.value==='wave'?'波动幅度':'目标值';if(numeric&&mode.value)freq.value='fast';}
+ kind.addEventListener('change',refreshRule);mode.addEventListener('change',refreshRule);refreshRule();
+ row.append(k,kind,remove,val,freq,mode,params);row.read=()=>{if(!k.value.trim())throw Error('属性名不能为空');let v=val.value;if(kind.value==='number'){if(!v.trim()||!Number.isFinite(Number(v)))throw Error('请输入有效数值');v=Number(v);}else if(kind.value==='boolean'){if(v!=='true'&&v!=='false')throw Error('真假值请输入 true 或 false');v=v==='true';}else if(kind.value==='list'){v=JSON.parse(v);if(!Array.isArray(v))throw Error('列表请输入 JSON 数组');}else if(kind.value==='null')v=null;let rule=null;if(kind.value==='number'&&mode.value){const n=Number(amount.value),t=Number(seconds.value);if(!amount.value.trim()||!Number.isFinite(n)||!Number.isInteger(t)||t<1)throw Error('请输入有效目标值或幅度，以及正整数秒');rule={mode:mode.value,seconds:t,[mode.value==='wave'?'amplitude':'target']:n};if(freq.value!=='fast')throw Error('自动变化属性须为高频');}return [k.value.trim(),v,freq.value,rule];};host.append(row);
 }
 function stateBlock(b={name:'',source:'simulated',properties:{},body:''}){
  const card=document.createElement('section');card.style.cssText='border:1px solid var(--line);border-radius:14px;padding:12px;margin-top:12px';
  const name=field('input',b.name,'状态块名称，例如 环境');name.maxLength=60;name.setAttribute('aria-label','状态块名称');
  const source=document.createElement('select');source.setAttribute('aria-label','状态来源');for(const [v,t] of [['simulated','模拟'],['user_reported','用户提供'],['inferred','推断（手动录入）']]){const o=document.createElement('option');o.value=v;o.textContent=t;source.append(o);}source.value=b.source;
- const props=document.createElement('div');for(const [k,v] of Object.entries(b.properties))stateProperty(props,k,v,b.frequency?.[k]||'fast');
+ const props=document.createElement('div');for(const [k,v] of Object.entries(b.properties))stateProperty(props,k,v,b.frequency?.[k]||'fast',b.rules?.[k]||null);
  const add=document.createElement('button');add.textContent='＋ 属性';add.onclick=()=>stateProperty(props);
  const body=field('textarea',b.body,'正文（可选）');body.setAttribute('aria-label','状态正文');body.maxLength=500;body.style.marginTop='10px';
  const bodyFreq=frequencySelect(b.body_frequency||'fast','正文变化频率');
  const del=document.createElement('button');del.textContent='移除状态块';del.style.marginTop='6px';del.onclick=()=>card.remove();
- card.append(name,source,props,add,body,bodyFreq,del);card.read=()=>{const p=Object.create(null),frequency=Object.create(null);for(const child of props.children){const [k,v,f]=child.read();if(Object.hasOwn(p,k))throw Error('属性名重复');p[k]=v;if(f!=='fast')frequency[k]=f;}const block={name:name.value.trim(),source:source.value,properties:p,body:body.value};if(Object.keys(frequency).length)block.frequency=frequency;if(bodyFreq.value!=='fast')block.body_frequency=bodyFreq.value;return block;};$('state-blocks').append(card);
+ card.append(name,source,props,add,body,bodyFreq,del);card.read=()=>{const p=Object.create(null),frequency=Object.create(null),rules=Object.create(null);for(const child of props.children){const [k,v,f,r]=child.read();if(r){if(source.value!=='simulated')throw Error('自动变化仅适用于模拟来源');rules[k]=r;}if(Object.hasOwn(p,k))throw Error('属性名重复');p[k]=v;if(f!=='fast')frequency[k]=f;}const block={name:name.value.trim(),source:source.value,properties:p,body:body.value};if(Object.keys(frequency).length)block.frequency=frequency;if(bodyFreq.value!=='fast')block.body_frequency=bodyFreq.value;if(Object.keys(rules).length)block.rules=rules;return block;};$('state-blocks').append(card);
 }
 function drawState(blocks){$('state-blocks').replaceChildren();for(const b of blocks)stateBlock(b);}
+async function previewState(){const x=await api('/api/state/live');$('state-status').textContent='实时模拟值：'+JSON.stringify(x.blocks.map(b=>({名称:b.name,属性:b.properties})));} 
+const liveButton=document.createElement('button');liveButton.textContent='查看当前值';liveButton.onclick=()=>previewState().catch(e=>$('state-status').textContent=e.message);$('state-status').before(liveButton);
 async function loadState(){const x=await api('/api/state');stateRevision=x.revision;drawState(x.blocks);stateHistory=await api('/api/state/history');const sel=$('state-history');sel.replaceChildren(new Option('选择版本查看',''));for(const v of stateHistory)sel.append(new Option('版本 '+v.revision+' · '+new Date(v.updated*1000).toLocaleString(),String(v.revision)));$('state-status').textContent='当前版本 '+stateRevision;}
 $('state-open').onclick=async()=>{try{await loadState();$('state-dialog').showModal();}catch(e){status(e.message);}};
 $('state-add').onclick=()=>stateBlock();
 $('state-close').onclick=()=>$('state-dialog').close();
 $('state-load').onclick=()=>{const v=stateHistory.find(v=>String(v.revision)===$('state-history').value);if(v&&confirm('将历史版本载入编辑区？当前未保存修改会丢失。')){drawState(v.blocks);$('state-status').textContent='历史版本 '+v.revision+' 已载入草稿，尚未保存';}};
-$('state-save').onclick=async()=>{const button=$('state-save');button.disabled=true;try{const blocks=Array.from($('state-blocks').children,c=>c.read());if([...JSON.stringify(blocks)].length>1000)throw Error('状态内容超过 1000 字符预算');await api('/api/state',{revision:stateRevision,blocks});await loadState();$('state-status').textContent='已保存 · 版本 '+stateRevision;}catch(e){$('state-status').textContent='未保存或未确认：'+e.message+'。若版本冲突，请关闭后重新打开。';}finally{button.disabled=false;}};
+$('state-save').onclick=async()=>{const button=$('state-save');button.disabled=true;try{const blocks=Array.from($('state-blocks').children,c=>c.read());if([...JSON.stringify(blocks.map(({rules,...b})=>b))].length>1000)throw Error('状态内容超过 1000 字符预算');await api('/api/state',{revision:stateRevision,blocks});await loadState();$('state-status').textContent='已保存 · 版本 '+stateRevision;}catch(e){$('state-status').textContent='未保存或未确认：'+e.message+'。若版本冲突，请关闭后重新打开。';}finally{button.disabled=false;}};
 load().catch(e=>status(e.message));
 </script></body></html>
