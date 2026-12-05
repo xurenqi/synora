@@ -15,7 +15,7 @@ from pathlib import Path
 from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
 from synora.runtime import Runtime, CompatibleProvider
-from .layers import Layers, selection_message
+from .layers import Layers, selection_message, DEFAULT_L0
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment
@@ -268,7 +268,7 @@ class Chat:
                 observed={**observed,"blocks":event_data["state_snapshot"]}
             if self.independent_environment and event_data.get("environment_update") is False:
                 observed=None
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"))
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0))
         try:
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
@@ -363,6 +363,7 @@ class Chat:
             if remembered is not None and (self.independent_environment or recall.context(remembered) in messages):
                 evidence["recall_snapshot"]=remembered
             if self.independent_environment:
+                evidence["base_cognition_snapshot"]=self.layers.base(db,owner)["body"]
                 evidence.update(environment_engine=observed["engine"],state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
                 baseline=auto_feedback.last_delivered_environment(db,owner)
                 evidence["environment_update"]=auto_feedback.significant_change(baseline,evidence)
