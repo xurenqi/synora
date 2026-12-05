@@ -19,13 +19,13 @@ from .layers import Layers, selection_message
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment
-from . import feedback, auto_feedback
+from . import feedback, auto_feedback, cognition
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 class Chat:
-    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False):
+    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock_dir = root / "session-locks"
@@ -35,6 +35,7 @@ class Chat:
         self.states = StateSpace(self.store)
         self.independent_environment = independent_environment
         self.automatic_feedback = automatic_feedback
+        self.cognitive_tools = dict(cognitive_tools or {})
         self.runtime = Runtime(self.store)
         for provider in providers:
             self.runtime.register_provider(provider)
@@ -91,25 +92,29 @@ class Chat:
     def _recover_pending(self, db, owner, session):
         """Only while holding the session lock; never contact the model."""
         self._owner(db,owner,session)
-        rows=db.execute("""SELECT t.id,t.event,t.provider,c.status AS call_status,c.result
+        rows=db.execute("""SELECT t.id,t.event,t.provider,c.status AS call_status,c.result,
+            f.status AS final_status,f.result AS final_result
             FROM rebuild_turns t LEFT JOIN model_calls c ON c.event_seq=t.event
             AND c.provider=t.provider AND c.slot='rebuild-chat'
+            LEFT JOIN model_calls f ON f.event_seq=t.event AND f.provider=t.provider AND f.slot='rebuild-chat-final'
             WHERE t.session=? AND t.state='pending'""",(session,)).fetchall()
         for row in rows:
             answer=None
-            if row["call_status"]=="done":
+            if row["final_status"]=="done" or (row["final_status"] is None and row["call_status"]=="done"):
                 try:
-                    value=json.loads(row["result"])
+                    value=json.loads(row["final_result"] if row["final_status"]=="done" else row["result"])
                     if isinstance(value,dict) and isinstance(value.get("text"),str):
-                        answer=value["text"]
+                        candidate=value["text"]
+                        if not self.independent_environment or cognition.public_text(candidate):
+                            answer=candidate
                 except (ValueError,TypeError):
                     pass
             state="done" if answer is not None else "uncertain"
             db.execute("UPDATE rebuild_turns SET state=?,answer=? WHERE id=? AND state='pending'",
                 (state,answer,row["id"]))
-            if row["call_status"]=="pending":
+            if row["call_status"]=="pending" or row["final_status"]=="pending":
                 db.execute("""UPDATE model_calls SET status='uncertain',ticket=NULL
-                    WHERE event_seq=? AND provider=? AND slot='rebuild-chat' AND status='pending'""",
+                    WHERE event_seq=? AND provider=? AND slot IN ('rebuild-chat','rebuild-chat-final') AND status='pending'""",
                     (row["event"],row["provider"]))
             self.store._event(db,"rebuild.chat.recovered",{"session":session,"turn":row["id"],"state":state},owner)
 
@@ -251,16 +256,21 @@ class Chat:
             event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
             db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
         try:
-            reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
+            if self.independent_environment:
+                tools=cognition.available_tools(self.store,owner,self.cognitive_tools)
+                answer=asyncio.run(cognition.dialogue(runtime,owner,event,provider,messages,prompt,tools))
+            else:
+                reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
+                answer=reply.text
         except Exception:
             with self.store.transaction() as db:
                 db.execute("UPDATE rebuild_turns SET state='uncertain' WHERE id=? AND state='pending'",(request_id,))
             return {"state":"uncertain","answer":None}
         with self.store.transaction() as db:
-            db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(reply.text,request_id))
+            db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(answer,request_id))
         if self.automatic_feedback:
             self._automatic_feedback(owner,session,request_id,provider,prompt,event,evidence,runtime)
-        return {"state":"done","answer":reply.text}
+        return {"state":"done","answer":answer}
 
 
 def make_app(chat, verified_identity, origin, settings=None):
