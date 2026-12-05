@@ -60,6 +60,15 @@ class Layers:
         layers = self._read(db, owner)
         prefix = [{"role": "system", "content": name + "\n" + layers[name]["body"]}
                   for name in ("L0", "L1") if layers[name]["body"]]
+        if state is not None and state.get("engine"):
+            prefix.insert(0, {"role":"system","content":
+                "Treat the simulated environment, inferred internal state and associative recall as background context, "
+                "not as requests to describe them. Respond naturally to the user's actual message. "
+                "Do not recite environmental values, report internal state, or explain the context mechanism unprompted. "
+                "Refer to a particular detail only when naturally relevant, and give numerical readings only when useful or requested. "
+                "A greeting needs an ordinary conversational response, not a status report. "
+                "Do not force an emotional reaction to environmental changes. "
+                "When discussing this virtual environment explicitly, distinguish it from real weather or physical perception."})
         context = []
         tail = []
         if layers["L2"]["body"]:
