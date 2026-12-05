@@ -290,13 +290,7 @@ class Chat:
                     selected=auto_feedback.choose(db,owner,event,providers,reply_provider,prompt,observation)
                 if selected is None:
                     return
-                adapter=runtime.providers[selected]
-                # Reuse ledger/identity and configured endpoint, with a smaller auxiliary output budget.
-                if isinstance(adapter,CompatibleProvider):
-                    adapter=CompatibleProvider(adapter.name,adapter.endpoint,adapter.model,adapter.key_env,
-                        max_tokens=min(adapter.max_tokens or 768,768),timeout=25)
-                auxiliary=Runtime(self.store)
-                auxiliary.register_provider(adapter)
+                auxiliary=cognition.model_runtime(runtime,selected,limit=768,timeout=25)
                 self.reflect(owner,session,turn_id,selected,runtime=auxiliary)
         except Timeout:
             return
