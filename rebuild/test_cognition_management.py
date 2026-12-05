@@ -85,3 +85,43 @@ class CognitionManagementTests(unittest.TestCase):
                 self.assertEqual(data["counts"]["uncertain"],1)
                 self.assertIsNone(data["recent"][0]["note"])
                 self.assertEqual(feedback.perspectives(db,"a"),[])
+
+
+    def test_editable_effective_base_and_reset(self):
+        from rebuild.layers import DEFAULT_L0, COGNITION_PROTOCOL
+        with tempfile.TemporaryDirectory() as root:
+            ds=Capture("DeepSeek","你好。")
+            q=Capture("Qwen",'{"note":"认知记录","chat_context":""}')
+            chat=Chat(root,[ds,q],independent_environment=True)
+            owner="a"
+            base=chat.layers.managed(owner)["base_l0"]
+            self.assertEqual(base["body"],DEFAULT_L0)
+            self.assertEqual(base["source"],"default")
+            self.assertEqual(base["revision"],0)
+            self.assertEqual(base["protocol"],COGNITION_PROTOCOL)
+            self.assertEqual(chat.layers.managed("b")["base_l0"]["body"],DEFAULT_L0)
+            chat.layers.write(owner,"L0","独立补充",0)
+            chat.layers.write(owner,"base_l0","我喜欢简短交流。",0)
+            sid=chat.create(owner)
+            tid=uuid.uuid4().hex
+            chat.send(owner,sid,tid,"DeepSeek","你好")
+            text="\n".join(m["content"] for m in ds.requests[-1])
+            self.assertIn("我喜欢简短交流。",text)
+            self.assertNotIn(DEFAULT_L0,text)
+            self.assertIn("独立补充",text)
+            self.assertIn(COGNITION_PROTOCOL,text)
+            chat.layers.write(owner,"base_l0",DEFAULT_L0,1)
+            chat.reflect(owner,sid,tid,"Qwen")
+            observed=json.loads(q.requests[-1][-1]["content"])
+            self.assertEqual(observed["identity_background"]["base_l0"],"我喜欢简短交流。")
+            chat.send(owner,sid,uuid.uuid4().hex,"DeepSeek","继续")
+            self.assertIn(DEFAULT_L0,ds.requests[-1][0]["content"])
+            self.assertNotIn("我喜欢简短交流。",ds.requests[-1][0]["content"])
+            self.assertEqual([v["body"] for v in chat.layers.managed(owner)["base_l0"]["history"]],
+                [DEFAULT_L0,"我喜欢简短交流。",DEFAULT_L0])
+            self.assertEqual(chat.layers.managed(owner)["L0"]["body"],"独立补充")
+            chat.layers.write(owner,"base_l0","",2)
+            chat.send(owner,sid,uuid.uuid4().hex,"DeepSeek","继续")
+            self.assertNotIn(DEFAULT_L0,ds.requests[-1][0]["content"])
+            self.assertIn(COGNITION_PROTOCOL,ds.requests[-1][0]["content"])
+            self.assertEqual(chat.layers.managed("b")["base_l0"]["body"],DEFAULT_L0)
