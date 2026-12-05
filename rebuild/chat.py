@@ -416,6 +416,10 @@ class Chat:
         with self.store.transaction() as db:
             db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(answer,request_id))
             self._completion(db,owner,event,"done")
+            try:
+                ace.finish_advice(db,owner,event,request_id)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("ACE teaching receipt skipped: %s",type(exc).__name__)
         if self.automatic_feedback and not had_demand:
             self._automatic_feedback(owner,session,request_id,provider,prompt,event,evidence,runtime,selector,prompts)
         return {"state":"done","answer":answer}
