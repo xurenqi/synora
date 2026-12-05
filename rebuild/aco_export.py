@@ -28,7 +28,7 @@ def export(source,output):
     torch.set_num_threads(1)
     tokenizer=BertTokenizerFast.from_pretrained(str(source),local_files_only=True)
     model,info=BertModel.from_pretrained(str(source),local_files_only=True,
-        add_pooling_layer=False,output_loading_info=True)
+        add_pooling_layer=False,output_loading_info=True,attn_implementation="eager")
     if info.get("missing_keys") or info.get("mismatched_keys"):
         raise ValueError("unexpected missing checkpoint weights")
     model.eval().requires_grad_(False)
