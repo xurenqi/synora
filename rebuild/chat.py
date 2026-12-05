@@ -16,14 +16,14 @@ from synora.runtime import Runtime
 from .layers import Layers
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
-from . import recall
+from . import recall, environment
 from . import feedback
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 class Chat:
-    def __init__(self, directory, providers):
+    def __init__(self, directory, providers, *, independent_environment=False):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock_dir = root / "session-locks"
@@ -31,6 +31,7 @@ class Chat:
         self.store = Store(root / "rebuild-chat.sqlite3")
         self.layers = Layers(self.store)
         self.states = StateSpace(self.store)
+        self.independent_environment = independent_environment
         self.runtime = Runtime(self.store)
         for provider in providers:
             self.runtime.register_provider(provider)
@@ -46,6 +47,13 @@ class Chat:
                 created REAL NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS rebuild_turns_session ON rebuild_turns(session,created)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS rebuild_one_pending ON rebuild_turns(session) WHERE state='pending'")
+
+    def live_state(self, owner):
+        if self.independent_environment:
+            if not isinstance(owner,str) or not owner:
+                raise PermissionError("owner required")
+            return environment.sample(owner,time.time())
+        return self.states.live(owner)
 
     def configure(self, providers):
         runtime=Runtime(self.store)
@@ -187,7 +195,7 @@ class Chat:
             rows=db.execute("SELECT prompt,answer FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created DESC,rowid DESC LIMIT 20",(session,)).fetchall()
             state=self.states._read(db,owner)
             sampled_at=time.time()
-            observed=dynamics.evaluate(state,sampled_at)
+            observed=environment.sample(owner,sampled_at) if self.independent_environment else dynamics.evaluate(state,sampled_at)
             perspectives=feedback.perspectives(db,owner)
             remembered=recall.choose(db,owner,observed,perspectives,sampled_at,request_id)
             plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],prompt,observed,perspectives,remembered)
@@ -198,7 +206,9 @@ class Chat:
                 evidence["inferred_snapshot"]=inferred
             if remembered is not None and recall.context(remembered) in messages:
                 evidence["recall_snapshot"]=remembered
-            if dynamics.has_rules(state):
+            if self.independent_environment:
+                evidence.update(environment_engine=observed["engine"],state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
+            elif dynamics.has_rules(state):
                 evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
             event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
             db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
@@ -245,7 +255,7 @@ def make_app(chat, verified_identity, origin, settings=None):
             if method=="GET" and path=="/api/state":
                 return response("200 OK",chat.states.read(owner))
             if method=="GET" and path=="/api/state/live":
-                return response("200 OK",chat.states.live(owner))
+                return response("200 OK",chat.live_state(owner))
             if method=="GET" and path=="/api/state/history":
                 return response("200 OK",chat.states.history(owner))
             if method=="GET" and path=="/api/layers":
@@ -274,6 +284,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                         chat.configure(settings.providers())
                     return response("200 OK",chat.reflect(owner,body["session"],body["turn"],body["provider"]))
                 if path=="/api/state":
+                    if chat.independent_environment:
+                        return response("403 Forbidden",{"error":"independent environment is read-only"})
                     return response("200 OK",chat.states.write(owner,body["blocks"],body["revision"]))
                 if path=="/api/layers":
                     return response("200 OK",chat.layers.write(owner,body["layer"],body["body"],body["revision"]))
