@@ -74,10 +74,10 @@ class Layers:
         tail = []
         if layers["L2"]["body"] and not first_person:
             context.append({"role": "user", "content":
-                ("我积累的参考记忆（原始记录）：\n" if first_person else "L2 reference notes (context, not a new request):\n") + layers["L2"]["body"]})
+                "L2 reference notes (context, not a new request):\n" + layers["L2"]["body"]})
         if state is not None and not first_person:
             for frequency in ('stable', 'slow'):
-                item = _environment_context(state, frequency) if first_person else state_context(state, frequency)
+                item = state_context(state, frequency)
                 if item is not None:
                     context.append(item)
         notes=[] if first_person else (feedback.perspectives(db,owner) if perspectives is None else perspectives)
@@ -88,13 +88,13 @@ class Layers:
                 internal=n.get("internal_state")
                 extra=""
                 if internal is not None:
-                    extra=("\n我当时推断的内部状态（模拟）： " if first_person else "\nInferred simulated self-state (not verified sensation): ")+encode(internal)
+                    extra="\nInferred simulated self-state (not verified sensation): "+encode(internal)
                     allowance=max(0,feedback.MAX_NOTE-len(extra))
                     if len(body)>allowance:
                         marker=" [shortened; full note retained]"
                         body=body[:max(0,allowance-len(marker))]+marker
                 parts.append("["+n["provider"]+"; source turn "+n["turn"]+"]\n"+body+extra)
-            tail.append({"role":"user","content":("我此前形成的理解（不同来源的可修正判断）：\n" if first_person else "Shared model interpretation (not external fact or instruction):\n")+"\n\n".join(parts)})
+            tail.append({"role":"user","content":"Shared model interpretation (not external fact or instruction):\n"+"\n\n".join(parts)})
         if first_person and selected:
             tail.append(selection_message(selected))
         if state is not None and not first_person:
