@@ -531,6 +531,10 @@ def make_app(chat, verified_identity, origin, settings=None):
                     return response("200 OK",ace.correct(chat.store,owner,body["turn"],body.get("route"),body["revision"]))
                 if path=="/api/ace/activate":
                     return response("200 OK",ace.activate(chat.store,owner,body["version"]))
+                if path=="/api/ace/deactivate":
+                    return response("200 OK",ace.deactivate(chat.store,owner,body["version"]))
+                if path=="/api/ace/delete":
+                    return response("200 OK",ace.delete_model(chat.store,owner,body["version"]))
                 if path=="/api/ace/import":
                     return response("200 OK",ace.import_policy(chat.store,owner,body))
                 if path=="/api/ace/evaluate-import":
