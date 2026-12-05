@@ -19,7 +19,7 @@ class KeyProvider(CompatibleProvider):
         payload={"model":self.model,"messages":messages,"stream":False,"max_tokens":self.max_tokens}
         req=Request(self.endpoint,data=json.dumps(payload).encode(),headers={
             "Authorization":"Bearer "+self._key,"Content-Type":"application/json"},method="POST")
-        with build_opener(NoRedirect()).open(req,timeout=90) as response:
+        with build_opener(NoRedirect()).open(req,timeout=self.timeout) as response:
             raw=response.read(8_000_001)
         if len(raw)>8_000_000:
             raise ValueError("provider response too large")
