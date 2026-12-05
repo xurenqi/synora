@@ -45,7 +45,7 @@ class EnvironmentTests(unittest.TestCase):
     def test_production_mode_readonly_and_observed_snapshot(self):
         with tempfile.TemporaryDirectory() as root:
             a=Capture("a","answer")
-            b=Capture("b","summary")
+            b=Capture("Qwen","summary")
             chat=Chat(root,[a,b],independent_environment=True)
             owner="owner"
             app=make_app(chat,lambda env:env.get("owner"),"https://example.test")
@@ -69,7 +69,7 @@ class EnvironmentTests(unittest.TestCase):
                 sid=chat.create(owner)
                 rid=uuid.uuid4().hex
                 chat.send(owner,sid,rid,"a","hello")
-            self.assertTrue(any("我此刻的模拟环境" in m["content"] for m in a.requests[-1]))
+            self.assertFalse(any("我此刻的模拟环境" in m["content"] or "独立模拟环境" in m["content"] for m in a.requests[-1]))
             self.assertFalse(any("光照(0–100)" in m["content"] or "温度(℃)" in m["content"] for m in a.requests[-1]))
             self.assertEqual(a.requests[-1][0]["role"],"system")
             self.assertIn("我正在和一位网友聊天",a.requests[-1][0]["content"])
@@ -78,7 +78,7 @@ class EnvironmentTests(unittest.TestCase):
             self.assertFalse(any("旧配置" in m["content"] for m in a.requests[-1]))
             with patch("rebuild.chat.time.time",return_value=t+12*3600):
                 self.assertNotEqual(chat.live_state(owner)["blocks"],live["blocks"])
-                chat.reflect(owner,sid,rid,"b")
+                chat.reflect(owner,sid,rid,"Qwen")
             self.assertIn("第一人称认知记录",b.requests[-1][0]["content"])
             observed=json.loads(b.requests[-1][-1]["content"])["configured_state_at_observation"]
             self.assertEqual(observed,live["blocks"])
