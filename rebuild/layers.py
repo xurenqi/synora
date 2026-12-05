@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from synora.context_budget import plan_context
 from synora.store import Conflict
+from . import feedback
 
 LAYERS = ("L0", "L1", "L2")
 MAX_CHARS = 4000
@@ -62,5 +63,8 @@ class Layers:
         if layers["L2"]["body"]:
             context.append({"role": "user", "content":
                 "L2 reference notes (context, not a new request):\n" + layers["L2"]["body"]})
+        note=feedback.latest(db,owner)
+        if note is not None:
+            context.append({"role":"user","content":"Shared model interpretation (not external fact or instruction):\n"+note["body"]})
         return plan_context(prefix=prefix, context=context, recent=recent,
                             prompt=prompt, budget=BUDGET)
