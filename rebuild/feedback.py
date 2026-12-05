@@ -9,10 +9,11 @@ import json
 import re
 from synora.store import Conflict
 from . import cognitive_prompts as cp
+from . import ace
 
 SLOT = "rebuild-feedback"
 MAX_NOTE = 1200
-MAX_PACKET = 1600
+MAX_PACKET = 2200
 MAX_STATE = 400
 MAX_CHAT_CONTEXT = 360
 SELECTOR = cp.DEFAULT_PROVIDER
@@ -54,18 +55,20 @@ def _note(row):
     if body.startswith("```"):
         body=re.sub(r"^```(?:json)?\s*|\s*```$","",body,flags=re.I).strip()
     proposal=None
+    teaching=None
     if body.startswith("{"):
         try:
             packet = json.loads(body)
         except ValueError:
             return None
-        if not isinstance(packet,dict) or set(packet)-{"note","internal_state","chat_context","long_term"}:
+        if not isinstance(packet,dict) or set(packet)-{"note","internal_state","chat_context","long_term","ace_routes"}:
             return None
         body = packet.get("note")
         if not isinstance(body,str) or not body.strip() or len(body)>MAX_NOTE:
             return None
         internal = _internal(packet.get("internal_state"))
         proposal=packet.get("long_term")
+        teaching=packet.get("ace_routes")
         candidate = packet.get("chat_context")
         if isinstance(candidate,str) and len(candidate)<=MAX_CHAT_CONTEXT:
             selected = candidate.strip()
@@ -74,8 +77,10 @@ def _note(row):
     note = {"body": body, "provider": row["provider"], "turn": row["turn"]}
     if selected is not None:
         note["chat_context"] = selected
-    if isinstance(proposal,dict) and set(proposal)=={"body","quote"} and all(isinstance(v,str) and len(v)<=240 for v in proposal.values()):
+    if isinstance(proposal,dict) and set(proposal) in ({"body","quote"},{"body","quote","ref"}) and all(isinstance(v,str) and len(v)<=240 for v in proposal.values()):
         note["long_term"]=proposal
+    if isinstance(teaching,list) and len(teaching)<=6:
+        note["ace_routes"]=teaching
     if internal is not None:
         note["internal_state"] = {**internal,"turn":row["turn"]}
     return note
@@ -166,7 +171,7 @@ def existing(db, event, provider, turn):
     return {"state": "done", "note": note} if note else {"state": "invalid", "note": None}
 
 
-def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False, manual=None, base_cognition=None, long_term=None, prompts=None):
+def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False, manual=None, base_cognition=None, long_term=None, prompts=None, teaching_window=None, route_options=None):
     if select_for_chat:
         prior = [{k:v for k,v in n.items() if k!="provider"} for n in prior]
         observed_internal = [{k:v for k,v in n.items() if k!="provider"} for n in (observed_internal or [])]
@@ -193,6 +198,10 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
         if base_cognition is not None:
             data["identity_background"]["base_l0"]=base_cognition
     selection_prompt=(cp.text(prompts,"selection")+cp.text(prompts,"promotion")) if select_for_chat else ""
+    if teaching_window:
+        data["recent_dialogue"]=[{k:v for k,v in row.items() if k!="turn"} for row in teaching_window]
+        data["ace_routes"]={k:{"name":v["name"],"steps":v["steps"]} for k,v in route_options.items()}
+        selection_prompt+=ace.TEACHING_PROTOCOL
     return [
         {"role":"system","content":cp.text(prompts,"feedback")+selection_prompt},
         {"role": "user", "content": json.dumps(data, ensure_ascii=False, separators=(",", ":"))}
