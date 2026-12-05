@@ -491,12 +491,12 @@ function renderACE(host){
   try{const result=await api(path,data);saved=true;aceMessage=typeof success==='function'?success(result):success;aceData=await api('/api/ace');}
   catch(e){aceMessage=saved?'操作已提交成功，但刷新失败：'+e.message:'操作未完成：'+e.message;}
   finally{aceBusy=false;buttons.forEach(b=>b.disabled=false);}
-  if(cognitionTab==='ace'&&root.isConnected){if(saved){host.replaceChildren();renderACE(host);}else message.textContent=aceMessage;}
+  if(cognitionTab==='ace'){if(saved||!root.isConnected){const target=$('cognition-body');target.replaceChildren();renderACE(target);}else message.textContent=aceMessage;}
  }
  const current=x.versions.find(m=>m.version===x.active_version);
  const hero=el('section','aco-hero');hero.append(el('div','aco-kicker','SYNORA / ACO'));
  const head=el('div','aco-head');head.append(el('h3','','自适应认知编排器'),el('span','aco-badge',modeNames[x.mode]||x.mode));hero.append(head);
- hero.append(el('p','',current?'已选择策略 v'+current.version+'。是否实际采用学习路线取决于运行模式和评估结果。':'尚未选择训练策略。自动模式目前会使用原聊天流程。'));
+ hero.append(el('p','',current?'已选择策略 v'+current.version+'。是否实际采用学习路线取决于运行模式和评估结果。':'尚未选择训练策略。自动模式会使用原聊天流程；手动模式仍可验证已注册路线。'));
  const metrics=el('div','aco-metrics');
  for(const [value,label] of [[x.sample_count,'有效学习样本'],[current?'v'+current.version:'—','当前策略版本'],[Object.values(x.supported).filter(Boolean).length,'可执行路线']]){
   const m=el('div','aco-metric');m.append(el('strong','',String(value)),el('small','',label));metrics.append(m);
@@ -526,14 +526,14 @@ function renderACE(host){
  imp.append(el('p','','从电脑选择训练工作台导出的文件。导入会新增一个版本，不覆盖当前策略。'));
  const file=el('input');file.type='file';file.accept='.json,application/json';field(imp,'选择参数文件（最大 2 MiB）',file);
  const uploadStatus=el('p','aco-inline-status');uploadStatus.setAttribute('role','status');
- const upload=btn('上传并保存版本',async()=>{if(aceBusy)return;if(!file.files.length){uploadStatus.textContent='请先选择文件。';return;}try{const selected=file.files[0];if(selected.size>2*1024*1024)throw Error('文件超过 2 MiB');const pkg=JSON.parse(await selected.text());aceOpen.add('versions');await act('/api/ace/import',pkg,r=>'已导入 v'+r.version+'。当前版本未改变，可在历史版本中启用。');}catch(e){uploadStatus.textContent='导入失败：'+e.message;}},true);
+ const upload=btn('上传并保存版本',async()=>{if(aceBusy||upload.disabled)return;if(!file.files.length){uploadStatus.textContent='请先选择文件。';return;}upload.disabled=true;try{const selected=file.files[0];if(selected.size>2*1024*1024)throw Error('文件超过 2 MiB');const pkg=JSON.parse(await selected.text());aceOpen.add('versions');await act('/api/ace/import',pkg,r=>'已导入 v'+r.version+'。当前版本未改变，可在历史版本中启用。');}catch(e){uploadStatus.textContent='导入失败：'+e.message;}finally{upload.disabled=false;}},true);
  const uploadActions=el('div','aco-actions');uploadActions.append(upload);imp.append(uploadActions);imp.append(uploadStatus);
  const history=details(training,'versions','历史参数版本',x.versions.length+' 个');
  if(!x.versions.length)history.append(el('p','','暂无参数版本。导入或训练后将在这里显示。'));
  for(const m of x.versions){
   const row=el('div','aco-version'),top=el('div','aco-head'),isCurrent=m.version===x.active_version,imported=m.origin==='offline_import';
   top.append(el('h4','','v'+m.version+' · '+(imported?'本地导入':'服务器训练')),el('span','aco-badge',isCurrent?'当前选用':'历史版本'));row.append(top,el('p','aco-note',cognitionTime(m.created)));
-  row.append(el('p','',m.holdout?'本地评估：'+m.holdout+' 条 · 标签一致率 '+(m.agreement*100).toFixed(1)+'%':'尚无本地评估'));
+  row.append(el('p','',m.holdout?(imported?'本地评估：':'留出集评估：')+m.holdout+' 条 · 标签一致率 '+(m.agreement*100).toFixed(1)+'%':'尚无本地评估'));
   const actions=el('div','aco-actions');
   if(imported){const r=m.reported_metrics||{};row.append(el('p','aco-note','训练器报告（未独立验证）：'+(r.samples??'未知')+' 条样本 · 一致率 '+(typeof r.agreement==='number'?(r.agreement*100).toFixed(1)+'%':'未知')));actions.append(btn('本地评估',()=>act('/api/ace/evaluate-import',{version:m.version},r=>'本地评估完成：'+r.samples+' 条，标签一致率 '+(r.agreement*100).toFixed(1)+'%。')));}
   const use=btn(isCurrent?'正在选用':'启用此版本',()=>act('/api/ace/activate',{version:m.version},'已选择策略 v'+m.version+'。'),!isCurrent);use.disabled=aceBusy||isCurrent;actions.append(use);row.append(actions);history.append(row);
@@ -572,7 +572,7 @@ function renderACE(host){
  for(const p of x.predictions.slice(0,10)){const parts=Object.entries(p.scores).sort((a,b)=>b[1]-a[1]).map(([k,v])=>routeName(k)+' '+(v*100).toFixed(1)+'%');cognitionCard(records,'预测 '+p.turn.slice(0,8),(parts.join('\n')||'没有有效预测')+(p.dispatch?'\n实际选路：'+routeName(p.dispatch.route)+' · '+aceReason(p.dispatch.reason):''));}
  const samples=details(advanced,'samples','学习样本与人工修正','近期 '+x.samples.length+' 条');
  if(!x.samples.length)samples.append(el('p','','暂无学习样本。'));
- for(const sample of x.samples){const item=el('div','cognition-card');item.append(el('strong','',(sample.origin==='teacher'?'认知教学':'人工修正')+' · '+routeName(sample.route)),el('p','',sample.prompt));
+ for(const sample of x.samples){const item=el('div','cognition-card');item.append(el('strong','',(sample.origin==='teacher'?'认知教学':'人工修正')+' · '+(sample.route?routeName(sample.route):'已停用')),el('p','',sample.prompt));
  const sel=el('select');sel.append(new Option('停用样本',''));for(const k of Object.keys(x.routes))sel.append(new Option(routeName(k),k));sel.value=sample.route||'';field(item,'正确路线',sel);item.append(btn('保存样本修正',()=>act('/api/ace/correct',{turn:sample.turn,route:sel.value||null,revision:sample.revision},'样本已修正。')));samples.append(item);}
  const caps=details(advanced,'caps','能力标识（开发参考）');caps.append(el('p','',Object.entries(x.capabilities).map(([k,v])=>k+'：'+v).join('\n')));
 }
