@@ -1,0 +1,74 @@
+import json
+import tempfile
+import unittest
+import uuid
+from unittest.mock import patch
+from rebuild.chat import Chat
+from rebuild import cognition, longterm
+from rebuild.model_config import KeyProvider
+from rebuild.layer_view import view
+from synora.runtime import Reply
+
+class Capture:
+    def __init__(self,name,text):
+        self.name=name; self.model="test"; self.text=text; self.requests=[]
+    async def complete(self,messages):
+        self.requests.append(messages)
+        return Reply(self.text,{})
+
+class LongTermTests(unittest.TestCase):
+    def test_configured_adapter_survives_auxiliary_calls(self):
+        # Mock the adapter's network boundary, never use real credentials.
+        with tempfile.TemporaryDirectory() as root:
+            ds=Capture("DeepSeek","好。")
+            q=KeyProvider("Qwen","https://example.test/chat","test","fake-test-key")
+            chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=True)
+            original=q.max_tokens
+            with patch.object(KeyProvider,"_complete",return_value=Reply('{"note":"我了解了","chat_context":""}',{})) as complete:
+                sid=chat.create("a")
+                chat.send("a",sid,uuid.uuid4().hex,"DeepSeek","你好")
+                complete.assert_called_once()
+                self.assertEqual(q.max_tokens,original)
+                aux=cognition.model_runtime(chat.runtime,"Qwen")
+                self.assertIsInstance(aux.providers["Qwen"],KeyProvider)
+                self.assertEqual(aux.providers["Qwen"].max_tokens,768)
+                self.assertEqual(aux.providers["Qwen"].timeout,20)
+    def test_promote_only_confirmed_evidence_and_reversible(self):
+        with tempfile.TemporaryDirectory() as root:
+            ds=Capture("DeepSeek","好。")
+            quote="我长期喜欢阅读科幻小说"
+            q=Capture("Qwen",json.dumps({"note":"我了解了","chat_context":"","long_term":{"body":"我记得网友长期喜欢科幻小说。","quote":quote}},ensure_ascii=False))
+            chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=True)
+            s=chat.create("a")
+            chat.layers.write("a","L1","手动长期内容",0)
+            tid=uuid.uuid4().hex
+            chat.send("a",s,tid,"DeepSeek",quote)
+            with chat.store.transaction(write=False) as db:
+                rows=longterm.entries(db,"a")
+                self.assertEqual(len(rows),1)
+                self.assertEqual(rows[0]["quote"],quote)
+                self.assertEqual(longterm.entries(db,"b"),[])
+            self.assertEqual(len(q.requests),1)
+            self.assertEqual(chat.layers.read("a")["L1"]["body"],"手动长期内容")
+            chat.send("a",s,uuid.uuid4().hex,"DeepSeek","聊聊")
+            self.assertTrue(any(rows[0]["body"] in m["content"] for m in ds.requests[-1]))
+            self.assertEqual(view(chat,"a",s)["latest"]["long_term"][0]["id"],rows[0]["id"])
+            entry=longterm.manage(chat.store,"a",rows[0]["id"],1,"edit","我记得网友喜欢科幻文学。")
+            entry=longterm.manage(chat.store,"a",entry["id"],entry["revision"],"forget")
+            chat.send("a",s,uuid.uuid4().hex,"DeepSeek","继续")
+            self.assertFalse(any(entry["body"] in m["content"] for m in ds.requests[-1]))
+            with chat.store.transaction(write=False) as db:
+                self.assertEqual(len(longterm.history(db,"a",entry["id"])),3)
+                self.assertEqual(longterm.selected(db,"a"),[])
+            with self.assertRaises(KeyError):
+                longterm.manage(chat.store,"b",entry["id"],entry["revision"],"restore")
+            longterm.manage(chat.store,"a",entry["id"],entry["revision"],"restore")
+            with chat.store.transaction(write=False) as db:
+                self.assertEqual(longterm.selected(db,"a")[0]["body"],entry["body"])
+            chat.update_session("a",s,"delete",True)
+            with chat.store.transaction(write=False) as db:
+                self.assertFalse(longterm.selected(db,"a"))
+
+    def test_reject_unverified_or_sensitive_proposals(self):
+        self.assertIsNone(longterm.validate({"body":"我记得网友喜欢书","quote":"不存在的原话"},"你好"))
+        self.assertIsNone(longterm.validate({"body":"我记得密码","quote":"我的密码是123"},"我的密码是123"))
