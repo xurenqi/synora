@@ -55,6 +55,8 @@ class PromptTests(unittest.TestCase):
             async def weather(args): return {"raw_private":"do-not-project"}
             chat=Chat(root,[ds,q],independent_environment=True,
                       cognitive_tools={"weather":("查询天气",weather)})
+            # Legacy query classifier is exercised explicitly in shadow mode.
+            ace.save_settings(chat.store,"a","shadow",None,False)
             for name in ("classify","plan","review"):
                 cp.write(chat.store,"a",name,"custom-"+name,0)
             s=chat.create("a"); tid=uuid.uuid4().hex
