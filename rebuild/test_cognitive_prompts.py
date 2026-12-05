@@ -59,7 +59,9 @@ class PromptTests(unittest.TestCase):
                 cp.write(chat.store,"a",name,"custom-"+name,0)
             s=chat.create("a"); tid=uuid.uuid4().hex
             self.assertEqual(chat.send("a",s,tid,"DeepSeek","明天天气")["answer"],"明天有雨。")
-            self.assertEqual([x[0]["content"] for x in q.requests],["custom-classify","custom-plan","custom-review"])
+            with chat.store.transaction(write=False) as db:
+                suffix=ace.call_teaching_prompt(ace.routes(db,"a"))
+            self.assertEqual([x[0]["content"] for x in q.requests],[x+suffix for x in ("custom-classify","custom-plan","custom-review")])
             snap=observe.snapshot(chat,"a",s,tid)
             records=[x["cognition_prompt"] for x in snap["stages"] if x.get("cognition_prompt")]
             self.assertEqual(len(records),3)
