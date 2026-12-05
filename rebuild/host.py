@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 import jwt
 from synora.runtime import CompatibleProvider
 from .chat import Chat, make_app
+from .model_config import ModelConfig
 
 
 class AccessAuth:
@@ -74,5 +75,5 @@ def create_app():
     if u.scheme!="https" or not u.hostname or u.username or u.password or u.path or u.query or u.fragment:
         raise ValueError("HTTPS origin required")
     identity=AccessAuth(env["SYNORA_ACCESS_ISSUER"],env["SYNORA_ACCESS_AUDIENCE"],env["SYNORA_OWNER_EMAIL"])
-    providers=configured_providers(env)
-    return make_app(Chat(env["SYNORA_DATA_DIR"],providers),identity,origin)
+    settings=ModelConfig(env["SYNORA_DATA_DIR"],configured_providers(env),qwen_endpoint)
+    return make_app(Chat(env["SYNORA_DATA_DIR"],settings.providers()),identity,origin,settings)

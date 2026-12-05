@@ -8,7 +8,8 @@ chat host, activation, identity database, gateway or migration code.
   fixed issuer/audience, explicitly configured owner email. No trusted raw
   email header or anonymous fallback.
 - Standard model configuration: owner-managed server environment. Browser
-  lists configured models only, not secrets. DeepSeek and Qwen use their
+  offers authenticated model configuration, with write-only keys stored in a
+  new instance private 0600 settings file; environment configuration remains optional. DeepSeek and Qwen use their
   OpenAI-compatible HTTPS endpoints. Set the actual model IDs for the account.
 - Config variables (no values or secrets are included):
   SYNORA_ORIGIN, SYNORA_ACCESS_ISSUER, SYNORA_ACCESS_AUDIENCE,
@@ -23,6 +24,6 @@ chat host, activation, identity database, gateway or migration code.
 - Offline tests: python -m unittest discover -s rebuild -p 'test_*.py' -v
 
 Phase one excludes group chat, structured cognition, memory retrieval,
-streaming, web credential editing and background inference. Pending calls
+streaming and background inference. Pending calls
 surviving a process crash require investigation, not automatic replay. Browser
 and real provider/HTTPS acceptance are still required before public service.

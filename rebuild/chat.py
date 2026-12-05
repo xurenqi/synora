@@ -37,6 +37,12 @@ class Chat:
             db.execute("CREATE INDEX IF NOT EXISTS rebuild_turns_session ON rebuild_turns(session,created)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS rebuild_one_pending ON rebuild_turns(session) WHERE state='pending'")
 
+    def configure(self, providers):
+        runtime=Runtime(self.store)
+        for provider in providers:
+            runtime.register_provider(provider)
+        self.runtime=runtime
+
     @staticmethod
     def _owner(db, owner, session):
         if not owner or not db.execute("SELECT 1 FROM rebuild_sessions WHERE id=? AND owner=?", (session,owner)).fetchone():
@@ -66,7 +72,8 @@ class Chat:
     def send(self, owner, session, request_id, provider, prompt):
         if not isinstance(request_id,str) or not ID.fullmatch(request_id):
             raise ValueError("invalid request id")
-        if not isinstance(provider,str) or provider not in self.runtime.providers:
+        runtime=self.runtime
+        if not isinstance(provider,str) or provider not in runtime.providers:
             raise ValueError("provider not configured")
         if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>8000:
             raise ValueError("invalid message")
@@ -92,7 +99,7 @@ class Chat:
             event=self.store._event(db,"rebuild.chat.requested",{"session":session,"turn":request_id},owner)
             db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
         try:
-            reply=asyncio.run(self.runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
+            reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
         except Exception:
             with self.store.transaction() as db:
                 db.execute("UPDATE rebuild_turns SET state='uncertain' WHERE id=? AND state='pending'",(request_id,))
@@ -102,7 +109,7 @@ class Chat:
         return {"state":"done","answer":reply.text}
 
 
-def make_app(chat, verified_identity, origin):
+def make_app(chat, verified_identity, origin, settings=None):
     """WSGI boundary. Authentication is mandatory and supplied by the host.
     No production identity provider, listener or deployment is installed here.
     """
@@ -125,6 +132,8 @@ def make_app(chat, verified_identity, origin):
         try:
             if method=="GET" and path=="/":
                 return response("200 OK",index.read_text(encoding="utf-8"),html=True)
+            if method=="GET" and path=="/api/settings" and settings is not None:
+                return response("200 OK",settings.view())
             if method=="GET" and path=="/api/sessions":
                 return response("200 OK",{"sessions":chat.sessions(owner),"providers":list(chat.runtime.providers)})
             if method=="GET" and path.startswith("/api/history/"):
@@ -140,6 +149,8 @@ def make_app(chat, verified_identity, origin):
                 body=json.loads(env["wsgi.input"].read(n))
                 if not isinstance(body,dict):
                     raise ValueError("invalid body")
+                if path=="/api/settings" and settings is not None:
+                    return response("200 OK",settings.update(body,chat))
                 if path=="/api/sessions":
                     return response("201 Created",{"id":chat.create(owner,body.get("title","新对话"))})
                 if path=="/api/send":

@@ -1,0 +1,106 @@
+"""Private owner model settings for the new instance."""
+from __future__ import annotations
+import json
+import os
+import tempfile
+import threading
+from pathlib import Path
+from urllib.request import Request, build_opener
+from synora.runtime import CompatibleProvider, NoRedirect, Reply
+
+
+class KeyProvider(CompatibleProvider):
+    def __init__(self,name,endpoint,model,key):
+        super().__init__(name,endpoint,model,"",max_tokens=2048)
+        self._key=key
+
+    def _complete(self,messages):
+        payload={"model":self.model,"messages":messages,"stream":False,"max_tokens":self.max_tokens}
+        req=Request(self.endpoint,data=json.dumps(payload).encode(),headers={
+            "Authorization":"Bearer "+self._key,"Content-Type":"application/json"},method="POST")
+        with build_opener(NoRedirect()).open(req,timeout=90) as response:
+            raw=response.read(8_000_001)
+        if len(raw)>8_000_000:
+            raise ValueError("provider response too large")
+        result=json.loads(raw)
+        text=result["choices"][0]["message"]["content"]
+        if not isinstance(text,str):
+            raise ValueError("provider did not return text")
+        return Reply(text,result.get("usage") or {})
+
+
+class ModelConfig:
+    NAMES=("DeepSeek","Qwen")
+
+    def __init__(self,root,defaults,qwen_endpoint):
+        self.root=Path(root)
+        self.root.mkdir(mode=0o700,parents=True,exist_ok=True)
+        self.path=self.root/"model-settings.json"
+        self.defaults={p.name:p for p in defaults}
+        self.qwen_endpoint=qwen_endpoint
+        self.lock=threading.RLock()
+        self.data={}
+        if self.path.exists():
+            if self.path.is_symlink() or self.path.stat().st_mode & 0o077:
+                raise ValueError("model settings require a private regular file")
+            self.data=json.loads(self.path.read_text(encoding="utf-8"))
+            if not isinstance(self.data,dict):
+                raise ValueError("invalid model settings")
+
+    def _provider(self,name,row):
+        if row.get("enabled") is not True:
+            return None
+        model,key=row.get("model"),row.get("key")
+        if not isinstance(model,str) or not model.strip() or len(model)>128:
+            raise ValueError("invalid model")
+        if not isinstance(key,str) or not 1<=len(key)<=8192 or any(c.isspace() or ord(c)<33 or ord(c)>126 for c in key):
+            raise ValueError("invalid key")
+        endpoint="https://api.deepseek.com/chat/completions" if name=="DeepSeek" else self.qwen_endpoint(row.get("endpoint",""))
+        return KeyProvider(name,endpoint,model.strip(),key)
+
+    def providers(self):
+        with self.lock:
+            result=[]
+            for name in self.NAMES:
+                p=self._provider(name,self.data[name]) if name in self.data else self.defaults.get(name)
+                if p is not None:
+                    result.append(p)
+            return result
+
+    def view(self):
+        with self.lock:
+            active={p.name:p for p in self.providers()}
+            return {name:{"enabled":name in active,"configured":name in active,
+                "model":active[name].model if name in active else "",
+                "endpoint":active[name].endpoint if name=="Qwen" and name in active else ""} for name in self.NAMES}
+
+    def update(self,body,chat):
+        if not isinstance(body,dict) or body.get("provider") not in self.NAMES or type(body.get("enabled")) is not bool:
+            raise ValueError("invalid settings")
+        name=body["provider"]
+        with self.lock:
+            old=self.data.get(name,{})
+            new={"enabled":False}
+            if body["enabled"]:
+                key=body.get("key","")
+                if not isinstance(key,str):
+                    raise ValueError("invalid key")
+                key=key.strip() or old.get("key","")
+                new={"enabled":True,"model":body.get("model"),"key":key}
+                if name=="Qwen":
+                    new["endpoint"]=body.get("endpoint")
+                self._provider(name,new)
+            candidate={**self.data,name:new}
+            # Save only new instance owner settings. No inherited credentials.
+            fd,tmp=tempfile.mkstemp(prefix=".model-settings-",dir=self.root)
+            try:
+                with os.fdopen(fd,"w",encoding="utf-8") as f:
+                    json.dump(candidate,f,ensure_ascii=False)
+                    f.flush()
+                    os.fsync(f.fileno())
+                os.replace(tmp,self.path)
+            finally:
+                Path(tmp).unlink(missing_ok=True)
+            self.data=candidate
+            chat.configure(self.providers())
+            return self.view()
