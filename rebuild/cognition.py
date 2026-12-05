@@ -141,7 +141,7 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent):
     finally:
         _event(store,owner,event,"rebuild.cognition.result",{"status":status,"context":outcome})
 
-async def classify(runtime, event, prompt, draft, recent):
+async def classify(runtime, event, prompt, draft, recent, *, final=False):
     """Resolve ambiguous drafts; not a permission grant or external reply writer."""
     if "Qwen" not in runtime.providers:
         return fmt.Parts("ambiguous")
@@ -154,13 +154,13 @@ async def classify(runtime, event, prompt, draft, recent):
             "我的结果为 JSON：{\"thought\":\"简短内部摘要或空\",\"need\":\"明确的信息需求或空\",\"reply\":\"原文中确实要对外表达的连续片段或空\"}。"
             "不能确定的部分保持空字符串。",
             {"user_message":prompt,"recent_context":recent,"my_draft":draft[:16000]}),
-            event_seq=event,slot="rebuild-cognition-classify")
+            event_seq=event,slot="rebuild-cognition-final-classify" if final else "rebuild-cognition-classify")
         obj=packet(response.text)
         if not all(isinstance(obj.get(k),str) for k in ("thought","need","reply")):
             return fmt.Parts("ambiguous")
         thought,need,reply=(obj[k].strip() for k in ("thought","need","reply"))
         # Never let a classifier invent outward expression.
-        if reply and (reply not in draft or fmt.inspect(reply,packet).mode=="structured"):
+        if reply and (reply not in draft or fmt.explicit_signal(reply)):
             reply=""
         if len(need)>600:
             need=""
@@ -198,6 +198,11 @@ async def dialogue(runtime, owner, event, provider, messages, prompt, tools):
         messages[-1]]
     try:
         final=await model_runtime(runtime,provider,limit=2048,timeout=25).respond(provider,final_messages,event_seq=event,slot="rebuild-chat-final")
-        return (final_text(final.text) or "我暂时不知道。"),True
+        output=final_text(final.text)
+        if output is None and not fmt.explicit_signal(final.text) and final.text.strip():
+            classified=await classify(runtime,event,prompt,final.text,recent,final=True)
+            if not classified.need and classified.reply:
+                output=classified.reply
+        return (output or "我暂时不知道。"),True
     except Exception:
         return "我暂时没能确认。",True
