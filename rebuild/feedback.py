@@ -10,7 +10,8 @@ import re
 from synora.store import Conflict
 
 SLOT = "rebuild-feedback"
-MAX_NOTE = 1600
+MAX_NOTE = 1200
+MAX_PACKET = 1600
 MAX_STATE = 400
 MAX_CHAT_CONTEXT = 360
 SELECTOR = "Qwen"
@@ -44,7 +45,7 @@ def _note(row):
         body = json.loads(row["result"])["text"]
     except (ValueError, TypeError, KeyError):
         return None
-    if not isinstance(body, str) or not body.strip() or len(body) > MAX_NOTE:
+    if not isinstance(body, str) or not body.strip() or len(body) > MAX_PACKET:
         return None
     internal = None
     selected = None
@@ -67,6 +68,8 @@ def _note(row):
         candidate = packet.get("chat_context")
         if isinstance(candidate,str) and len(candidate)<=MAX_CHAT_CONTEXT:
             selected = candidate.strip()
+    if len(body)>MAX_NOTE:
+        return None
     note = {"body": body, "provider": row["provider"], "turn": row["turn"]}
     if selected is not None:
         note["chat_context"] = selected
