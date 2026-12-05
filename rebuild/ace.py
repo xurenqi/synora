@@ -149,7 +149,8 @@ def teaching_window(db,owner,session,event,selector):
                 cost=sum(len(k)+len(json.dumps(v,ensure_ascii=False,separators=(",",":")))+8 for k,v in added.items())+sum(len(k)+3 for k in keys)
                 if total+cost<=TEACHING_CONTEXT_LIMIT:
                     total+=cost;pool.update(added)
-                    row["visible_context"]={"complete":True,"history_refs":keys,"background_ref":bk}
+                    row["visible_context"]={"complete":True,"history_refs":keys,"background_ref":bk,
+                        "history_scope":view.get("history_scope")}
         result.append(row)
     result.reverse()
     if result: result[-1]["_context_pool"]=pool
@@ -425,6 +426,7 @@ TEACHING_PROTOCOL = (
     "\n我同时复盘 recent_dialogue 中各条真实交流，按 ace_routes 推荐当时适用的路线。"
     "推荐是教学意见而非已验证结果：我可以不确定，省略无法判断的条目。"
     "逐条独立复盘最近六轮；以每条 visible_context 指向 context_pool 的历史和背景为当时交流模型可见资料，不能用后来对话或现在的记忆倒推。"
+    "visible_context.complete 只表示可见上下文记录完整，不代表全会话历史完整；history_scope 表示当时历史覆盖范围，为空时不得推断全部历史可见。"
     "complete=false 或不能确定依据时省略该条。普通交流和现有资料足够的任务推荐直接交流；复杂计算或普通自检不等于独立模型复核。"
     "需要当前上下文没有的历史或其他资料时推荐前置认知；只有确实需要独立复核初答时推荐后置判决。"
     "不要仅凭回复说了不知道或自称记得来判断上下文是否充分，不要因调用过认知模型就推荐认知路线。"
