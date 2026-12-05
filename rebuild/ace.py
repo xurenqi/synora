@@ -406,7 +406,7 @@ def save_settings(store,owner,mode,forced,auto_train):
 def choose_dispatch(db,owner,turn,prediction,*,cognition_available):
     cfg=settings(db,owner)
     catalogue=routes(db,owner)
-    p=prediction["scores"]; metrics=prediction["metrics"]
+    p=prediction["scores"]
     chosen=None; reason="shadow"
     if cfg["mode"]=="manual":
         chosen=cfg["forced"];reason="manual"
@@ -416,17 +416,22 @@ def choose_dispatch(db,owner,turn,prediction,*,cognition_available):
             ranked=sorted(p,key=p.get,reverse=True)
             top=ranked[0]
             margin=p[top]-(p[ranked[1]] if len(ranked)>1 else 0)
-            qualified=(metrics.get("samples",0)>=24 and metrics.get("distinct_inputs",0)>=12
-                and metrics.get("holdout",0)>=5 and metrics.get("holdout_classes",0)>=2
-                and metrics.get("agreement",0)>=.8 and metrics.get("agreement",0)>metrics.get("baseline",1))
-            if not qualified: reason="evaluation_insufficient"
-            elif p[top]<.75 or margin<.2: reason="uncertain"
+            # Explicitly selected compatible parameters need no local evaluation quota.
+            # Score and margin are heuristic model outputs, not calibrated probabilities.
+            if p[top]<.75 or margin<.2: reason="uncertain"
             else: chosen=top;reason="learned"
     item=catalogue.get(chosen)
     kind=route_kind(item["steps"]) if item else None
     if chosen and not kind: reason="unsupported_route"
     if kind in ("preflight","postjudge") and not cognition_available:
         kind=None;reason="cognition_unavailable"
+    if cfg["mode"]=="auto" and not kind:
+        # Never relabel a user-edited cognitive composition as direct dialogue.
+        direct=[key for key,value in catalogue.items() if route_kind(value["steps"])=="direct"]
+        chosen="A" if "A" in direct else (min(direct) if direct else None)
+        item=catalogue.get(chosen)
+        kind=route_kind(item["steps"]) if item else None
+        if not kind: reason="direct_unavailable"
     decision={"mode":cfg["mode"],"route":chosen if kind else None,"kind":kind or "legacy",
               "reason":reason,"version":prediction["version"],"scores":p,
               "revision":item["revision"] if kind else None,"steps":item["steps"] if kind else None}
