@@ -15,6 +15,7 @@ from synora.store import Store, Conflict
 from synora.runtime import Runtime
 from .layers import Layers
 from .state_space import StateSpace
+from . import state_dynamics as dynamics
 from . import feedback
 
 ID = re.compile(r"^[0-9a-f]{32}$")
@@ -153,6 +154,8 @@ class Chat:
             event=turn["event"]
             event_data=json.loads(db.execute("SELECT payload FROM events WHERE seq=?", (event,)).fetchone()["payload"])
             observed=self.states._read(db,owner,event_data.get("state_revision",0))
+            if "state_snapshot" in event_data:
+                observed={**observed,"blocks":event_data["state_snapshot"]}
             messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed)
         try:
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
@@ -182,9 +185,14 @@ class Chat:
                 raise Conflict("conversation has a pending turn")
             rows=db.execute("SELECT prompt,answer FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created DESC,rowid DESC LIMIT 20",(session,)).fetchall()
             state=self.states._read(db,owner)
-            plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],prompt,state)
+            sampled_at=time.time()
+            observed=dynamics.evaluate(state,sampled_at)
+            plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],prompt,observed)
             messages=plan.messages
-            event=self.store._event(db,"rebuild.chat.requested",{"session":session,"turn":request_id,"state_revision":state["revision"]},owner)
+            evidence={"session":session,"turn":request_id,"state_revision":state["revision"]}
+            if dynamics.has_rules(state):
+                evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
+            event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
             db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
         try:
             reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
@@ -228,6 +236,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                     return response("200 OK",{"note":notes[0] if notes else None,"perspectives":notes})
             if method=="GET" and path=="/api/state":
                 return response("200 OK",chat.states.read(owner))
+            if method=="GET" and path=="/api/state/live":
+                return response("200 OK",chat.states.live(owner))
             if method=="GET" and path=="/api/state/history":
                 return response("200 OK",chat.states.history(owner))
             if method=="GET" and path=="/api/layers":
