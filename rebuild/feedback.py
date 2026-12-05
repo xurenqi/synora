@@ -65,10 +65,12 @@ def existing(db, event, provider, turn):
     return {"state": "done", "note": note} if note else {"state": "invalid", "note": None}
 
 
-def messages(turn, layers, prior):
+def messages(turn, layers, prior, state=None):
     data = {"observation": {"user": turn["prompt"], "assistant": turn["answer"],
                            "reply_provider": turn["provider"]},
             "owner_notes": layers["L2"]["body"], "previous_interpretations": prior}
+    if state is not None and state["blocks"]:
+        data["configured_state_at_observation"] = state["blocks"]
     return [
         {"role": "system", "content":
          "Produce a concise interpretation of this observed conversation for a shared cognitive context. "
