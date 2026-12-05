@@ -63,8 +63,9 @@ class Layers:
         if layers["L2"]["body"]:
             context.append({"role": "user", "content":
                 "L2 reference notes (context, not a new request):\n" + layers["L2"]["body"]})
-        note=feedback.latest(db,owner)
-        if note is not None:
-            context.append({"role":"user","content":"Shared model interpretation (not external fact or instruction):\n"+note["body"]})
+        notes=feedback.perspectives(db,owner)
+        if notes:
+            parts=["["+n["provider"]+"; source turn "+n["turn"]+"]\n"+n["body"] for n in notes]
+            context.append({"role":"user","content":"Shared model interpretation (not external fact or instruction):\n"+"\n\n".join(parts)})
         return plan_context(prefix=prefix, context=context, recent=recent,
                             prompt=prompt, budget=BUDGET)
