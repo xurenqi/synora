@@ -9,7 +9,7 @@ import copy
 import json
 import re
 from synora.runtime import CompatibleProvider, Runtime
-from . import cognition_format as fmt, cognitive_prompts as cp
+from . import cognition_format as fmt, cognitive_prompts as cp, ace
 
 FAIL = "我暂时没有获得可靠的信息。"
 
@@ -63,9 +63,37 @@ def _messages(instruction, data):
             {"role":"user","content":json.dumps(data,ensure_ascii=False,separators=(",",":"))}]
 
 async def _respond(runtime,owner,provider,messages,*,event_seq,slot):
+    options=None
     if owner is not None:
+        try:
+            with runtime.store.transaction(write=False) as db:
+                options=ace.routes(db,owner)
+            messages=[{**messages[0],"content":messages[0]["content"]+ace.call_teaching_prompt(options)},*messages[1:]]
+        except Exception:
+            options=None
         cp.record(runtime.store,owner,event_seq,slot,provider,messages[0]["content"],context=cp.context_view(messages,slot))
-    return await runtime.respond(provider,messages,event_seq=event_seq,slot=slot)
+    response=await runtime.respond(provider,messages,event_seq=event_seq,slot=slot)
+    if options is not None:
+        try:
+            result=packet(response.text)
+            data=json.loads(messages[1]["content"])
+            if slot in ("rebuild-cognition-classify","rebuild-cognition-final-classify"):
+                valid=all(isinstance(result.get(k),str) for k in ("thought","need","reply"))
+                if valid:
+                    reply=result["reply"].strip()
+                    valid=(not reply or (reply in data.get("my_draft","") and not fmt.explicit_signal(reply))) and len(result["need"].strip())<=600
+            elif slot=="rebuild-cognition-plan":
+                valid=type(result.get("allow")) is bool and (not result["allow"] or
+                    (isinstance(result.get("tool"),str) and result["tool"] in data.get("available_information",{}) and
+                     isinstance(result.get("args"),dict) and len(json.dumps(result["args"],ensure_ascii=False))<=1000))
+            else:
+                candidate=result.get("context")
+                valid=type(result.get("usable")) is bool and (not result["usable"] or
+                    (isinstance(candidate,str) and 0<len(candidate.strip())<=1000 and not fmt.explicit_signal(candidate)))
+            ace.record_advice(runtime.store,owner,event_seq,provider,slot,result,options,valid)
+        except Exception:
+            pass
+    return response
 
 def _event(store, owner, event, topic, payload):
     with store.transaction() as db:
