@@ -95,9 +95,23 @@ aside h2{font-size:11px;font-weight:600;letter-spacing:.06em;margin:25px 10px 9p
 #export-preview{display:block;width:100%;height:180px;max-height:40dvh;font-size:13px;resize:vertical;margin:12px 0}
 #text{min-height:72px;height:72px}
 @media(max-width:650px){#text{min-height:68px;height:68px}#sessions .session-row .session-menu-button{height:38px;width:35px;min-width:35px}}
+
+#cognition-dialog{width:min(790px,calc(100% - 32px))}
+.cognition-tabs{display:flex;gap:6px;margin:16px 0;flex-wrap:wrap}
+.cognition-tabs button{font-size:13px;padding:7px 12px}
+.cognition-tabs button.active{background:#e9e2f6;color:#55438e}
+#cognition-body textarea{display:block;height:160px;max-height:40dvh;width:100%;resize:vertical;font-size:15px;line-height:1.65;margin:10px 0}
+.cognition-meta{font-size:12px;color:var(--muted);margin:8px 0}
+.cognition-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+.cognition-actions select{width:auto;flex:1;min-width:110px;font-size:13px}
+.cognition-card{border:1px solid var(--line);border-radius:12px;padding:11px 13px;margin:10px 0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+.cognition-card strong{font-size:13px}.cognition-card p{margin:8px 0}
+#cognition-status{font-size:12px;color:var(--muted);margin:10px 0}
+@media(max-width:650px){#cognition-dialog{width:100%}#cognition-body textarea{font-size:16px}}
 </style></head><body><header><strong>Synora</strong><div style="display:flex;gap:8px"><button id="feedback">认知</button><button id="settings">设置</button><button id="toggle" aria-label="会话列表">会话</button></div></header><div class="layout"><aside id="sidebar"><button class="primary" id="new" style="width:100%">＋ 新对话</button><h2>最近会话</h2><div id="sessions"></div><details id="deleted-list" hidden><summary>最近删除</summary><div id="deleted-items"></div></details></aside><main><div class="bar"><strong id="title">聊天</strong><div style="display:flex;align-items:center;gap:6px;min-width:0"><button id="state-open" style="padding:8px 10px">状态</button><select id="provider" aria-label="模型" style="max-width:140px"></select></div></div><div id="messages" aria-live="polite"></div><div class="composer"><div id="status" role="status"></div><div id="share-toolbar" hidden><span id="share-count">已选 0 条</span><button id="share-export" type="button">分享所选</button><button id="share-cancel" type="button">取消</button></div><div id="reply-draft" hidden><span id="reply-text"></span><button id="reply-cancel" type="button">×</button></div><form id="form"><textarea id="text" rows="3" aria-label="消息" placeholder="说点什么…" maxlength="8000"></textarea><div class="composer-tools"><span class="composer-hint" id="composer-hint">Enter 换行 · Ctrl / ⌘ + Enter 发送</span><span id="draft-count" aria-label="字数"></span><button id="send" class="primary" type="submit" disabled>发送</button></div></form></div></main></div>
 <dialog id="config"><h2>模型设置</h2><small>连接你的模型服务。密钥仅在保存时提交，不会回显。</small><form id="config-form"><label for="config-provider">供应商</label><select id="config-provider"><option>DeepSeek</option><option>Qwen</option></select><label><input type="checkbox" id="config-enabled" checked> 启用</label><label for="config-model">模型 ID</label><input id="config-model" maxlength="128" autocomplete="off" placeholder="供应商实际模型 ID"><div id="config-qwen"><label for="config-endpoint">千问完整 Chat Completions 地址</label><input id="config-endpoint" type="url" autocomplete="off" maxlength="300" placeholder="https://.../compatible-mode/v1/chat/completions"></div><label for="config-key">API 密钥</label><input id="config-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="首次配置请填写"><p id="config-status" role="status"></p><footer><button type="button" id="config-close">关闭</button><button class="primary" type="submit">保存</button></footer></form></dialog>
-<dialog id="feedback-dialog"><h2>共享认知</h2><small>两个模型共享判断及自行推断的内部状态，可以保留分歧。推断不等于真实感受。</small><p id="feedback-note" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><small id="feedback-source"></small><p id="feedback-status" role="status"></p><footer><button id="feedback-close">关闭</button></footer><small>认知由系统按需自动更新，此处仅供查看。</small></dialog>
+<dialog id="cognition-dialog"><h2>认知管理</h2><small>手动认知与自动认知并存，历史证据不改写。保存后用于后续交流，不额外调用模型。</small><div id="cognition-tabs" class="cognition-tabs"></div><div id="cognition-body"></div><p id="cognition-status" role="status"></p><footer><button id="cognition-close">关闭</button></footer></dialog>
+<dialog id="feedback-dialog"><h2>共享认知</h2><small>两个模型共享判断及自行推断的内部状态，可以保留分歧。推断不等于真实感受。</small><p id="feedback-note" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><small id="feedback-source"></small><p id="feedback-status" role="status"></p><footer><button id="feedback-manage" class="primary">管理认知</button><button id="feedback-close">关闭</button></footer><small>认知由系统按需自动更新，此处仅供查看。</small></dialog>
 <dialog id="state-dialog"><h2>状态空间</h2><small>像编辑笔记一样描述环境和内部状态。只有保存后的内容参与对话。</small><div id="state-empty" class="state-empty">还没有状态。可以从一个示例开始，也可以自由添加。</div><div class="state-actions"><button id="state-template">使用示例</button><button id="state-add">＋ 状态块</button><button id="state-preview-button">当前值</button></div><div id="state-preview" class="state-preview" hidden></div><div id="state-blocks"></div><details style="margin-top:12px"><summary>历史版本</summary><label for="state-history">选择版本</label><select id="state-history"><option value="">选择版本查看</option></select><button id="state-load" style="margin-top:8px">载入为草稿</button></details><p id="state-status" role="status"></p><footer><button id="state-close">关闭</button><button id="state-save" class="primary">保存</button></footer><small>保存不调用模型；自动变化规则在展开属性设置后可编辑。历史版本载入后保存会创建新版本。</small></dialog>
 <dialog id="share-dialog"><h2>分享对话</h2><small>仅包含所选消息正文，不含内部认知和运行记录。请确认内容后再分享。</small><textarea id="share-text" readonly aria-label="分享文本"></textarea><p id="share-status" role="status"></p><footer><button id="share-close">关闭</button><button id="share-copy">复制文本</button><button class="primary" id="share-native">分享</button></footer></dialog>
 <div id="session-menu" hidden role="menu"></div>
@@ -329,7 +343,55 @@ $('form').onsubmit=async e=>{
  catch{status('请求未确认；请查看历史后再决定是否发送。');}
  finally{++liveEpoch;try{await history();}catch{}busy=false;resizeInput();}
 };
-function showFeedback(data){const notes=data.perspectives||(data.note?[data.note]:[]);const host=$('feedback-note');host.replaceChildren();if(!notes.length){host.textContent='认知尚未形成，正常聊天后会自动更新';}for(const n of notes){const section=document.createElement('section');section.style.margin='12px 0';const title=document.createElement('strong');title.textContent=n.provider;const body=document.createElement('div');body.textContent=n.body;body.style.marginTop='4px';const source=document.createElement('small');source.textContent='来源轮次：'+n.turn.slice(0,8);section.append(title,body,source);if(n.internal_state){const panel=document.createElement('div');panel.className='state-preview';panel.style.cssText='background:#f6f7fa;border-radius:12px;padding:10px;margin:8px 0';const head=document.createElement('strong');head.textContent='推断的内部状态';panel.append(head);for(const [k,v] of Object.entries(n.internal_state.properties)){const line=document.createElement('div');line.textContent=k+'：'+(typeof v==='string'?v:JSON.stringify(v));panel.append(line);}if(n.internal_state.body){const desc=document.createElement('div');desc.textContent=n.internal_state.body;panel.append(desc);}const from=document.createElement('small');from.textContent='状态来源轮次：'+n.internal_state.turn.slice(0,8);panel.append(from);section.append(panel);}host.append(section);}$('feedback-source').textContent=notes.length?'判断保留来源，按证据轮次更新。':'';}
+let cognitionData=null,cognitionTab="L0",cognitionDraft=null;
+const cognitionNames={L0:'L0 基础认知',L1:'L1 长期认知',L2:'L2 参考记忆',temporary:'临时认知',needs:'信息需求',automatic:'自动认知'};
+const cognitionHints={L0:'用户设定的基础认知，供交流模型使用；程序基础约定仍保留。',L1:'长期背景，供交流模型与认知整理使用。',L2:'参考资料，由千问按需筛选，不默认全部传给 DS。',temporary:'你补充的临时背景，与自动认知独立存在，清空即可停止使用。',needs:'你建议模型关注的信息，不会直接触发工具或替代权限判断。'};
+function cognitionTime(t){return typeof t==='number'?new Date(t*1000).toLocaleString('zh-CN'):'时间未知';}
+function cognitionStatus(c){return '有效 '+(c?.valid||0)+' · 未确认 '+(c?.uncertain||0)+' · 格式无效 '+(c?.invalid||0)+' · 进行中 '+(c?.pending||0);}
+function renderCognition(){
+ const host=$('cognition-body'),tabs=$('cognition-tabs');host.replaceChildren();tabs.replaceChildren();cognitionDraft=null;
+ if(!cognitionData){host.textContent='暂无数据';return;}
+ for(const [key,label] of Object.entries(cognitionNames)){
+  const b=smallButton(label,()=>{if(cognitionDraft&&cognitionDraft.input.value!==cognitionDraft.original&&!confirm('放弃尚未保存的修改？'))return;cognitionTab=key;renderCognition();});
+  if(key===cognitionTab)b.className='active';tabs.append(b);
+ }
+ if(cognitionTab==='automatic'){
+  const meta=document.createElement('div');meta.className='cognition-meta';meta.textContent=cognitionStatus(cognitionData.automatic.counts);host.append(meta);
+  if(cognitionData.selected){const el=document.createElement('div');el.className='cognition-card';el.textContent='当前生效的自动筛选认知：\n'+cognitionData.selected.body;host.append(el);}
+  for(const n of cognitionData.automatic.recent){
+   const card=document.createElement('div');card.className='cognition-card';
+   const title=document.createElement('strong');title.textContent=n.provider+' · '+({valid:'有效',invalid:'格式无效',uncertain:'未确认',pending:'进行中'}[n.status]||n.status);
+   const stamp=document.createElement('div');stamp.className='cognition-meta';stamp.textContent=cognitionTime(n.created)+' · 来源轮次 '+n.turn.slice(0,8);
+   card.append(title,stamp);
+   if(n.note){const p=document.createElement('p');p.textContent=n.note.body;card.append(p);if(n.note.chat_context){const sub=document.createElement('p');sub.textContent='筛选认知：'+n.note.chat_context;card.append(sub);}
+    card.append(smallButton('补充或修正',()=>{cognitionTab='temporary';renderCognition();const input=cognitionDraft.input;input.value=(input.value?input.value+'\n\n':'')+'关于 '+n.turn.slice(0,8)+' 的补充：';input.focus();}));}
+   host.append(card);
+  }
+  if(!cognitionData.automatic.recent.length)host.append(document.createTextNode('暂无自动认知调用记录。'));
+  return;
+ }
+ const item=cognitionData.manual[cognitionTab],name=cognitionTab;
+ const hint=document.createElement('div');hint.className='cognition-meta';hint.textContent=cognitionHints[name];
+ const meta=document.createElement('div');meta.className='cognition-meta';meta.textContent='手动认知 · 版本 '+item.revision+' · '+cognitionTime(item.created);
+ const input=document.createElement('textarea');input.value=item.body;input.maxLength=item.limit;input.setAttribute('aria-label',cognitionNames[name]);input.placeholder='输入认知内容…';
+ cognitionDraft={input,original:item.body};
+ const actions=document.createElement('div');actions.className='cognition-actions';
+ const save=smallButton('保存修改',async()=>{save.disabled=true;try{await api('/api/layers',{layer:name,body:input.value,revision:item.revision});cognitionData=await api('/api/cognition/manage');renderCognition();$('cognition-status').textContent='已保存，新认知版本已生效';}catch(e){$('cognition-status').textContent='未保存：'+e.message+'。可关闭后重新打开读取最新版本。';}finally{save.disabled=false;}});
+ save.className='primary';
+ const clear=smallButton('清空草稿',()=>{input.value='';input.focus();});
+ actions.append(save,clear);
+ const versions=document.createElement('select');versions.setAttribute('aria-label','历史版本');versions.append(new Option('选择历史版本',''));
+ for(const v of item.history)versions.append(new Option('版本 '+v.revision+' · '+cognitionTime(v.created),String(v.revision)));
+ actions.append(versions,smallButton('载入旧版本',()=>{const v=item.history.find(x=>String(x.revision)===versions.value);if(v){input.value=v.body;$('cognition-status').textContent='已载入草稿，保存后创建新版本。';}}));
+ host.append(hint,meta,input,actions);
+}
+async function openCognition(){
+ try{cognitionData=await api('/api/cognition/manage');$('cognition-status').textContent='';renderCognition();$('cognition-dialog').showModal();}catch(e){status(e.message);}
+}
+$('feedback-manage').onclick=()=>{$('feedback-dialog').close();openCognition();};
+$('cognition-close').onclick=()=>{if(cognitionDraft&&cognitionDraft.input.value!==cognitionDraft.original&&!confirm('放弃尚未保存的修改？'))return;$('cognition-dialog').close();};
+$('cognition-dialog').addEventListener('cancel',e=>{if(cognitionDraft&&cognitionDraft.input.value!==cognitionDraft.original&&!confirm('放弃尚未保存的修改？'))e.preventDefault();});
+function showFeedback(data){const notes=data.perspectives||(data.note?[data.note]:[]);const host=$('feedback-note');host.replaceChildren();if(!notes.length){host.textContent='暂无有效自动认知。'+(data.activity?'\n'+cognitionStatus(data.activity.counts):'');}for(const n of notes){const section=document.createElement('section');section.style.margin='12px 0';const title=document.createElement('strong');title.textContent=n.provider;const body=document.createElement('div');body.textContent=n.body;body.style.marginTop='4px';const source=document.createElement('small');source.textContent='来源轮次：'+n.turn.slice(0,8);section.append(title,body,source);if(n.internal_state){const panel=document.createElement('div');panel.className='state-preview';panel.style.cssText='background:#f6f7fa;border-radius:12px;padding:10px;margin:8px 0';const head=document.createElement('strong');head.textContent='推断的内部状态';panel.append(head);for(const [k,v] of Object.entries(n.internal_state.properties)){const line=document.createElement('div');line.textContent=k+'：'+(typeof v==='string'?v:JSON.stringify(v));panel.append(line);}if(n.internal_state.body){const desc=document.createElement('div');desc.textContent=n.internal_state.body;panel.append(desc);}const from=document.createElement('small');from.textContent='状态来源轮次：'+n.internal_state.turn.slice(0,8);panel.append(from);section.append(panel);}host.append(section);}$('feedback-source').textContent=notes.length?'判断保留来源，按证据轮次更新。':'';}
 $('feedback').onclick=async()=>{if(busy)return;try{const x=await api('/api/feedback');showFeedback(x);$('feedback-status').textContent='';controls();$('feedback-dialog').showModal();}catch(e){status(e.message);}};
 $('feedback-close').onclick=()=>$('feedback-dialog').close();
 let configRows={};
