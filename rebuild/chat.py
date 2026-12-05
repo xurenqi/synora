@@ -396,15 +396,18 @@ class Chat:
                 evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
             event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
             db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
+            dispatch={"kind":"legacy"}
             try:
-                ace.predict(db,owner,request_id,prompt)
+                prediction=ace.predict(db,owner,request_id,prompt)
+                if self.independent_environment:
+                    dispatch=ace.choose_dispatch(db,owner,request_id,prediction,cognition_available=selector in runtime.providers)
             except Exception as exc:
-                logging.getLogger(__name__).warning("ACE shadow prediction skipped: %s",type(exc).__name__)
+                logging.getLogger(__name__).warning("ACE prediction skipped: %s",type(exc).__name__)
         had_demand=False
         try:
             if self.independent_environment:
                 tools=cognition.available_tools(self.store,owner,self.cognitive_tools)
-                answer,had_demand=asyncio.run(cognition.dialogue(runtime,owner,event,provider,messages,model_prompt,tools,selector=selector,prompts=prompts))
+                answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":selected,"recall":remembered}))
             else:
                 reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
                 answer=reply.text
@@ -422,6 +425,11 @@ class Chat:
                 logging.getLogger(__name__).warning("ACE teaching receipt skipped: %s",type(exc).__name__)
         if self.automatic_feedback and not had_demand:
             self._automatic_feedback(owner,session,request_id,provider,prompt,event,evidence,runtime,selector,prompts)
+        if self.independent_environment:
+            try:
+                ace.maybe_train(self.store,owner)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("ACE auto training skipped: %s",type(exc).__name__)
         return {"state":"done","answer":answer}
 
     def _completion(self,db,owner,event,state):
@@ -514,6 +522,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                     raise ValueError("invalid body")
                 if path=="/api/settings" and settings is not None:
                     return response("200 OK",settings.update(body,chat))
+                if path=="/api/ace/settings":
+                    return response("200 OK",ace.save_settings(chat.store,owner,body["mode"],body.get("forced"),body["auto_train"]))
                 if path=="/api/ace/route":
                     return response("200 OK",ace.save_route(chat.store,owner,body["id"],body["name"],body["steps"],body["revision"]))
                 if path=="/api/ace/correct":
