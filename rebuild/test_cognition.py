@@ -5,7 +5,7 @@ import uuid
 from unittest.mock import patch, AsyncMock
 
 from rebuild.chat import Chat
-from rebuild import cognition, mcp_lookup
+from rebuild import cognition, mcp_lookup, ace
 from synora.runtime import Reply
 
 
@@ -135,6 +135,8 @@ class CognitionTests(unittest.TestCase):
             ds=Sequence("DeepSeek","我想知道你喜欢什么。")
             q=Sequence("Qwen",'{"thought":"","need":"","reply":"我想知道你喜欢什么。"}')
             chat=Chat(root,[ds,q],independent_environment=True)
+            # These assertions exercise the retained legacy classifier in shadow mode.
+            ace.save_settings(chat.store,"owner","shadow",None,False)
             sid=chat.create("owner")
             self.assertEqual(chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","聊会天")["answer"],"我想知道你喜欢什么。")
             self.assertEqual(len(ds.requests),1)
@@ -151,6 +153,8 @@ class CognitionTests(unittest.TestCase):
                 calls.append(args)
                 return {"weather":"rain"}
             chat=Chat(root,[ds,q],independent_environment=True,cognitive_tools={"weather":("天气查询",weather)})
+            # These assertions exercise the retained legacy classifier in shadow mode.
+            ace.save_settings(chat.store,"owner","shadow",None,False)
             sid=chat.create("owner")
             self.assertEqual(chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","北京明天会下雨吗")["answer"],"明天有雨。")
             self.assertEqual(calls,[{"city":"北京"}])
@@ -165,6 +169,8 @@ class CognitionTests(unittest.TestCase):
                 ds=Sequence("DeepSeek",draft,"我不确定。")
                 q=Sequence("Qwen",json.dumps({"thought":"","need":"","reply":proposed}))
                 chat=Chat(root,[ds,q],independent_environment=True)
+                # These assertions exercise the retained legacy classifier in shadow mode.
+                ace.save_settings(chat.store,"owner","shadow",None,False)
                 sid=chat.create("owner")
                 self.assertEqual(chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","继续")["answer"],"我不确定。")
 
