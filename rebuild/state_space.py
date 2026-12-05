@@ -9,6 +9,7 @@ import json
 import math
 import time
 from synora.store import Conflict, encode
+from . import state_dynamics as dynamics
 
 MAX_CONTENT = 1000
 SOURCES = ("simulated", "user_reported", "inferred")
@@ -34,7 +35,7 @@ def validate(blocks):
         raise ValueError("invalid state blocks")
     names = set()
     for b in blocks:
-        if not isinstance(b, dict) or not {"name", "source", "properties", "body"} <= set(b) or set(b) - {"name", "source", "properties", "body", "frequency", "body_frequency"}:
+        if not isinstance(b, dict) or not {"name", "source", "properties", "body"} <= set(b) or set(b) - {"name", "source", "properties", "body", "frequency", "body_frequency", "rules"}:
             raise ValueError("invalid state block")
         name, source, props, body = b["name"], b["source"], b["properties"], b["body"]
         if not isinstance(name, str) or not name.strip() or len(name) > 60 or name in names:
@@ -51,10 +52,15 @@ def validate(blocks):
             raise ValueError("invalid property frequency")
         if b.get("body_frequency", "fast") not in FREQUENCIES:
             raise ValueError("invalid body frequency")
-    payload = encode(blocks)
-    if len(payload) > MAX_CONTENT:
+        rules = b.get("rules", {})
+        if not isinstance(rules, dict) or not all(k in props for k in rules):
+            raise ValueError("invalid property time rules")
+        for key, rule in rules.items():
+            dynamics.validate_rule(b, key, rule)
+    if len(encode([{k:v for k,v in b.items() if k != "rules"} for b in blocks])) > MAX_CONTENT:
         raise ValueError("state exceeds character budget")
-    return payload
+    if len(encode(dynamics.strip_anchors(blocks))) > 5000:
+        raise ValueError("state rule configuration exceeds budget")
 
 
 class StateSpace:
@@ -84,6 +90,10 @@ class StateSpace:
         with self.store.transaction(write=False) as db:
             return self._read(db, owner)
 
+    def live(self, owner):
+        with self.store.transaction(write=False) as db:
+            return dynamics.evaluate(self._read(db, owner), time.time())
+
     def history(self, owner):
         with self.store.transaction(write=False) as db:
             self._read(db, owner)
@@ -93,14 +103,16 @@ class StateSpace:
     def write(self, owner, blocks, revision):
         if type(revision) is not int or revision < 0:
             raise ValueError("invalid state revision")
-        payload = validate(blocks)
+        validate(blocks)
         with self.store.transaction() as db:
             old = self._read(db, owner)
             if old["revision"] != revision:
                 raise Conflict("stale state revision")
+            now = time.time()
+            payload = encode(dynamics.anchor(blocks, old["blocks"], now))
             if encode(old["blocks"]) == payload:
                 return old
-            db.execute("INSERT INTO rebuild_state_revisions VALUES(?,?,?,?)", (owner, revision+1, payload, time.time()))
+            db.execute("INSERT INTO rebuild_state_revisions VALUES(?,?,?,?)", (owner, revision+1, payload, now))
             self.store._event(db, "rebuild.state.changed", {"revision": revision+1}, owner)
             return self._read(db, owner)
 
