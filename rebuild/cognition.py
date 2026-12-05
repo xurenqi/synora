@@ -251,7 +251,10 @@ def judgment_packet(obj,draft):
         return None
     if fmt.explicit_signal(p["context"]) or fmt.explicit_signal(p["need"]): return None
     if p["decision"]=="pass":
-        if not p["reply"] or p["reply"] not in draft or fmt.explicit_signal(p["reply"]) or p["context"] or p["need"]: return None
+        if not p["reply"] or len(p["reply"])>16000 or p["reply"] not in draft[:16000] or fmt.explicit_signal(p["reply"]) or p["context"] or p["need"]: return None
+        if fmt.explicit_signal(draft):
+            parsed=fmt.inspect(draft,packet)
+            if parsed.mode!="structured" or not parsed.reply or p["reply"] not in parsed.reply: return None
     elif p["reply"]: return None
     return p
 
