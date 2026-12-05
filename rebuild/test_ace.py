@@ -78,3 +78,22 @@ class AceTests(unittest.TestCase):
             self.assertEqual(ace.view(chat.store,owner)["predictions"][0]["scores"],{})
             self.assertEqual(len(ds.requests),16)
             self.assertEqual(ace.view(chat.store,"other")["versions"],[])
+
+    def test_each_cognitive_call_can_teach_without_added_api_calls(self):
+        for disagree in (False,True):
+            with self.subTest(disagree=disagree), tempfile.TemporaryDirectory() as root:
+                ds=Sequence("DeepSeek","我想查一下资料。","我查到了。")
+                q=Sequence("Qwen",'{"thought":"","need":"查资料","reply":"","ace_route":"C"}',
+                    '{"allow":true,"tool":"lookup","args":{},"ace_route":"C"}',
+                    json.dumps({"usable":True,"context":"资料存在","ace_route":"B" if disagree else "C"},ensure_ascii=False))
+                async def lookup(args): return {"available":True}
+                chat=Chat(root,[ds,q],independent_environment=True,cognitive_tools={"lookup":("资料查询",lookup)})
+                session=chat.create("a");turn=uuid.uuid4().hex
+                self.assertEqual(chat.send("a",session,turn,"DeepSeek","还有资料吗")["answer"],"我查到了。")
+                self.assertEqual((len(ds.requests),len(q.requests)),(2,3))
+                for req in q.requests:
+                    self.assertIn("ace_route",req[0]["content"])
+                v=ace.view(chat.store,"a")
+                self.assertEqual(sum(a["count"] for a in v["advice"]),3)
+                self.assertEqual(v["sample_count"],0 if disagree else 1)
+                if not disagree: self.assertEqual(v["samples"][0]["route"],"C")
