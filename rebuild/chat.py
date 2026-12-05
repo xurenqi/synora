@@ -43,6 +43,9 @@ class Chat:
             db.execute("""CREATE TABLE IF NOT EXISTS rebuild_sessions(
                 id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,
                 created REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS rebuild_session_options(
+                session TEXT PRIMARY KEY REFERENCES rebuild_sessions(id),
+                pinned_at REAL, archived_at REAL)""")
             db.execute("""CREATE TABLE IF NOT EXISTS rebuild_turns(
                 id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES rebuild_sessions(id),
                 event INTEGER NOT NULL REFERENCES events(seq), provider TEXT NOT NULL,
@@ -82,7 +85,44 @@ class Chat:
         if not owner:
             raise PermissionError("authentication required")
         with self.store.transaction(write=False) as db:
-            return [dict(r) for r in db.execute("SELECT id,title,created FROM rebuild_sessions WHERE owner=? ORDER BY created DESC LIMIT 100",(owner,))]
+            return [dict(r) for r in db.execute("""SELECT s.id,s.title,s.created,
+                o.pinned_at,o.archived_at FROM rebuild_sessions s
+                LEFT JOIN rebuild_session_options o ON o.session=s.id
+                WHERE s.owner=? ORDER BY (o.archived_at IS NOT NULL),
+                (o.pinned_at IS NULL),o.pinned_at DESC,s.created DESC""",(owner,))]
+
+    def update_session(self, owner, session, action, value=None):
+        """Only mutate the selected owner's session metadata; never delete messages."""
+        if not isinstance(session,str) or not ID.fullmatch(session):
+            raise KeyError("conversation not found")
+        if action not in ("rename","pin","archive"):
+            raise ValueError("invalid session action")
+        if action=="rename":
+            if not isinstance(value,str) or not value.strip() or len(value.strip())>100:
+                raise ValueError("invalid title")
+            value=value.strip()
+        elif type(value) is not bool:
+            raise ValueError("invalid session option")
+        lock=self._session_lock(session)
+        try:
+            lock.acquire()
+        except Timeout:
+            raise Conflict("conversation has a live turn") from None
+        try:
+            with self.store.transaction() as db:
+                self._owner(db,owner,session)
+                if action=="rename":
+                    db.execute("UPDATE rebuild_sessions SET title=? WHERE id=? AND owner=?",(value,session,owner))
+                else:
+                    db.execute("INSERT OR IGNORE INTO rebuild_session_options(session) VALUES(?)",(session,))
+                    now=time.time() if value else None
+                    if action=="pin":
+                        db.execute("UPDATE rebuild_session_options SET pinned_at=? WHERE session=?",(now,session))
+                    else:
+                        db.execute("UPDATE rebuild_session_options SET archived_at=? WHERE session=?",(now,session))
+        finally:
+            lock.release()
+        return {"sessions":self.sessions(owner)}
 
     def _session_lock(self, session):
         if not isinstance(session,str) or not ID.fullmatch(session):
@@ -387,6 +427,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                     return response("200 OK",chat.layers.write(owner,body["layer"],body["body"],body["revision"]))
                 if path=="/api/sessions":
                     return response("201 Created",{"id":chat.create(owner,body.get("title","新对话"))})
+                if path=="/api/sessions/update":
+                    return response("200 OK",chat.update_session(owner,body["session"],body["action"],body.get("value")))
                 if path=="/api/send":
                     if settings is not None:
                         chat.configure(settings.providers())
