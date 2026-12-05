@@ -51,6 +51,14 @@ def snapshot(chat,owner,session,turn):
             WHERE c.event_seq=? ORDER BY c.created,c.slot""",(event,)).fetchall()
         stages=[]
         usages=[]
+        prepared={}
+        for r in db.execute("""SELECT payload FROM events WHERE actor=?
+            AND topic='rebuild.cognition.prompt.used' AND json_extract(payload,'$.chat_event')=?
+            ORDER BY seq""",(owner,event)):
+            p=obj(r["payload"])
+            key=(p.get("provider"),p.get("slot"))
+            if key not in prepared and isinstance(p.get("instruction"),str):
+                prepared[key]={"instruction":p["instruction"],"context":p.get("context")}
         for c in calls:
             if c["slot"] not in SLOTS:
                 continue
@@ -58,7 +66,8 @@ def snapshot(chat,owner,session,turn):
             usages.append(usage)
             stages.append({"kind":"model","key":c["provider"]+":"+c["slot"],
                 "label":SLOTS[c["slot"]],"provider":c["provider"],"status":c["status"],
-                "started":c["created"],"finished":c["finished"],"elapsed":c["elapsed"],"usage":usage})
+                "started":c["created"],"finished":c["finished"],"elapsed":c["elapsed"],"usage":usage,
+                "cognition_prompt":prepared.get((c["provider"],c["slot"]))})
         # Filter by both the owner and the exact parent event. Only project known fields.
         events=db.execute("""SELECT seq,topic,payload,created FROM events
             WHERE actor=? AND topic IN (
