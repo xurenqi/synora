@@ -302,7 +302,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
     if kind=="preflight":
         try:
             p=preflight_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,_messages(
-                cp.text(prompts,"preflight"),{"user_message":prompt,"recent_context":recent,
+                cp.text(prompts,"preflight"),{"user_message":prompt,"recent_context":messages[:-1],
                     "known_context":known_context or {}}),event_seq=event,slot="rebuild-cognition-preflight")).text))
         except Exception:
             p=None
@@ -319,7 +319,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
         try:
             p=judgment_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,_messages(
-                cp.text(prompts,"judge"),{"user_message":prompt,"recent_context":recent,"my_draft":first.text[:16000]}),
+                cp.text(prompts,"judge"),{"user_message":prompt,"recent_context":messages[:-1],"my_draft":first.text[:16000]}),
                 event_seq=event,slot="rebuild-cognition-judge")).text),first.text)
         except Exception:
             p=None
