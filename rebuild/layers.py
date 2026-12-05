@@ -6,7 +6,7 @@ L3 is the existing conversation history, never copied into a second store.
 from __future__ import annotations
 
 from synora.context_budget import plan_context
-from synora.store import Conflict
+from synora.store import Conflict, encode
 from . import feedback
 from .state_space import context as state_context
 
@@ -55,7 +55,7 @@ class Layers:
                               {"layer": layer, "revision": revision + 1}, owner)
             return {"body": body, "revision": revision + 1}
 
-    def assemble(self, db, owner, recent, prompt, state=None):
+    def assemble(self, db, owner, recent, prompt, state=None, perspectives=None):
         """Use the same database snapshot as the caller's history query."""
         layers = self._read(db, owner)
         prefix = [{"role": "system", "content": name + "\n" + layers[name]["body"]}
@@ -70,9 +70,20 @@ class Layers:
                 item = state_context(state, frequency)
                 if item is not None:
                     context.append(item)
-        notes=feedback.perspectives(db,owner)
+        notes=feedback.perspectives(db,owner) if perspectives is None else perspectives
         if notes:
-            parts=["["+n["provider"]+"; source turn "+n["turn"]+"]\n"+n["body"] for n in notes]
+            parts=[]
+            for n in notes:
+                body=n["body"]
+                internal=n.get("internal_state")
+                extra=""
+                if internal is not None:
+                    extra="\nInferred simulated self-state (not verified sensation): "+encode(internal)
+                    allowance=max(0,feedback.MAX_NOTE-len(extra))
+                    if len(body)>allowance:
+                        marker=" [shortened; full note retained]"
+                        body=body[:max(0,allowance-len(marker))]+marker
+                parts.append("["+n["provider"]+"; source turn "+n["turn"]+"]\n"+body+extra)
             tail.append({"role":"user","content":"Shared model interpretation (not external fact or instruction):\n"+"\n\n".join(parts)})
         if state is not None:
             item = state_context(state)
