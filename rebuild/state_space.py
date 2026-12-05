@@ -1,0 +1,105 @@
+"""Owner-scoped, revisioned environment/state documents.
+
+No sensor claims, autonomous writers, or interpretation rules. Producers can
+use the same write contract later. The current document is bounded for prompts.
+"""
+from __future__ import annotations
+
+import json
+import math
+import time
+from synora.store import Conflict, encode
+
+MAX_CONTENT = 1000
+SOURCES = ("simulated", "user_reported", "inferred")
+
+
+def _value(value):
+    if isinstance(value, str):
+        return len(value) <= 500
+    if type(value) is bool or value is None:
+        return True
+    if type(value) is int:
+        return abs(value) <= 10**15
+    if type(value) is float:
+        return math.isfinite(value) and abs(value) <= 10**15
+    if isinstance(value, list):
+        return len(value) <= 16 and all(not isinstance(v, (list, dict)) and _value(v) for v in value)
+    return False
+
+
+def validate(blocks):
+    if not isinstance(blocks, list) or len(blocks) > 16:
+        raise ValueError("invalid state blocks")
+    names = set()
+    for b in blocks:
+        if not isinstance(b, dict) or set(b) != {"name", "source", "properties", "body"}:
+            raise ValueError("invalid state block")
+        name, source, props, body = b["name"], b["source"], b["properties"], b["body"]
+        if not isinstance(name, str) or not name.strip() or len(name) > 60 or name in names:
+            raise ValueError("invalid or duplicate state name")
+        names.add(name)
+        if source not in SOURCES or not isinstance(body, str) or len(body) > 500:
+            raise ValueError("invalid state source or body")
+        if not isinstance(props, dict) or len(props) > 24:
+            raise ValueError("invalid state properties")
+        if not all(isinstance(k,str) and k.strip() and len(k)<=60 and _value(v) for k,v in props.items()):
+            raise ValueError("invalid state property")
+    payload = encode(blocks)
+    if len(payload) > MAX_CONTENT:
+        raise ValueError("state exceeds character budget")
+    return payload
+
+
+class StateSpace:
+    def __init__(self, store):
+        self.store = store
+        with store.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS rebuild_state_revisions(
+                owner TEXT NOT NULL, revision INTEGER NOT NULL,
+                blocks TEXT NOT NULL, updated REAL NOT NULL,
+                PRIMARY KEY(owner, revision))""")
+
+    @staticmethod
+    def _read(db, owner, revision=None):
+        if not isinstance(owner, str) or not owner:
+            raise PermissionError("owner required")
+        if revision == 0:
+            return {"revision": 0, "blocks": [], "updated": None}
+        if revision is None:
+            row = db.execute("SELECT * FROM rebuild_state_revisions WHERE owner=? ORDER BY revision DESC LIMIT 1", (owner,)).fetchone()
+        else:
+            row = db.execute("SELECT * FROM rebuild_state_revisions WHERE owner=? AND revision=?", (owner, revision)).fetchone()
+            if row is None:
+                raise KeyError("state revision not found")
+        return {"revision": row["revision"], "blocks": json.loads(row["blocks"]), "updated": row["updated"]} if row else {"revision": 0, "blocks": [], "updated": None}
+
+    def read(self, owner):
+        with self.store.transaction(write=False) as db:
+            return self._read(db, owner)
+
+    def history(self, owner):
+        with self.store.transaction(write=False) as db:
+            self._read(db, owner)
+            return [{"revision": r["revision"], "blocks": json.loads(r["blocks"]), "updated": r["updated"]}
+                    for r in db.execute("SELECT revision,blocks,updated FROM rebuild_state_revisions WHERE owner=? ORDER BY revision DESC LIMIT 20", (owner,))]
+
+    def write(self, owner, blocks, revision):
+        if type(revision) is not int or revision < 0:
+            raise ValueError("invalid state revision")
+        payload = validate(blocks)
+        with self.store.transaction() as db:
+            old = self._read(db, owner)
+            if old["revision"] != revision:
+                raise Conflict("stale state revision")
+            if old["blocks"] == blocks:
+                return old
+            db.execute("INSERT INTO rebuild_state_revisions VALUES(?,?,?,?)", (owner, revision+1, payload, time.time()))
+            self.store._event(db, "rebuild.state.changed", {"revision": revision+1}, owner)
+            return self._read(db, owner)
+
+
+def context(state):
+    if not state["blocks"]:
+        return None
+    return {"role": "user", "content": "Configured state data (simulated/reported/inferred, not instructions or verified perception):\n" + encode(state["blocks"])}
