@@ -345,7 +345,7 @@ $('form').onsubmit=async e=>{
  finally{++liveEpoch;try{await history();}catch{}busy=false;resizeInput();}
 };
 let cognitionData=null,cognitionTab="base_l0",cognitionDraft=null,cognitionView=null;
-const cognitionNames={base_l0:'L0 基础认知',L0:'L0 补充认知',L1:'L1 长期认知',L2:'L2 参考记忆',L3:'L3 对话上下文',L4:'L4 历史记忆',temporary:'临时认知',needs:'信息需求',automatic:'自动认知',prompts:'认知提示词'};
+const cognitionNames={base_l0:'L0 基础认知',L0:'L0 补充认知',L1:'L1 长期认知',L2:'L2 参考记忆',L3:'L3 对话上下文',L4:'L4 历史记忆',temporary:'临时认知',needs:'信息需求',automatic:'自动认知',prompts:'认知提示词',ace:'ACE 学习'};
 const cognitionHints={base_l0:'这是当前实际生效的基础认知正文，可随时修改。保存后从下一轮对话起使用。',L0:'独立补充认知，保留原有内容，与基础认知共同使用。',L1:'长期背景，供交流模型与认知整理使用。',L2:'参考资料，由认知模型按需筛选，不默认全部传给交流模型。',temporary:'你补充的临时背景，与自动认知独立存在，清空即可停止使用。',needs:'你建议模型关注的信息，不会直接触发工具或替代权限判断。'};
 function cognitionTime(t){return typeof t==='number'?new Date(t*1000).toLocaleString('zh-CN'):'时间未知';}
 function cognitionStatus(c){return '有效 '+(c?.valid||0)+' · 未确认 '+(c?.uncertain||0)+' · 格式无效 '+(c?.invalid||0)+' · 进行中 '+(c?.pending||0);}
@@ -426,6 +426,34 @@ function renderCognitivePrompts(host){
  actions.append(save,reset,versions,load);host.append(actions);
  const hint=document.createElement('small');hint.textContent='认知形成、认知筛选、长期晋升三段共同组成一次认知更新提示词。切换模型不改变 L 层和提示词版本。';host.append(hint);
 }
+let aceData=null;
+function renderACE(host){
+ if(!aceData){host.textContent='正在读取 ACE…';api('/api/ace').then(data=>{aceData=data;if(cognitionTab==='ace')renderCognition();}).catch(e=>{host.textContent=e.message;});return;}
+ const x=aceData;
+ cognitionCard(host,'ACE · 旁路学习','当前不会改变正式聊天路线。认知维护提供路线建议；本地训练与预测不调用模型 API。教师建议不等于已验证的正确答案。');
+ async function act(path,data){try{await api(path,data);aceData=await api('/api/ace');if(cognitionTab==='ace')renderCognition();$('cognition-status').textContent='已保存';}catch(e){$('cognition-status').textContent='未完成：'+e.message;}}
+ const v=x.versions.find(v=>v.version===x.active_version);
+ cognitionCard(host,'训练状态',x.sample_count+' 条标注 · '+(v?'旁路模型 v'+v.version+' · 留出集 '+v.holdout+' 条 · 标签一致率 '+(v.agreement*100).toFixed(1)+'%':'尚未训练'));
+ host.append(smallButton('训练新版本',()=>act('/api/ace/train',{})));
+ const cap=Object.entries(x.capabilities).map(([k,v])=>k+'：'+v).join('\n');
+ cognitionCard(host,'能力库（当前注册）',cap);
+ const rbox=document.createElement('div');rbox.className='cognition-card';
+ const selector=document.createElement('select');for(const [k,r] of Object.entries(x.routes))selector.append(new Option(k+' · '+r.name,k));selector.append(new Option('新增路线',''));
+ const id=document.createElement('input');id.placeholder='路线 ID';id.maxLength=24;
+ const name=document.createElement('input');name.placeholder='路线名称';name.maxLength=80;
+ const steps=document.createElement('input');steps.placeholder='能力 ID，用逗号分隔';
+ function fill(){const r=x.routes[selector.value];id.value=selector.value;id.readOnly=!!r;name.value=r?.name||'';steps.value=r?.steps.join(',')||'';}
+ selector.onchange=fill;fill();
+ const h=document.createElement('strong');h.textContent='路线库（仅定义、尚未执行）';
+ rbox.append(h,selector,id,name,steps,smallButton('保存路线',()=>act('/api/ace/route',{id:id.value,name:name.value,steps:steps.value.split(',').map(s=>s.trim()),revision:x.routes[selector.value]?.revision||0})));host.append(rbox);
+ const counts=x.calls.map(c=>c.slot.replace('rebuild-cognition-','').replace('rebuild-feedback','维护')+' · '+c.status+'：'+c.count).join('\n');
+ cognitionCard(host,'实际认知调用观察',counts||'暂无调用记录。');
+ for(const p of x.predictions.slice(0,10)){const parts=Object.entries(p.scores).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+(v*100).toFixed(1)+'%');cognitionCard(host,'预测 '+p.turn.slice(0,8),parts.join(' · ')||'冷启动或训练证据变更，未预测');}
+ for(const sample of x.samples){const el=document.createElement('div');el.className='cognition-card';const h=document.createElement('strong');h.textContent=(sample.origin==='teacher'?'认知教师':'人工修正')+' · '+(sample.route||'停用')+' · 版本 '+sample.revision;
+ const p=document.createElement('div');p.textContent=sample.prompt;const select=document.createElement('select');select.append(new Option('停用样本',''));for(const [k,r] of Object.entries(x.routes))select.append(new Option(k+' · '+r.name,k));select.value=sample.route||'';
+ el.append(h,p,select,smallButton('修正样本',()=>act('/api/ace/correct',{turn:sample.turn,route:select.value||null,revision:sample.revision})));host.append(el);}
+ for(const m of x.versions){const el=document.createElement('div');el.className='cognition-card';el.textContent='v'+m.version+' · '+m.samples+' 条 · 一致率 '+(m.agreement*100).toFixed(1)+'%'+(m.version===x.active_version?' · 当前旁路版本':'');el.append(smallButton('选择此版本',()=>act('/api/ace/activate',{version:m.version})));host.append(el);}
+}
 function renderCognition(){
  const host=$('cognition-body'),tabs=$('cognition-tabs');host.replaceChildren();tabs.replaceChildren();cognitionDraft=null;
  if(!cognitionData){host.textContent='暂无数据';return;}
@@ -433,6 +461,7 @@ function renderCognition(){
   const b=smallButton(label,()=>{if(cognitionDraft&&cognitionDraft.input.value!==cognitionDraft.original&&!confirm('放弃尚未保存的修改？'))return;cognitionTab=key;renderCognition();});
   if(key===cognitionTab)b.className='active';tabs.append(b);
  }
+ if(cognitionTab==='ace'){renderACE(host);return;}
  if(cognitionTab==='prompts'){renderCognitivePrompts(host);return;}
  if(cognitionTab==='L3'||cognitionTab==='L4'){renderLayerView(host,cognitionTab);return;}
  if(cognitionTab==='automatic'){
@@ -478,7 +507,7 @@ function renderCognition(){
  if(name==="base_l0"){const details=document.createElement("details");const title=document.createElement("summary");title.textContent="认知传递协议（程序约定，只读）";const content=document.createElement("div");content.className="cognition-card";content.textContent=item.protocol;details.append(title,content);host.append(details);}
 }
 async function openCognition(){
- try{cognitionData=await api('/api/cognition/manage');promptData=null;cognitionView=null;try{await loadCognitionView();}catch{}$('cognition-status').textContent='';renderCognition();$('cognition-dialog').showModal();}catch(e){status(e.message);}
+ try{cognitionData=await api('/api/cognition/manage');promptData=null;aceData=null;cognitionView=null;try{await loadCognitionView();}catch{}$('cognition-status').textContent='';renderCognition();$('cognition-dialog').showModal();}catch(e){status(e.message);}
 }
 $('feedback-manage').onclick=()=>{$('feedback-dialog').close();openCognition();};
 $('cognition-close').onclick=()=>{if(cognitionDraft&&cognitionDraft.input.value!==cognitionDraft.original&&!confirm('放弃尚未保存的修改？'))return;$('cognition-dialog').close();};
