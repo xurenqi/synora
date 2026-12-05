@@ -60,7 +60,7 @@ def choose(db, owner, state, perspectives, now, request_id):
         FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
         JOIN rebuild_sessions s ON s.id=t.session
         JOIN events e ON e.seq=t.event
-        WHERE s.owner=? AND t.state='done' AND c.slot=? AND c.status='done'
+        WHERE s.owner=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so WHERE so.session=s.id AND so.deleted_at IS NOT NULL) AND t.state='done' AND c.slot=? AND c.status='done'
           AND t.created<=? AND c.created<=?
         ORDER BY t.event DESC,c.provider LIMIT ?""",(owner,feedback.SLOT,now-MIN_AGE,now-MIN_AGE,MAX_CANDIDATES))
     matches=[]
