@@ -1,0 +1,21 @@
+name: Rebuild MCP transport
+on:
+  push:
+    branches: [development/rebuild-v1]
+    paths:
+      - 'rebuild/mcp_*.py'
+      - 'rebuild/test_mcp_*.py'
+      - 'rebuild/requirements-mcp.txt'
+      - '.github/workflows/rebuild-mcp.yml'
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r rebuild/requirements-mcp.txt
+      - run: python -m unittest rebuild.test_mcp_tools rebuild.test_mcp_host -v
