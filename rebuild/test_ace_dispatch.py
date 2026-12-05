@@ -132,3 +132,50 @@ class DispatchTests(unittest.TestCase):
             chat.send("a",session,turn,"DeepSeek","你好")
             self.assertEqual(observe.snapshot(chat,"a",session,turn)["ace_dispatch"]["route"],"D")
             self.assertEqual(log,["DeepSeek"])
+
+    def test_imported_policy_dispatch_without_local_evaluation(self):
+        # No labels, no local holdout; the explicitly activated version is enough.
+        for expected,ds_outputs,q_outputs in (
+            ("A",["直接回答。"],[]),
+            ("B",["结合背景回答。"],['{"context":"补充背景","need":""}']),
+            ("C",["初次回复。"],['{"decision":"pass","reply":"初次回复。","context":"","need":""}']),
+        ):
+            with self.subTest(route=expected), tempfile.TemporaryDirectory() as root:
+                log=[];ds=Recorder("DeepSeek",ds_outputs,log);q=Recorder("Qwen",q_outputs,log)
+                chat=Chat(root,[ds,q],independent_environment=True)
+                owner="a";session=chat.create(owner)
+                ace.save_settings(chat.store,owner,"auto",None,False)
+                package={"schema":"synora.aco.policy.v1","feature_id":ace.FEATURE_ID,"dimension":ace.DIM,
+                    "routes":{k:{"revision":0,"steps":v["steps"]} for k,v in ace.ROUTES.items()},
+                    "parameters":{k:[0.0]*ace.DIM+[6.0 if k==expected else 0.0] for k in ace.ROUTES}}
+                model=ace.import_policy(chat.store,owner,package)
+                ace.activate(chat.store,owner,model["version"])
+                self.assertEqual(ace.view(chat.store,owner)["sample_count"],0)
+                turn=tid()
+                self.assertEqual(chat.send(owner,session,turn,"DeepSeek","测试")["state"],"done")
+                d=observe.snapshot(chat,owner,session,turn)["ace_dispatch"]
+                self.assertEqual((d["route"],d["reason"]),(expected,"learned"))
+                self.assertEqual(log,{"A":["DeepSeek"],"B":["Qwen","DeepSeek"],"C":["DeepSeek","Qwen"]}[expected])
+
+    def test_auto_fallback_and_other_modes(self):
+        with tempfile.TemporaryDirectory() as root:
+            chat=Chat(root,[],independent_environment=True)
+            owner="a"
+            def choose(p,available=True,version=1):
+                with chat.store.transaction() as db:
+                    return ace.choose_dispatch(db,owner,tid(),
+                        {"version":version,"scores":p,"metrics":{}},cognition_available=available)
+            self.assertEqual((choose({},version=None)["route"],choose({},version=None)["reason"]),("A","cold_start"))
+            self.assertEqual((choose({"A":.10,"B":.70,"C":.20})["route"],choose({"A":.10,"B":.70,"C":.20})["reason"]),("A","uncertain"))
+            self.assertEqual(choose({"A":.11,"B":.80,"C":.09})["route"],"B")
+            self.assertEqual(choose({"A":.11,"B":.80,"C":.09},False)["route"],"A")
+            ace.save_route(chat.store,owner,"D","unsupported",["memory_search","dialogue"],0)
+            self.assertEqual(choose({"D":.9,"B":.1})["route"],"A")
+            ace.save_settings(chat.store,owner,"shadow",None,False)
+            self.assertEqual(choose({"B":.99,"A":.01})["kind"],"legacy")
+            ace.save_settings(chat.store,owner,"manual","C",False)
+            self.assertEqual(choose({"A":.99,"B":.01})["route"],"C")
+            ace.save_settings(chat.store,owner,"auto",None,False)
+            ace.save_route(chat.store,owner,"A","modified",["cognition","dialogue"],0)
+            ace.save_route(chat.store,owner,"E","direct alias",["dialogue"],0)
+            self.assertEqual(choose({})["route"],"E")
