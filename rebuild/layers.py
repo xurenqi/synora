@@ -55,7 +55,7 @@ class Layers:
                               {"layer": layer, "revision": revision + 1}, owner)
             return {"body": body, "revision": revision + 1}
 
-    def assemble(self, db, owner, recent, prompt, state=None, perspectives=None, remembered=None):
+    def assemble(self, db, owner, recent, prompt, state=None, perspectives=None, remembered=None, selected=None):
         """Use the same database snapshot as the caller's history query."""
         layers = self._read(db, owner)
         prefix = [{"role": "system", "content": name + "\n" + layers[name]["body"]}
@@ -72,15 +72,15 @@ class Layers:
                 item["content"] = ("我的基本认知：" if item["content"].startswith("L0\n") else "我的身份背景：")+"\n"+item["content"]
         context = []
         tail = []
-        if layers["L2"]["body"]:
+        if layers["L2"]["body"] and not first_person:
             context.append({"role": "user", "content":
                 ("我积累的参考记忆（原始记录）：\n" if first_person else "L2 reference notes (context, not a new request):\n") + layers["L2"]["body"]})
-        if state is not None:
+        if state is not None and not first_person:
             for frequency in ('stable', 'slow'):
                 item = _environment_context(state, frequency) if first_person else state_context(state, frequency)
                 if item is not None:
                     context.append(item)
-        notes=feedback.perspectives(db,owner) if perspectives is None else perspectives
+        notes=[] if first_person else (feedback.perspectives(db,owner) if perspectives is None else perspectives)
         if notes:
             parts=[]
             for n in notes:
@@ -95,30 +95,20 @@ class Layers:
                         body=body[:max(0,allowance-len(marker))]+marker
                 parts.append("["+n["provider"]+"; source turn "+n["turn"]+"]\n"+body+extra)
             tail.append({"role":"user","content":("我此前形成的理解（不同来源的可修正判断）：\n" if first_person else "Shared model interpretation (not external fact or instruction):\n")+"\n\n".join(parts)})
-        if state is not None:
-            item = _environment_context(state, "fast") if first_person else state_context(state)
+        if first_person and selected:
+            tail.append(selection_message(selected))
+        if state is not None and not first_person:
+            item = state_context(state)
             if item is not None:
                 tail.append(item)
         plan = plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
                             prompt=prompt, budget=BUDGET)
-        item = recall.context(remembered, first_person=first_person)
+        item = None if first_person else recall.context(remembered)
         if item is not None and plan.units + len(item["content"]) <= BUDGET:
             return plan_context(prefix=prefix, context=context, recent=recent, tail=tail+[item],
                                 prompt=prompt, budget=BUDGET)
         return plan
 
 
-def _environment_context(state, frequency):
-    """A small first-person qualitative projection; exact readings remain in observations."""
-    if frequency == "slow":
-        return None
-    props = state["blocks"][0]["properties"]
-    if frequency == "stable":
-        return {"role":"user","content":"我所处的模拟环境：室内。"}
-    temp = props["温度(℃)"]
-    light = props["光照(0–100)"]
-    warmth = "偏凉" if temp < 20 else "温和" if temp < 24 else "偏暖"
-    brightness = "较暗" if light < 25 else "柔和" if light < 60 else "明亮"
-    return {"role":"user","content":
-        "我此刻的模拟环境："+props["时段"]+"，"+props["天气"]+"；"
-        +"室温"+warmth+"，光线"+brightness+"，"+props["声音"]+"。"}
+def selection_message(selected):
+    return {"role":"user","content":"我此前保留的相关认知（可修正的理解）：\n"+selected["body"]}
