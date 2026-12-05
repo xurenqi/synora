@@ -88,9 +88,10 @@ function resizeInput(){
  const atBottom=messages.scrollHeight-messages.clientHeight-messages.scrollTop<80;
  const base=parseFloat(getComputedStyle(input).minHeight)||84;
  const viewport=window.visualViewport?.height||window.innerHeight;
- const limit=Math.max(base,Math.floor(viewport*(expandedInput?.60:.40)));
+ const limit=Math.max(base,Math.floor(viewport*(expandedInput ? 0.60 : 0.40)));
+ const floor=expandedInput?Math.max(base,Math.min(220,limit)):base;
  input.style.height='auto';
- const needed=Math.max(base,input.scrollHeight);
+ const needed=Math.max(floor,input.scrollHeight);
  input.style.height=Math.min(needed,limit)+'px';
  input.style.overflowY=needed>limit?'auto':'hidden';
  $('draft-count').textContent=input.value.length?input.value.length.toLocaleString('zh-CN')+' / 8,000':'';
