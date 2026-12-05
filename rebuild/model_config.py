@@ -5,6 +5,7 @@ import os
 import tempfile
 import threading
 from pathlib import Path
+from filelock import FileLock
 from urllib.request import Request, build_opener
 from synora.runtime import CompatibleProvider, NoRedirect, Reply
 
@@ -39,6 +40,11 @@ class ModelConfig:
         self.defaults={p.name:p for p in defaults}
         self.qwen_endpoint=qwen_endpoint
         self.lock=threading.RLock()
+        self.file_lock=FileLock(str(self.root/"model-settings.lock"), timeout=10, mode=0o600)
+        self.data={}
+        self._reload()
+
+    def _reload(self):
         self.data={}
         if self.path.exists():
             if self.path.is_symlink() or self.path.stat().st_mode & 0o077:
@@ -60,6 +66,7 @@ class ModelConfig:
 
     def providers(self):
         with self.lock:
+            self._reload()
             result=[]
             for name in self.NAMES:
                 p=self._provider(name,self.data[name]) if name in self.data else self.defaults.get(name)
@@ -78,7 +85,8 @@ class ModelConfig:
         if not isinstance(body,dict) or body.get("provider") not in self.NAMES or type(body.get("enabled")) is not bool:
             raise ValueError("invalid settings")
         name=body["provider"]
-        with self.lock:
+        with self.lock, self.file_lock:
+            self._reload()
             old=self.data.get(name,{})
             new={"enabled":False}
             if body["enabled"]:
