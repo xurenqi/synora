@@ -14,6 +14,7 @@ from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
 from synora.runtime import Runtime
 from .layers import Layers
+from . import feedback
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -134,6 +135,30 @@ class Chat:
         finally:
             lock.release()
 
+    def reflect(self, owner, session, turn_id, provider):
+        runtime=self.runtime
+        if not isinstance(provider,str) or provider not in runtime.providers:
+            raise ValueError("provider not configured")
+        with self.store.transaction(write=False) as db:
+            self._owner(db,owner,session)
+            turn=db.execute("SELECT * FROM rebuild_turns WHERE id=? AND session=? AND state='done'",
+                            (turn_id,session)).fetchone()
+            if turn is None:
+                raise KeyError("completed turn not found")
+            prior=feedback.existing(db,turn["event"],provider,turn_id)
+            if prior is not None:
+                return prior
+            event=turn["event"]
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.latest(db,owner))
+        try:
+            asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
+        except Conflict:
+            raise
+        except Exception:
+            return {"state":"uncertain","note":None}
+        with self.store.transaction(write=False) as db:
+            return feedback.existing(db,event,provider,turn_id)
+
     def _send_locked(self, owner, session, request_id, provider, prompt):
         if not isinstance(request_id,str) or not ID.fullmatch(request_id):
             raise ValueError("invalid request id")
@@ -192,6 +217,9 @@ def make_app(chat, verified_identity, origin, settings=None):
                 return response("200 OK",index.read_text(encoding="utf-8"),html=True)
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
+            if method=="GET" and path=="/api/feedback":
+                with chat.store.transaction(write=False) as db:
+                    return response("200 OK",{"note":feedback.latest(db,owner)})
             if method=="GET" and path=="/api/layers":
                 return response("200 OK",chat.layers.read(owner))
             if method=="GET" and path=="/api/sessions":
@@ -213,6 +241,10 @@ def make_app(chat, verified_identity, origin, settings=None):
                     raise ValueError("invalid body")
                 if path=="/api/settings" and settings is not None:
                     return response("200 OK",settings.update(body,chat))
+                if path=="/api/feedback":
+                    if settings is not None:
+                        chat.configure(settings.providers())
+                    return response("200 OK",chat.reflect(owner,body["session"],body["turn"],body["provider"]))
                 if path=="/api/layers":
                     return response("200 OK",chat.layers.write(owner,body["layer"],body["body"],body["revision"]))
                 if path=="/api/sessions":
