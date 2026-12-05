@@ -18,7 +18,7 @@ NAMES="|".join(re.escape(k) for k in sorted(KEYS,key=len,reverse=True))
 TAG=re.compile(r"<\s*(?P<end>/?)\s*(?P<key>"+NAMES+r")\s*>",re.I)
 HEADING=re.compile(r"^\s*(?:#{1,6}\s*)?(?:[-*]\s+)?(?:\*\*|__)?(?:[\[【(（]\s*)?(?P<key>"+NAMES+r")(?:\s*[\]】)）])?(?:\*\*|__)?\s*(?::|：|\s*$)\s*(?P<body>.*)$",re.I)
 BRACKET=re.compile(r"^\s*(?:[-*]\s+)?(?:\*\*)?[\[【(（]\s*(?P<key>"+NAMES+r")\s*[\]】)）](?:\*\*)?\s*(?:[:：]\s*)?(?P<body>.*)$",re.I)
-HINT=re.compile(r"^\s*(?:我(?:觉得|认为)?(?:，|,)?\s*(?:现在|先|还|得|应该|可能|需要|想要|想|打算|准备|必须|希望)*\s*(?:查(?:询|找|一下|看|阅|到)|检索|搜索|搜一下|核实|确认一下|回忆一下|了解一下|获取|知道)|我(?:还)?(?:需要|想要|想了解)\s*[^\n。！？]{0,70}(?:天气|预报|数据|资料|记录|信息|结果|价格|日期|来源|证据)|(?:I (?:need|want|would like|should) to (?:check|search|look up|find|verify|retrieve|know)))",re.I)
+HINT=re.compile(r"^\s*(?:我(?:觉得|认为)?(?:，|,)?\s*(?:现在|先|还|得|应该|可能|需要|想要|想|打算|准备|必须|希望)*\s*(?:查(?:询|找|一下|看|阅)|检索|搜索|搜一下|核实|确认一下|回忆一下|了解一下|获取|知道)|我(?:还)?(?:需要|想要|想了解)\s*[^\n。！？]{0,70}(?:天气|预报|数据|资料|记录|信息|结果|价格|日期|来源|证据)|(?:I (?:need|want|would like|should) to (?:check|search|look up|find|verify|retrieve|know)))",re.I)
 BROKEN=re.compile(r"<\s*/?\s*(?:"+NAMES+r")(?=\s|>|$)|(?:^|\n)\s*(?:#{1,6}\s*)?(?:\*\*)?(?:认知需求|内部想法|认知摘要|对外表达|最终回复)\s*(?=[:：]|$)",re.I)
 FENCE=re.compile(r"^\s*\x60{3}(?:json|xml|text|markdown|md)?\s*\n?|\n?\s*\x60{3}\s*$",re.I)
 
@@ -35,10 +35,20 @@ def _key(value):
 def _join(values):
     return "\n".join(v.strip() for v in values if v.strip())
 
+def section(line):
+    bracket=BRACKET.match(line)
+    if bracket:
+        return bracket
+    m=HEADING.match(line)
+    # A bare word such as "reply" is a perfectly valid ordinary message.
+    if m and (re.match(r"^\s*#{1,6}\s",line) or ":" in line or "：" in line):
+        return m
+    return None
+
 def explicit_signal(text):
     """Structural signal independent of natural-language lookup hints."""
     s=text.translate(str.maketrans("＜＞／","<>/"))
-    return bool(TAG.search(s) or BROKEN.search(s) or any(HEADING.match(line) or BRACKET.match(line) for line in s.splitlines()) or (FENCE.sub("",s).lstrip().startswith("{") and re.search(r'["“](?:'+NAMES+r')["”]\s*[:：]',s,re.I)))
+    return bool(TAG.search(s) or BROKEN.search(s) or any(section(line) for line in s.splitlines()) or (FENCE.sub("",s).lstrip().startswith("{") and re.search(r'["“](?:'+NAMES+r')["”]\s*[:：]',s,re.I)))
 
 def inspect(text, parse_json):
     if not isinstance(text,str) or not text.strip():
@@ -90,7 +100,7 @@ def inspect(text, parse_json):
     outside=False
     saw=False
     for line in s.splitlines():
-        m=HEADING.match(line) or BRACKET.match(line)
+        m=section(line)
         if m:
             current=_key(m["key"])
             saw=True
