@@ -16,12 +16,12 @@ MANAGED = LAYERS + ("base_l0", "temporary", "needs")
 MANUAL_LIMITS = {**dict.fromkeys(LAYERS,4000),"base_l0":4000,"temporary":1000,"needs":600}
 MAX_CHARS = 4000
 BUDGET = 24000
-HISTORY_BATCH = 10
+HISTORY_BATCH = 20
 HISTORY_HIGH = 30
 
 
 def history_limit(db, session):
-    """An append-only window between ten-turn cuts; archived rows stay intact."""
+    """An append-only window between twenty-turn cuts; archived rows stay intact."""
     count = db.execute("SELECT count(*) FROM rebuild_turns WHERE session=? AND state='done'", (session,)).fetchone()[0]
     if count < HISTORY_HIGH:
         return count
