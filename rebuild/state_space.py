@@ -92,7 +92,7 @@ class StateSpace:
             old = self._read(db, owner)
             if old["revision"] != revision:
                 raise Conflict("stale state revision")
-            if old["blocks"] == blocks:
+            if encode(old["blocks"]) == payload:
                 return old
             db.execute("INSERT INTO rebuild_state_revisions VALUES(?,?,?,?)", (owner, revision+1, payload, time.time()))
             self.store._event(db, "rebuild.state.changed", {"revision": revision+1}, owner)
