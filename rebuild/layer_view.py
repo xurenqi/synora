@@ -5,6 +5,7 @@ are recorded at assembly; old turns without that evidence are marked unknown.
 """
 from __future__ import annotations
 from . import observe
+from .layers import history_limit
 
 PAGE=20
 
@@ -23,7 +24,7 @@ def view(chat,owner,session=None,offset=0):
                 WHERE t.session=? ORDER BY t.created DESC,t.rowid DESC LIMIT 1""",(session,)).fetchone()
             candidate=[dict(r) for r in db.execute("""SELECT id,prompt,answer,provider,created
                 FROM rebuild_turns WHERE session=? AND state='done'
-                ORDER BY created DESC,rowid DESC LIMIT 20""",(session,))]
+                ORDER BY created DESC,rowid DESC LIMIT ?""",(session,history_limit(db,session)))]
             candidate.reverse()
             if last:
                 evidence=observe.obj(last["payload"])
