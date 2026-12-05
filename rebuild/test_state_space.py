@@ -80,3 +80,34 @@ class StateSpaceTests(unittest.TestCase):
         self.assertEqual(call("/api/state/history")[1][0]["blocks"], [block(18)])
         self.assertEqual(call("/api/state",owner="other")[1]["blocks"], [])
         self.assertTrue(call("/api/state",{"blocks":[],"revision":0})[0].startswith("409"))
+
+    def test_frequency_projection_preserves_prefix_when_fast_state_changes(self):
+        stable = {"name": "环境", "source": "simulated",
+                  "properties": {"房间": "室内", "温度": 18, "光照": "暗"},
+                  "frequency": {"房间": "stable", "光照": "slow"},
+                  "body": "安静", "body_frequency": "fast"}
+        owner = "owner"
+        for layer, text in [("L0", "rules"), ("L1", "identity"), ("L2", "notes")]:
+            self.chat.layers.write(owner, layer, text, 0)
+        self.chat.states.write(owner, [stable], 0)
+        with self.chat.store.transaction(write=False) as db:
+            a = self.chat.layers.assemble(db, owner, [("old", "reply")], "question",
+                                          self.chat.states._read(db, owner))
+        changed = {**stable, "properties": {"光照": "暗", "温度": 30, "房间": "室内"},
+                   "body": "雨声"}
+        self.chat.states.write(owner, [changed], 1)
+        with self.chat.store.transaction(write=False) as db:
+            b = self.chat.layers.assemble(db, owner, [("old", "reply")], "question",
+                                          self.chat.states._read(db, owner))
+        self.assertEqual(a.messages[:-2], b.messages[:-2])
+        self.assertEqual([m["content"] for m in b.messages[-4:-2]], ["old", "reply"])
+        self.assertIn('"温度":30', b.messages[-2]["content"])
+        self.assertIn("雨声", b.messages[-2]["content"])
+        self.assertIn('"房间":"室内"', b.messages[3]["content"])
+        self.assertIn('"光照":"暗"', b.messages[4]["content"])
+        self.assertNotIn("温度", b.messages[3]["content"])
+        self.assertEqual(b.messages[-1]["content"], "question")
+        with self.assertRaises(ValueError):
+            self.chat.states.write(owner, [{**stable, "frequency": {"温度": "invalid"}}], 2)
+        with self.assertRaises(ValueError):
+            self.chat.states.write(owner, [{**stable, "frequency": {"不存在": "stable"}}], 2)
