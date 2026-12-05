@@ -63,3 +63,36 @@ class FeedbackTests(unittest.TestCase):
         self.assertEqual(len(self.b.requests), 1)
         self.chat.send("owner", sid, uuid.uuid4().hex, "a", "next")
         self.assertFalse(any("Shared model interpretation" in m["content"] for m in self.a.requests[-1]))
+
+
+    def test_two_perspectives_revise_without_erasing_other_or_newer_evidence(self):
+        from rebuild import feedback
+        sid = self.chat.create("owner")
+        first = uuid.uuid4().hex
+        second = uuid.uuid4().hex
+        third = uuid.uuid4().hex
+        self.chat.send("owner", sid, first, "a", "Initial hypothesis")
+        self.a.answer = "A: initial judgment"
+        self.chat.reflect("owner", sid, first, "a")
+        self.chat.send("owner", sid, second, "b", "New evidence contradicts hypothesis")
+        self.b.answer = "B: uncertain, evidence contradicts A"
+        self.chat.reflect("owner", sid, second, "b")
+        self.assertIn("A: initial judgment", self.b.requests[-1][-1]["content"])
+        self.a.answer = "A: revised after reading B"
+        self.chat.reflect("owner", sid, second, "a")
+        self.assertIn("B: uncertain", self.a.requests[-1][-1]["content"])
+        self.b.answer = "B: older evidence inspected late"
+        self.chat.reflect("owner", sid, first, "b")
+        with self.chat.store.transaction(write=False) as db:
+            state = {n["provider"]: n for n in feedback.perspectives(db, "owner")}
+            self.assertEqual(state["a"]["body"], "A: revised after reading B")
+            self.assertEqual(state["b"]["body"], "B: uncertain, evidence contradicts A")
+            self.assertEqual(state["b"]["turn"], second)
+            self.assertEqual(feedback.perspectives(db, "other"), [])
+        self.chat.send("owner", sid, third, "a", "Next question")
+        messages = self.a.requests[-1]
+        shared = next(m["content"] for m in messages if m["content"].startswith("Shared model interpretation"))
+        self.assertIn("A: revised after reading B", shared)
+        self.assertIn("B: uncertain", shared)
+        self.assertNotIn("older evidence inspected late", shared)
+        self.assertIn(second, shared)
