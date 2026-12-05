@@ -368,9 +368,15 @@ class Chat:
             selected=feedback.selected_context(db,owner,sampled_at,selector) if self.independent_environment else None
             plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected)
             messages=plan.messages
+            total=db.execute("SELECT count(*) FROM rebuild_turns WHERE session=? AND state='done'",(session,)).fetchone()[0]
+            visible=plan.retained_turns
+            history_scope={"total_completed_turns":total,"visible_turns":visible,
+                "omitted_earlier_turns":total-visible,
+                "first_visible_turn":total-visible+1 if visible else None,
+                "complete_history":total==visible}
             evidence={"session":session,"turn":request_id,"state_revision":state["revision"],"requested_at":requested_at}
             evidence["layer_view"]={"history_turns":[r["id"] for r in reversed(rows[:plan.retained_turns])],
-                "units":plan.units,"layers":self.layers._read(db,owner),
+                "units":plan.units,"layers":self.layers._read(db,owner),"history_scope":history_scope,
                 "feedback_route":selector if self.independent_environment else "dialogue"}
             durable=longterm.selected(db,owner)
             if durable and longterm.message(durable) in messages:
@@ -407,7 +413,7 @@ class Chat:
         try:
             if self.independent_environment:
                 tools=cognition.available_tools(self.store,owner,self.cognitive_tools)
-                answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":selected,"recall":remembered}))
+                answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"history_scope":history_scope,"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":selected,"recall":remembered}))
             else:
                 reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
                 answer=reply.text
