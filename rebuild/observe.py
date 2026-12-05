@@ -1,0 +1,98 @@
+"""Read-only, owner-scoped projection of already recorded chat activity.
+
+Short snapshot requests work with synchronous WSGI workers. No inference,
+long-lived connections, raw provider reasoning, credentials or tool payloads.
+"""
+from __future__ import annotations
+import json
+from synora.calls import normalize_usage
+
+SLOTS={
+    "rebuild-chat":"初次生成",
+    "rebuild-cognition-classify":"语义识别",
+    "rebuild-cognition-plan":"需求判断",
+    "rebuild-cognition-review":"结果整理",
+    "rebuild-chat-final":"最终表达",
+    "rebuild-cognition-final-classify":"表达识别",
+    "rebuild-feedback":"认知更新",
+}
+EVENTS={
+    "rebuild.cognition.summary":("认知摘要","summary"),
+    "rebuild.cognition.request":("信息需求","need"),
+    "rebuild.cognition.lookup":("开始查询","tool"),
+    "rebuild.cognition.observed":("取得查询结果", "tool"),
+    "rebuild.cognition.result":("查询整理结果","context"),
+}
+def obj(raw):
+    try:
+        value=json.loads(raw or "{}")
+        return value if isinstance(value,dict) else {}
+    except (ValueError,TypeError):
+        return {}
+
+def clip(value,limit=1000):
+    return value[:limit] if isinstance(value,str) else None
+
+def snapshot(chat,owner,session,turn):
+    with chat.store.transaction(write=False) as db:
+        chat._owner(db,owner,session)
+        row=db.execute("""SELECT t.*,e.payload,e.created AS assembled_at
+            FROM rebuild_turns t JOIN events e ON e.seq=t.event
+            WHERE t.id=? AND t.session=? AND e.actor=?""",(turn,session,owner)).fetchone()
+        if row is None:
+            # A live POST may not yet have committed the turn.
+            return {"state":"not_started","turn":turn,"stages":[]}
+        evidence=obj(row["payload"])
+        event=row["event"]
+        calls=db.execute("""SELECT c.provider,c.slot,c.status,c.created,c.result,
+            timing.finished,timing.elapsed FROM model_calls c
+            LEFT JOIN model_call_timing timing ON timing.event_seq=c.event_seq
+                AND timing.provider=c.provider AND timing.slot=c.slot
+            WHERE c.event_seq=? ORDER BY c.created,c.slot""",(event,)).fetchall()
+        stages=[]
+        usages=[]
+        for c in calls:
+            if c["slot"] not in SLOTS:
+                continue
+            usage=normalize_usage(obj(c["result"]).get("usage"))
+            usages.append(usage)
+            stages.append({"kind":"model","key":c["provider"]+":"+c["slot"],
+                "label":SLOTS[c["slot"]],"provider":c["provider"],"status":c["status"],
+                "started":c["created"],"finished":c["finished"],"elapsed":c["elapsed"],"usage":usage})
+        # Filter by both the owner and the exact parent event. Only project known fields.
+        events=db.execute("""SELECT seq,topic,payload,created FROM events
+            WHERE actor=? AND topic IN (
+              'rebuild.cognition.summary','rebuild.cognition.request','rebuild.cognition.lookup',
+              'rebuild.cognition.observed','rebuild.cognition.result','rebuild.chat.completed',
+              'rebuild.chat.recovered')
+              AND (json_extract(payload,'$.chat_event')=? OR
+                   (topic='rebuild.chat.recovered' AND json_extract(payload,'$.turn')=?))
+            ORDER BY seq LIMIT 100""",(owner,event,turn)).fetchall()
+        finished=None
+        for e in events:
+            data=obj(e["payload"])
+            if e["topic"] in ("rebuild.chat.completed","rebuild.chat.recovered"):
+                finished=e["created"]
+                continue
+            if e["topic"] in EVENTS:
+                label,field=EVENTS[e["topic"]]
+                stages.append({"kind":"event","key":str(e["seq"]),"label":label,
+                    "started":e["created"],"detail":clip(data.get(field)),
+                    "status":clip(data.get("status"),60) if field=="context" else None})
+        stages.sort(key=lambda s:s["started"])
+        requested=evidence.get("requested_at")
+        requested=requested if type(requested) in (int,float) else row["created"]
+        # Unknown if any executed model call has no actual usage. Never assume zero.
+        def total(key):
+            vals=[u[key] for u in usages]
+            return sum(vals) if vals and all(v is not None for v in vals) else None
+        totals={k:total(k) for k in ("input_tokens","output_tokens","total_tokens","cache_hit_tokens","cache_miss_tokens")}
+        inputs=totals["input_tokens"]
+        hit=totals["cache_hit_tokens"]
+        totals["cache_hit_ratio"]=hit/inputs if inputs and hit is not None else None
+        selection=evidence.get("selected_context_snapshot")
+        context=clip(selection.get("body")) if isinstance(selection,dict) else None
+        return {"turn":turn,"state":row["state"],"answer":row["answer"] if row["state"]=="done" else None,
+            "provider":row["provider"],"requested":requested,"assembled":row["assembled_at"],
+            "finished":finished,"elapsed":max(0,finished-requested) if finished is not None else None,
+            "stages":stages,"call_count":len(usages),"usage":totals,"selected_context":context}
