@@ -31,6 +31,10 @@ def init(store):
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_models(
             owner TEXT NOT NULL,version INTEGER NOT NULL,parameters TEXT NOT NULL,
             metrics TEXT NOT NULL,created REAL NOT NULL,PRIMARY KEY(owner,version))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_advice(
+            owner TEXT NOT NULL,event INTEGER NOT NULL,provider TEXT NOT NULL,slot TEXT NOT NULL,
+            route TEXT,route_revision INTEGER,status TEXT NOT NULL,created REAL NOT NULL,
+            PRIMARY KEY(owner,event,provider,slot))""")
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_active(
             owner TEXT PRIMARY KEY,version INTEGER NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_predictions(
@@ -207,7 +211,11 @@ def view(store,owner):
             JOIN rebuild_sessions s ON s.id=t.session LEFT JOIN rebuild_session_options o ON o.session=s.id
             WHERE p.owner=? AND s.owner=? AND o.deleted_at IS NULL ORDER BY p.created DESC LIMIT 20""",(owner,owner))]
         active=db.execute("SELECT version FROM rebuild_ace_active WHERE owner=?",(owner,)).fetchone()
-        return {"mode":"shadow","active_version":active["version"] if active else None,"capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
+        advice=[dict(r) for r in db.execute("""SELECT a.slot,a.status,a.route,count(*) AS count FROM rebuild_ace_advice a
+            JOIN rebuild_turns t ON t.event=a.event JOIN rebuild_sessions s ON s.id=t.session
+            LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE a.owner=? AND s.owner=? AND o.deleted_at IS NULL
+            GROUP BY a.slot,a.status,a.route""",(owner,owner))]
+        return {"mode":"shadow","advice":advice,"active_version":active["version"] if active else None,"capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
                 "sample_count":sum(r["route"] is not None for r in labels),"samples":[{k:r[k] for k in ("turn","prompt","revision","route","route_revision","origin","created")} for r in labels[:30]],
                 "versions":versions,"predictions":predictions}
 
@@ -219,3 +227,39 @@ TEACHING_PROTOCOL = (
     "长期认知的 quote 可引用 recent_dialogue 中用户的连续原话；若不是 observation 本轮，long_term 另加 ref 指定该轮。"
     "总 JSON 不超过2200字符，优先保持原认知记录有效。"
 )
+
+def call_teaching_prompt(options):
+    available={k:{"name":v["name"],"steps":v["steps"]} for k,v in options.items()}
+    return ("\nACE教学：保留原JSON字段，可额外给出字符串 ace_route，"
+            "依据已有信息推荐本轮最适合的路线ID；这只是教学建议，不表示实际执行或验证。"
+            "不能确定则省略，不为了教学改变原任务判断。路线资料："
+            +json.dumps(available,ensure_ascii=False,separators=(",",":")))
+
+def record_advice(store,owner,event,provider,slot,result,options,valid):
+    # Only structured feedback from an actual completed call; no raw draft or result copy.
+    route=result.get("ace_route") if isinstance(result,dict) else None
+    status="invalid" if not valid else "unlabeled"
+    revision=None
+    if valid and isinstance(route,str) and route in options:
+        revision=options[route]["revision"];status="teacher"
+    else:
+        route=None
+    with store.transaction() as db:
+        receipt=db.execute("""SELECT c.status FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
+            JOIN rebuild_sessions s ON s.id=t.session WHERE c.event_seq=? AND c.provider=? AND c.slot=? AND s.owner=?""",
+            (event,provider,slot,owner)).fetchone()
+        if receipt and receipt["status"]=="done":
+            db.execute("INSERT OR IGNORE INTO rebuild_ace_advice VALUES(?,?,?,?,?,?,?,?)",
+                (owner,event,provider,slot,route,revision,status,time.time()))
+
+def finish_advice(db,owner,event,turn):
+    if not _source(db,owner,turn): return
+    rows=db.execute("SELECT route,route_revision FROM rebuild_ace_advice WHERE owner=? AND event=? AND status='teacher'",(owner,event)).fetchall()
+    distinct={(r["route"],r["route_revision"]) for r in rows}
+    # Disagreement remains visible; don't manufacture a training label.
+    if len(distinct)!=1: return
+    route,revision=next(iter(distinct))
+    known=routes(db,owner)
+    if route not in known or known[route]["revision"]!=revision: return
+    db.execute("INSERT OR IGNORE INTO rebuild_ace_labels VALUES(?,?,1,?,?,?,?,?)",
+        (owner,turn,route,revision,"teacher",event,time.time()))
