@@ -381,6 +381,26 @@ function renderLayerView(host,key){
   const text=document.createElement('small');text.textContent=v.archive_count?(v.offset+1)+'–'+Math.min(v.offset+v.page_size,v.archive_count)+' / '+v.archive_count:'0 轮';actions.append(prev,text,next);host.append(actions);
  }
 }
+function renderLongTerm(host){
+ const items=cognitionData.long_term||[],effective=new Set((cognitionData.effective_long_term||[]).map(x=>x.id));
+ cognitionCard(host,'自动长期认知 · '+items.filter(x=>x.active).length+' 条','独立于上方手动 L1。只在已确认的认知更新中晋升有原文依据的长期信息；忘记后停止使用，旧版本仍保留。');
+ for(const item of items){
+  const card=cognitionCard(host,(effective.has(item.id)?'当前候选':'未进入当前候选')+' · '+(item.active?'启用':'已忘记')+' · '+(item.origin==='automatic'?'自动晋升':'手动修正')+' · v'+item.revision,item.body);
+  const source=document.createElement('small');source.textContent='来源轮次 '+item.source_turn.slice(0,8)+' · '+cognitionTime(item.created)+'\n原文依据：'+item.quote;card.append(source);
+  const editor=document.createElement('textarea');editor.value=item.body;editor.maxLength=180;editor.style.height='72px';editor.hidden=true;card.append(editor);
+  const buttons=document.createElement('div');buttons.className='cognition-actions';
+  async function change(action,body){
+   try{await api('/api/cognition/long-term',{id:item.id,revision:item.revision,action,body});cognitionData=await api('/api/cognition/manage');renderCognition();$('cognition-status').textContent='长期认知已更新。';}catch(e){$('cognition-status').textContent=e.message;}
+  }
+  const edit=smallButton('修正',()=>{editor.hidden=false;editor.style.display='block';editor.focus();save.hidden=false;});
+  editor.style.display='none';
+  const save=smallButton('保存修正',()=>change('edit',editor.value));save.hidden=true;
+  const forget=smallButton(item.active?'忘记':'恢复',()=>change(item.active?'forget':'restore'));
+  const versions=smallButton('版本记录',async()=>{try{const data=await api('/api/cognition/long-term/'+item.id);const list=document.createElement('div');for(const v of data)cognitionCard(list,'v'+v.revision+' · '+(v.active?'启用':'已忘记')+' · '+cognitionTime(v.created),v.body);card.append(list);versions.disabled=true;}catch(e){$('cognition-status').textContent=e.message;}});
+  buttons.append(edit,save,forget,versions);card.append(buttons);
+ }
+ if(!items.length)cognitionCard(host,'暂无自动长期认知','不是显示故障；还没有成功晋升的条目。');
+}
 function renderCognition(){
  const host=$('cognition-body'),tabs=$('cognition-tabs');host.replaceChildren();tabs.replaceChildren();cognitionDraft=null;
  if(!cognitionData){host.textContent='暂无数据';return;}
@@ -424,6 +444,8 @@ function renderCognition(){
  if(name==='L1'||name==='L2'){
   if(last?.recorded){const saved=last.layers?.[name];cognitionCard(host,'最近一次组装时的 '+name,(saved?.body||'（当时无内容）')+'\n\n'+(name==='L2'&&last.feedback_route==='Qwen'?'参考资料供千问按需整理；不直接注入 DS。':'作为交流上下文使用。'));}
   else cognitionCard(host,'最近一次组装','暂无精确的历史快照，不用当前值冒充过去实际内容。');
+  if(name==='L1'&&last?.recorded&&last.long_term?.length)cognitionCard(host,'最近一次组装中实际保留的自动 L1',last.long_term.map(x=>x.body).join('\n'));
+  if(name==='L1')renderLongTerm(host);
   if(name==='L2'&&last?.selected)cognitionCard(host,'该轮实际传入交流模型的筛选认知',last.selected.body);
   if(name==='L2'&&cognitionData.selected)cognitionCard(host,'当前可用的自动筛选认知',cognitionData.selected.body);
  }
