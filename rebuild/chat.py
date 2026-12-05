@@ -514,6 +514,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                     return response("200 OK",ace.save_route(chat.store,owner,body["id"],body["name"],body["steps"],body["revision"]))
                 if path=="/api/ace/correct":
                     return response("200 OK",ace.correct(chat.store,owner,body["turn"],body.get("route"),body["revision"]))
+                if path=="/api/ace/activate":
+                    return response("200 OK",ace.activate(chat.store,owner,body["version"]))
                 if path=="/api/ace/train":
                     return response("200 OK",ace.train(chat.store,owner))
                 if path=="/api/cognition/prompts":
