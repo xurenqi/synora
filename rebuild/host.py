@@ -76,4 +76,4 @@ def create_app():
         raise ValueError("HTTPS origin required")
     identity=AccessAuth(env["SYNORA_ACCESS_ISSUER"],env["SYNORA_ACCESS_AUDIENCE"],env["SYNORA_OWNER_EMAIL"])
     settings=ModelConfig(env["SYNORA_DATA_DIR"],configured_providers(env),qwen_endpoint)
-    return make_app(Chat(env["SYNORA_DATA_DIR"],settings.providers(),independent_environment=True),identity,origin,settings)
+    return make_app(Chat(env["SYNORA_DATA_DIR"],settings.providers(),independent_environment=True,automatic_feedback=True),identity,origin,settings)
