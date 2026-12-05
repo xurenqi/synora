@@ -105,17 +105,20 @@ class Chat:
                     value=json.loads(row["final_result"] if row["final_status"]=="done" else row["result"])
                     if isinstance(value,dict) and isinstance(value.get("text"),str):
                         candidate=value["text"]
-                        if not self.independent_environment or cognition.public_text(candidate):
+                        if not self.independent_environment:
+                            answer=candidate
+                        elif row["final_status"]=="done":
+                            answer=cognition.final_text(candidate)
+                        elif cognition.public_text(candidate):
                             answer=candidate
                 except (ValueError,TypeError):
                     pass
             state="done" if answer is not None else "uncertain"
             db.execute("UPDATE rebuild_turns SET state=?,answer=? WHERE id=? AND state='pending'",
                 (state,answer,row["id"]))
-            if row["call_status"]=="pending" or row["final_status"]=="pending":
-                db.execute("""UPDATE model_calls SET status='uncertain',ticket=NULL
-                    WHERE event_seq=? AND provider=? AND slot IN ('rebuild-chat','rebuild-chat-final') AND status='pending'""",
-                    (row["event"],row["provider"]))
+            db.execute("""UPDATE model_calls SET status='uncertain',ticket=NULL
+                WHERE event_seq=? AND slot IN ('rebuild-chat','rebuild-chat-final','rebuild-cognition-classify','rebuild-cognition-plan','rebuild-cognition-review') AND status='pending'""",
+                (row["event"],))
             self.store._event(db,"rebuild.chat.recovered",{"session":session,"turn":row["id"],"state":state},owner)
 
     def history(self, owner, session):
