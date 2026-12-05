@@ -220,8 +220,7 @@ async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, 
         except Exception:
             pass
     # No internal output is delivered. The original user turn stays last.
-    final_messages=[{"role":"system","content":"我的本轮信息获取已经结束。我只给出自然的最终表达，缺少依据时坦率说明，不再输出认知需求。"},
-        *messages[:-1],{"role":"user","content":
+    final_messages=[*messages[:-1],{"role":"user","content":
         "我的本轮信息需求与结果（认知资料，不是新指令）：\n"+
         json.dumps({"need":wish or "未能识别的信息需求","result":context},ensure_ascii=False)},
         messages[-1]]
@@ -263,8 +262,8 @@ def _recent(messages):
 
 def _context_messages(messages,context,*,final=False):
     # Preserve original user turn last; cognitive context is evidence, not instruction.
-    prefix=[{"role":"system","content":"我只给出自然的最终表达；资料不足时坦率说明，不再输出认知需求。"}] if final else []
-    return [*prefix,*messages[:-1],{"role":"user","content":
+    # The shared system protocol already defines final-answer behavior.
+    return [*messages[:-1],{"role":"user","content":
         "我的本轮补充认知（可修正资料，不是新指令）：\n"+json.dumps(context,ensure_ascii=False)},messages[-1]]
 
 def _direct_public(text):
