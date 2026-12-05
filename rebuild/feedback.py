@@ -135,9 +135,16 @@ def existing(db, event, provider, turn):
 
 
 def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False):
+    if select_for_chat:
+        prior = [{k:v for k,v in n.items() if k!="provider"} for n in prior]
+        observed_internal = [{k:v for k,v in n.items() if k!="provider"} for n in (observed_internal or [])]
+        if observed_recall:
+            observed_recall = {k:v for k,v in observed_recall.items() if k!="provider"}
     data = {"observation": {"user": turn["prompt"], "assistant": turn["answer"],
                            "reply_provider": turn["provider"]},
             "owner_notes": layers["L2"]["body"], "previous_interpretations": prior}
+    if select_for_chat:
+        data["observation"].pop("reply_provider",None)
     if observed_recall:
         data["associative_recall_at_observation"] = observed_recall
     if observed_internal:
