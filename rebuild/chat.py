@@ -515,7 +515,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                 if env.get("CONTENT_TYPE","").split(";")[0]!="application/json":
                     return response("415 Unsupported Media Type",{"error":"JSON required"})
                 n=int(env.get("CONTENT_LENGTH") or 0)
-                if not 0<n<=65536:
+                limit=2*1024*1024 if path=="/api/ace/import" else 65536
+                if not 0<n<=limit:
                     raise ValueError("invalid body size")
                 body=json.loads(env["wsgi.input"].read(n))
                 if not isinstance(body,dict):
@@ -530,6 +531,10 @@ def make_app(chat, verified_identity, origin, settings=None):
                     return response("200 OK",ace.correct(chat.store,owner,body["turn"],body.get("route"),body["revision"]))
                 if path=="/api/ace/activate":
                     return response("200 OK",ace.activate(chat.store,owner,body["version"]))
+                if path=="/api/ace/import":
+                    return response("200 OK",ace.import_policy(chat.store,owner,body))
+                if path=="/api/ace/evaluate-import":
+                    return response("200 OK",ace.evaluate_import(chat.store,owner,body["version"]))
                 if path=="/api/ace/train":
                     return response("200 OK",ace.train(chat.store,owner))
                 if path=="/api/cognition/prompts":
