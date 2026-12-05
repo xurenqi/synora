@@ -20,6 +20,11 @@ DEFAULTS = {
         "如已有资料足够，输出 JSON {\"context\":\"简短有依据的补充认知或空\",\"need\":\"\"}。"
         "当前真实日期、时间或时区查询使用 time_lookup：{}，或 time_lookup：{\"timezone\":\"Asia/Tokyo\"}；默认项目时区 Asia/Shanghai（UTC+8），用户指定时区时使用相应 IANA 名称。程序按需读取服务器时钟。"
         "时间工具与历史工具职责不同：询问现在几点不是查询过去聊天，禁止用历史消息推测当前时间。选择一个实际需要的工具即可，优先填对应的 time_lookup 或 history_lookup，need 可为空；不需要查询时省略两者。need 和 context 都是普通字符串，不需要添加认知标签或标题。"
+        "历史工具也支持多关键词：history_lookup:{\"keywords\":[\"b站\",\"哔哩哔哩\"],\"match\":\"any\",\"role\":\"user\",\"order\":\"oldest\"}。match=any/all 表示或/且。"
+        "mode=fuzzy 按本地词面近似匹配，order=relevance 按相关度排序。分数不是正确概率；关键词可自行联想，不限制固定词库。"
+        "match_index=2 读取当前排序下第2个匹配，limit=1至5 控制返回量，offset=0起分页。"
+        "turn=21,before=2,after=2 读取指定历史轮次和前后文，role=either 可同时看双方。"
+        "若预计必须看第一次结果才能确定下一次查询，在外层 JSON 加 continue_lookup:true，程序才允许千问按结果继续，最多3次历史读取；普通查询无需设置。"
         "其他确实需要查询时在 need 写明具体信息需求，最多600字符；context 最多1000字符。"
     ),
     "judge": (
