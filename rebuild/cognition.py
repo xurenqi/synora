@@ -8,6 +8,8 @@ import asyncio
 import copy
 import json
 import re
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from synora.runtime import CompatibleProvider, Runtime
 from . import cognition_format as fmt, cognitive_prompts as cp, ace
 
@@ -173,6 +175,38 @@ def local_history_lookup(store,owner,event,args):
         _event(store,owner,event,"rebuild.cognition.result",{"status":"unavailable","context":FAIL})
         return FAIL
 
+CLOCK_DESCRIPTION="读取真实服务器时钟并按指定时区返回当前日期和时间，不是模拟环境或聊天历史。参数 timezone 可省略（项目默认 Asia/Shanghai，UTC+8），指定时使用 IANA 时区名称。"
+
+def time_query(args):
+    if not isinstance(args,dict) or set(args)-{"timezone"}: return None
+    name=args.get("timezone","Asia/Shanghai")
+    if not isinstance(name,str) or not 1<=len(name)<=80: return None
+    try:
+        ZoneInfo(name)
+    except (ZoneInfoNotFoundError,ValueError):
+        return None
+    return {"timezone":name}
+
+def current_time(args):
+    args=time_query(args)
+    if args is None: raise ValueError("invalid timezone")
+    now=datetime.now(timezone.utc)
+    local=now.astimezone(ZoneInfo(args["timezone"]))
+    return {"source":"server_clock","timezone":args["timezone"],
+            "datetime":local.isoformat(timespec="seconds"),
+            "utc":now.isoformat(timespec="seconds")}
+
+def local_time_lookup(store,owner,event,args):
+    _event(store,owner,event,"rebuild.cognition.lookup",{"tool":"current_time","args":args})
+    try:
+        result=current_time(args)
+        _event(store,owner,event,"rebuild.cognition.observed",{"tool":"current_time","result":result})
+        _event(store,owner,event,"rebuild.cognition.result",{"status":"selected","context":"已读取真实服务器时间。"})
+        return result
+    except Exception:
+        _event(store,owner,event,"rebuild.cognition.result",{"status":"unavailable","context":FAIL})
+        return FAIL
+
 def available_tools(store,owner,extra):
     async def search(args):
         return memory_search(store,owner,args.get("query"))
@@ -196,6 +230,7 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
         aux=model_runtime(runtime,selector)
         specs={name:description for name,(description,_) in tools.items()}
         specs["session_history"]="读取本会话本轮之前已完成历史，参数 order=oldest/latest、role=user/assistant/either、query=空字符串读取首尾原话或1至100字符字面关键词。"
+        specs["current_time"]=CLOCK_DESCRIPTION
         plan=packet((await _respond(aux,owner,selector,_messages(
             cp.text(prompts,"plan"),
             {"user_message":prompt,"recent_context":recent,"my_need":wish,"available_information":specs}),
@@ -206,6 +241,16 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
             return outcome
         if len(json.dumps(args,ensure_ascii=False))>1000:
             status="invalid_arguments"
+            return outcome
+        if name=="current_time":
+            if time_query(args) is None:
+                status="invalid_arguments"
+                return outcome
+            _event(store,owner,event,"rebuild.cognition.lookup",{"tool":name,"args":args})
+            result=current_time(args)
+            _event(store,owner,event,"rebuild.cognition.observed",{"tool":name,"result":result})
+            status="selected"
+            outcome=json.dumps(result,ensure_ascii=False)
             return outcome
         if name=="session_history":
             if history_query(args) is None:
@@ -309,7 +354,8 @@ def preflight_packet(obj):
     # is not a reason to discard a legitimate information need.
     context,need=obj.get("context"),obj.get("need")
     query=history_query(obj.get("history_lookup"))
-    if not isinstance(context,str) and not isinstance(need,str) and query is None:
+    clock=time_query(obj.get("time_lookup"))
+    if not isinstance(context,str) and not isinstance(need,str) and query is None and clock is None:
         return None
     result={"context":context.strip()[:1000] if isinstance(context,str) else "",
             "need":need.strip()[:600] if isinstance(need,str) else ""}
@@ -318,9 +364,12 @@ def preflight_packet(obj):
         parsed=fmt.inspect(result["need"],packet)
         if parsed.mode=="structured" and parsed.need:
             result["need"]=parsed.need[:600]
-    if query is not None: result["history_lookup"]=query
-    elif obj.get("history_lookup") is not None and not result["need"]:
-        # A malformed optional query is not a successful empty lookup.
+    if clock is not None and query is not None:
+        # Preserve the single lookup budget; ambiguous selections are not executed.
+        result["lookup_unavailable"]=True
+    elif clock is not None: result["time_lookup"]=clock
+    elif query is not None: result["history_lookup"]=query
+    elif (obj.get("history_lookup") is not None or obj.get("time_lookup") is not None) and not result["need"]:
         result["lookup_unavailable"]=True
     return result
 
@@ -392,9 +441,12 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
             _event(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"preflight_unavailable"})
             p={"context":"","need":"","lookup_unavailable":True}
         history=p.get("history_lookup")
-        if history is not None:
+        clock=p.get("time_lookup")
+        if clock is not None:
+            lookup=local_time_lookup(runtime.store,owner,event,clock)
+        elif history is not None:
             lookup=local_history_lookup(runtime.store,owner,event,history)
-        elif p["need"]:
+        elif p["need"] and not p.get("lookup_unavailable"):
             lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts)
         else:
             lookup=FAIL if p.get("lookup_unavailable") else ""
@@ -405,7 +457,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         first=await runtime.respond(provider,_context_messages(messages,combined,final=True),event_seq=event,slot="rebuild-chat")
         # A preflight route has a single lookup budget. Further internal requests
         # are not automatically executed and are not sent to the user.
-        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or history is not None)
+        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or history is not None or clock is not None)
     if kind=="postjudge":
         first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
         try:
