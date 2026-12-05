@@ -1,0 +1,99 @@
+{
+  "source": "https://github.com/chin-gyou/dialogue-utterance-rewriter",
+  "blob_sha": "1d66cd8aaa2ebf405b2fe44dd5c6706c03c60d79",
+  "source_lines": 20000,
+  "valid_pairs": 15776,
+  "unique_pairs": 12170,
+  "duplicate_pairs_removed": 3606,
+  "other_pairs_removed": 4224,
+  "public_training_count": 19472,
+  "public_test_count": 4868,
+  "authored_training_counts": {
+    "A": 18,
+    "B": 10,
+    "C": 35
+  },
+  "authored_test_counts": {
+    "A": 8,
+    "B": 6,
+    "C": 9
+  },
+  "distinct_training_count": 19535,
+  "epochs": 8,
+  "updates": 164288,
+  "seed_weighting": {
+    "A": 8,
+    "B": 8,
+    "C": 24
+  },
+  "hash_parity_cases": 7,
+  "public_proxy_test": {
+    "count": 4868,
+    "agreement": 0.8099835661462613,
+    "confusion": [
+      [
+        2127,
+        307,
+        0
+      ],
+      [
+        618,
+        1816,
+        0
+      ],
+      [
+        0,
+        0,
+        0
+      ]
+    ]
+  },
+  "authored_route_test": {
+    "count": 23,
+    "agreement": 0.6956521739130435,
+    "confusion": [
+      [
+        6,
+        2,
+        0
+      ],
+      [
+        4,
+        2,
+        0
+      ],
+      [
+        1,
+        0,
+        8
+      ]
+    ]
+  },
+  "combined_test": {
+    "count": 4891,
+    "agreement": 0.8094459210795338,
+    "confusion": [
+      [
+        2133,
+        309,
+        0
+      ],
+      [
+        622,
+        1818,
+        0
+      ],
+      [
+        1,
+        0,
+        8
+      ]
+    ]
+  },
+  "limitations": [
+    "Public original/rewritten utterance labels are proxies for context dependence, not verified ACO routes.",
+    "C training examples are authored seeds, not public ground truth. Oversampling counts are not independent samples.",
+    "The original source releases the corpus for research but no standalone license file was found; no raw corpus is redistributed.",
+    "The classifier only sees the current text. Results do not establish the benefit of independent model dispatch."
+  ]
+}
