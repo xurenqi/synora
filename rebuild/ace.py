@@ -35,6 +35,13 @@ def init(store):
             owner TEXT NOT NULL,event INTEGER NOT NULL,provider TEXT NOT NULL,slot TEXT NOT NULL,
             route TEXT,route_revision INTEGER,status TEXT NOT NULL,created REAL NOT NULL,
             PRIMARY KEY(owner,event,provider,slot))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_settings(
+            owner TEXT PRIMARY KEY,mode TEXT NOT NULL,forced TEXT,auto_train INTEGER NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_training_attempt(
+            owner TEXT PRIMARY KEY,signature TEXT NOT NULL,source_count INTEGER NOT NULL,created REAL NOT NULL)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_dispatch(
+            owner TEXT NOT NULL,turn TEXT NOT NULL,decision TEXT NOT NULL,
+            PRIMARY KEY(owner,turn))""")
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_active(
             owner TEXT PRIMARY KEY,version INTEGER NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_predictions(
@@ -141,7 +148,7 @@ def _labels(db,owner):
         AND l.revision=(SELECT max(x.revision) FROM rebuild_ace_labels x WHERE x.owner=l.owner AND x.turn=l.turn)
         ORDER BY t.event DESC LIMIT ?""",(owner,owner,MAX_SAMPLES)).fetchall()
 
-def train(store,owner):
+def train(store,owner,*,automatic=False):
     with store.transaction(write=False) as db:
         labels=routes(db,owner)
         rows=[dict(r) for r in reversed(_labels(db,owner)) if r["route"] in labels and r["route_revision"]==labels[r["route"]]["revision"]]
@@ -156,8 +163,9 @@ def train(store,owner):
     weights=fit(samples[:cut],trained_labels)
     guesses=[(scores(weights,x),y) for x,y in samples[cut:]]
     correct_count=sum(max(p,key=p.get)==y for p,y in guesses)
-    metrics={"samples":len(rows),"train":cut,"holdout":len(rows)-cut,"agreement":correct_count/(len(rows)-cut),
-             "human":sum(r["origin"]=="human" for r in rows),"mode":"shadow","route_revisions":{k:labels[k]["revision"] for k in trained_labels},"sources":[[r["turn"],r["revision"]] for r in rows[:cut]]}
+    holdout_labels=Counter(y for _,y in samples[cut:])
+    metrics={"samples":len(rows),"distinct_inputs":len({r["prompt"] for r in rows}),"holdout_classes":len(holdout_labels),"baseline":max(holdout_labels.values())/(len(rows)-cut),"train":cut,"holdout":len(rows)-cut,"agreement":correct_count/(len(rows)-cut),
+             "human":sum(r["origin"]=="human" for r in rows),"mode":"shadow","route_revisions":{k:labels[k]["revision"] for k in trained_labels},"sources":[[r["turn"],r["revision"]] for r in rows[:cut]],"evaluated_sources":[[r["turn"],r["revision"]] for r in rows[cut:]]}
     with store.transaction() as db:
         latest=db.execute("SELECT max(version) FROM rebuild_ace_models WHERE owner=?",(owner,)).fetchone()[0] or 0
         if latest!=generation: raise Conflict("training version changed")
@@ -165,8 +173,15 @@ def train(store,owner):
         if routes(db,owner)!=labels or [(r["turn"],r["revision"]) for r in reversed(_labels(db,owner)) if r["route"] in labels and r["route_revision"]==labels[r["route"]]["revision"]]!=[(r["turn"],r["revision"]) for r in rows]:
             raise Conflict("training data changed")
         db.execute("INSERT INTO rebuild_ace_models VALUES(?,?,?,?,?)",(owner,generation+1,json.dumps(weights),json.dumps(metrics),time.time()))
-        db.execute("INSERT INTO rebuild_ace_active VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET version=excluded.version",(owner,generation+1))
-    return {"version":generation+1,**{k:v for k,v in metrics.items() if k!="sources"}}
+        old=db.execute("""SELECT m.metrics FROM rebuild_ace_models m JOIN rebuild_ace_active a
+            ON a.owner=m.owner AND a.version=m.version WHERE m.owner=?""",(owner,)).fetchone()
+        prior=json.loads(old["metrics"]) if old else None
+        # Automatic training may preserve the current candidate rather than replace
+        # it with a weaker label-agreement result. Scores are not quality proof.
+        adopted=not automatic or not prior or not _valid_model(db,owner,prior) or metrics["agreement"]>=prior["agreement"]
+        if adopted:
+            db.execute("INSERT INTO rebuild_ace_active VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET version=excluded.version",(owner,generation+1))
+    return {"version":generation+1,"adopted":adopted,**{k:v for k,v in metrics.items() if k not in ("sources","evaluated_sources")}}
 
 def _valid_model(db,owner,metrics):
     current=routes(db,owner)
@@ -174,7 +189,7 @@ def _valid_model(db,owner,metrics):
         return False
     # Corrected or deleted training evidence invalidates the shadow candidate.
     # New samples alone do not invalidate existing parameters.
-    for tid,revision in metrics["sources"]:
+    for tid,revision in metrics["sources"]+metrics.get("evaluated_sources",[]):
         if not _source(db,owner,tid): return False
         latest=db.execute("SELECT max(revision) FROM rebuild_ace_labels WHERE owner=? AND turn=?",(owner,tid)).fetchone()[0]
         if latest!=revision: return False
@@ -195,11 +210,12 @@ def predict(db,owner,turn,prompt):
     valid=row and _valid_model(db,owner,json.loads(row["metrics"]))
     p=scores(json.loads(row["parameters"]),features(prompt)) if valid else {}
     db.execute("INSERT OR IGNORE INTO rebuild_ace_predictions VALUES(?,?,?,?,?)",(owner,turn,row["version"] if valid else None,json.dumps(p),time.time()))
+    return {"version":row["version"] if valid else None,"scores":p,"metrics":json.loads(row["metrics"]) if valid else {}}
 
 def view(store,owner):
     with store.transaction(write=False) as db:
         labels=_labels(db,owner)
-        versions=[{"version":r["version"],**{k:v for k,v in json.loads(r["metrics"]).items() if k!="sources"},"created":r["created"]} for r in db.execute(
+        versions=[{"version":r["version"],**{k:v for k,v in json.loads(r["metrics"]).items() if k not in ("sources","evaluated_sources")},"created":r["created"]} for r in db.execute(
             "SELECT version,metrics,created FROM rebuild_ace_models WHERE owner=? ORDER BY version DESC LIMIT 30",(owner,))]
         # All actual cognitive receipts, including failures, as observations rather than invented labels.
         calls=[dict(r) for r in db.execute("""SELECT c.slot,c.status,count(*) AS count
@@ -215,7 +231,13 @@ def view(store,owner):
             JOIN rebuild_turns t ON t.event=a.event JOIN rebuild_sessions s ON s.id=t.session
             LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE a.owner=? AND s.owner=? AND o.deleted_at IS NULL
             GROUP BY a.slot,a.status,a.route""",(owner,owner))]
-        return {"mode":"shadow","advice":advice,"active_version":active["version"] if active else None,"capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
+        dispatches={r["turn"]:json.loads(r["decision"]) for r in db.execute("""SELECT d.* FROM rebuild_ace_dispatch d
+            JOIN rebuild_turns t ON t.id=d.turn JOIN rebuild_sessions s ON s.id=t.session
+            LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE d.owner=? AND s.owner=? AND o.deleted_at IS NULL
+            ORDER BY t.event DESC LIMIT 20""",(owner,owner))}
+        for p in predictions: p["dispatch"]=dispatches.get(p["turn"])
+        config=settings(db,owner)
+        return {"mode":config["mode"],"settings":config,"supported":{k:route_kind(v["steps"]) for k,v in routes(db,owner).items()},"advice":advice,"active_version":active["version"] if active else None,"capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
                 "sample_count":sum(r["route"] is not None for r in labels),"samples":[{k:r[k] for k in ("turn","prompt","revision","route","route_revision","origin","created")} for r in labels[:30]],
                 "versions":versions,"predictions":predictions}
 
@@ -263,3 +285,74 @@ def finish_advice(db,owner,event,turn):
     if route not in known or known[route]["revision"]!=revision: return
     db.execute("INSERT OR IGNORE INTO rebuild_ace_labels VALUES(?,?,1,?,?,?,?,?)",
         (owner,turn,route,revision,"teacher",event,time.time()))
+
+# Execution is selected by registered capability composition, never by a model
+# name or arbitrary text from the route catalogue.
+EXECUTABLE={
+    ("dialogue",):"direct",
+    ("cognition","dialogue"):"preflight",
+    ("dialogue","cognition","dialogue?"):"postjudge",
+}
+def route_kind(steps):
+    return EXECUTABLE.get(tuple(steps))
+
+def settings(db,owner):
+    row=db.execute("SELECT mode,forced,auto_train FROM rebuild_ace_settings WHERE owner=?",(owner,)).fetchone()
+    return {"mode":row["mode"],"forced":row["forced"],"auto_train":bool(row["auto_train"])} if row else {"mode":"auto","forced":None,"auto_train":True}
+
+def save_settings(store,owner,mode,forced,auto_train):
+    if mode not in ("auto","shadow","manual") or type(auto_train) is not bool: raise ValueError("invalid ACE settings")
+    with store.transaction() as db:
+        if mode=="manual":
+            item=routes(db,owner).get(forced) if isinstance(forced,str) else None
+            if not item or not route_kind(item["steps"]): raise ValueError("route is not executable")
+        else: forced=None
+        db.execute("INSERT INTO rebuild_ace_settings VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET mode=excluded.mode,forced=excluded.forced,auto_train=excluded.auto_train",(owner,mode,forced,int(auto_train)))
+        return settings(db,owner)
+
+def choose_dispatch(db,owner,turn,prediction,*,cognition_available):
+    cfg=settings(db,owner)
+    catalogue=routes(db,owner)
+    p=prediction["scores"]; metrics=prediction["metrics"]
+    chosen=None; reason="shadow"
+    if cfg["mode"]=="manual":
+        chosen=cfg["forced"];reason="manual"
+    elif cfg["mode"]=="auto":
+        reason="cold_start"
+        if p:
+            ranked=sorted(p,key=p.get,reverse=True)
+            top=ranked[0]
+            margin=p[top]-(p[ranked[1]] if len(ranked)>1 else 0)
+            qualified=(metrics.get("samples",0)>=24 and metrics.get("distinct_inputs",0)>=12
+                and metrics.get("holdout",0)>=5 and metrics.get("holdout_classes",0)>=2
+                and metrics.get("agreement",0)>=.8 and metrics.get("agreement",0)>metrics.get("baseline",1))
+            if not qualified: reason="evaluation_insufficient"
+            elif p[top]<.75 or margin<.2: reason="uncertain"
+            else: chosen=top;reason="learned"
+    item=catalogue.get(chosen)
+    kind=route_kind(item["steps"]) if item else None
+    if chosen and not kind: reason="unsupported_route"
+    if kind in ("preflight","postjudge") and not cognition_available:
+        kind=None;reason="cognition_unavailable"
+    decision={"mode":cfg["mode"],"route":chosen if kind else None,"kind":kind or "legacy",
+              "reason":reason,"version":prediction["version"],"scores":p,
+              "revision":item["revision"] if kind else None,"steps":item["steps"] if kind else None}
+    db.execute("INSERT OR IGNORE INTO rebuild_ace_dispatch VALUES(?,?,?)",(owner,turn,json.dumps(decision)))
+    return decision
+
+def maybe_train(store,owner):
+    # Trigger only on new or corrected evidence, not every turn. Claim the
+    # attempt in SQLite, then train outside the write transaction.
+    with store.transaction() as db:
+        if not settings(db,owner)["auto_train"]: return None
+        catalogue=routes(db,owner)
+        rows=[r for r in _labels(db,owner) if r["route"] in catalogue and r["route_revision"]==catalogue[r["route"]]["revision"]]
+        if len(rows)<12 or len({r["route"] for r in rows})<2: return None
+        signature=hashlib.sha256(json.dumps([(r["turn"],r["revision"]) for r in rows]).encode()).hexdigest()
+        prev=db.execute("SELECT * FROM rebuild_ace_training_attempt WHERE owner=?",(owner,)).fetchone()
+        active=db.execute("""SELECT m.metrics FROM rebuild_ace_models m JOIN rebuild_ace_active a
+            ON a.owner=m.owner AND a.version=m.version WHERE m.owner=?""",(owner,)).fetchone()
+        valid=active and _valid_model(db,owner,json.loads(active["metrics"]))
+        if prev and (prev["signature"]==signature or (valid and len(rows)<MAX_SAMPLES and len(rows)-prev["source_count"]<6 and len(rows)>=prev["source_count"])): return None
+        db.execute("INSERT INTO rebuild_ace_training_attempt VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET signature=excluded.signature,source_count=excluded.source_count,created=excluded.created",(owner,signature,len(rows),time.time()))
+    return train(store,owner,automatic=True)
