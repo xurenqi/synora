@@ -111,9 +111,27 @@ def snapshot(db,owner):
 def text(snapshot,name):
     return snapshot[name]["body"] if snapshot and name in snapshot else DEFAULTS[name]
 
-def record(store,owner,event,slot,provider,instruction):
-    # Only the application's actual system prompt, not draft, raw tool data,
-    # credentials or provider reasoning. A bounded event with owner provenance.
+def record(store,owner,event,slot,provider,instruction,*,context=None):
+    # Application-authored prompt and permitted context projection only.
+    # Never store raw model drafts, credentials or raw MCP result payloads here.
     with store.transaction() as db:
         store._event(db,"rebuild.cognition.prompt.used",
-            {"chat_event":event,"slot":slot,"provider":provider,"instruction":instruction},owner)
+            {"chat_event":event,"slot":slot,"provider":provider,"instruction":instruction,"context":context},owner)
+
+def context_view(messages,slot):
+    """Show the application's public context, excluding raw intermediate material."""
+    import json
+    try:
+        raw=json.loads(messages[1]["content"])
+    except (IndexError,KeyError,TypeError,ValueError):
+        return None
+    if not isinstance(raw,dict):
+        return None
+    if slot=="rebuild-feedback":
+        allowed=("observation","owner_notes","previous_interpretations","owner_supplement",
+                 "associative_recall_at_observation","inferred_state_at_observation",
+                 "configured_state_at_observation","environment_update","existing_long_term","identity_background")
+    else:
+        allowed=("user_message","my_need","recent_context","source","available_information")
+    return {"data":{k:raw[k] for k in allowed if k in raw},
+            "omitted_fields":[k for k in raw if k not in allowed]}
