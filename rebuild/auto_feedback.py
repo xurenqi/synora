@@ -38,7 +38,7 @@ def last_delivered_environment(db,owner):
         JOIN rebuild_turns t ON t.event=c.event_seq
         JOIN rebuild_sessions s ON s.id=t.session
         JOIN events e ON e.seq=t.event
-        WHERE s.owner=? AND c.slot=? AND c.provider=? AND c.status='done'
+        WHERE s.owner=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so WHERE so.session=s.id AND so.deleted_at IS NOT NULL) AND c.slot=? AND c.provider=? AND c.status='done'
         AND t.state='done' ORDER BY c.event_seq DESC""",(owner,SLOT,SELECTOR))
     for row in rows:
         data=json.loads(row["payload"])
@@ -67,7 +67,7 @@ def choose(db, owner, event, providers, reply_provider, prompt, observation):
     rows=db.execute("""SELECT c.provider,c.event_seq,e.payload
         FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
         JOIN rebuild_sessions s ON s.id=t.session JOIN events e ON e.seq=t.event
-        WHERE s.owner=? AND c.slot=?
+        WHERE s.owner=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so WHERE so.session=s.id AND so.deleted_at IS NOT NULL) AND c.slot=?
         ORDER BY c.event_seq DESC,c.created DESC""",(owner,SLOT))
     last={}
     latest=None
@@ -86,7 +86,7 @@ def choose(db, owner, event, providers, reply_provider, prompt, observation):
     if missing:
         return next((p for p in missing if p!=reply_provider),missing[0])
     count=db.execute("""SELECT COUNT(*) FROM rebuild_turns t JOIN rebuild_sessions s
-        ON s.id=t.session WHERE s.owner=? AND t.state='done'
+        ON s.id=t.session WHERE s.owner=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so WHERE so.session=s.id AND so.deleted_at IS NOT NULL) AND t.state='done'
         AND t.event>? AND t.event<=?""",(owner,latest["event_seq"],event)).fetchone()[0]
     if count < MIN_INTERVAL:
         return None
