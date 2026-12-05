@@ -228,6 +228,7 @@ def evaluate_import(store,owner,version):
         row=db.execute("SELECT parameters,metrics FROM rebuild_ace_models WHERE owner=? AND version=?",(owner,version)).fetchone()
         if row is None: raise KeyError("unknown model")
         metrics=json.loads(row["metrics"])
+        if metrics.get("deleted_at") is not None: raise KeyError("unknown model")
         if metrics.get("origin")!="offline_import": raise ValueError("not an imported version")
         current=routes(db,owner)
         if not all(k in current and current[k]["revision"]==v for k,v in metrics["route_revisions"].items()):
@@ -244,6 +245,8 @@ def evaluate_import(store,owner,version):
     return {"version":version,"samples":len(rows),"agreement":agreement}
 
 def _valid_model(db,owner,metrics):
+    if metrics.get("deleted_at") is not None:
+        return False
     current=routes(db,owner)
     if not all(k in current and current[k]["revision"]==v for k,v in metrics["route_revisions"].items()):
         return False
@@ -260,9 +263,39 @@ def activate(store,owner,version):
     with store.transaction() as db:
         row=db.execute("SELECT metrics FROM rebuild_ace_models WHERE owner=? AND version=?",(owner,version)).fetchone()
         if row is None: raise KeyError("unknown model")
-        if not _valid_model(db,owner,json.loads(row["metrics"])): raise Conflict("training evidence changed")
+        metrics=json.loads(row["metrics"])
+        if metrics.get("deleted_at") is not None: raise KeyError("unknown model")
+        if not _valid_model(db,owner,metrics): raise Conflict("training evidence changed")
         db.execute("INSERT INTO rebuild_ace_active VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET version=excluded.version",(owner,version))
     return {"version":version,"mode":"shadow"}
+
+def deactivate(store,owner,version):
+    if type(version) is not int or version<1: raise ValueError("invalid version")
+    with store.transaction() as db:
+        current=db.execute("SELECT version FROM rebuild_ace_active WHERE owner=?",(owner,)).fetchone()
+        if current is not None and current["version"]!=version:
+            raise Conflict("active version changed")
+        if current is not None:
+            db.execute("DELETE FROM rebuild_ace_active WHERE owner=? AND version=?",(owner,version))
+    return {"version":version,"active_version":None}
+
+def delete_model(store,owner,version):
+    """Remove parameters, retaining a tombstone so historical version IDs never get reused."""
+    if type(version) is not int or version<1: raise ValueError("invalid version")
+    with store.transaction() as db:
+        row=db.execute("SELECT metrics FROM rebuild_ace_models WHERE owner=? AND version=?",(owner,version)).fetchone()
+        if row is None: raise KeyError("unknown model")
+        metrics=json.loads(row["metrics"])
+        if metrics.get("deleted_at") is not None:
+            return {"version":version,"deleted":True}
+        current=db.execute("SELECT version FROM rebuild_ace_active WHERE owner=?",(owner,)).fetchone()
+        if current is not None and current["version"]==version:
+            raise Conflict("deactivate model before deleting")
+        # Erase the parameter payload, not chat labels, receipts or historical predictions.
+        tombstone={"deleted_at":time.time(),"origin":metrics.get("origin","server_training")}
+        db.execute("UPDATE rebuild_ace_models SET parameters=?,metrics=? WHERE owner=? AND version=?",
+                   ("{}",json.dumps(tombstone),owner,version))
+    return {"version":version,"deleted":True}
 
 def predict(db,owner,turn,prompt):
     row=db.execute("""SELECT m.version,m.parameters,m.metrics FROM rebuild_ace_models m
@@ -276,7 +309,7 @@ def view(store,owner):
     with store.transaction(write=False) as db:
         labels=_labels(db,owner)
         versions=[{"version":r["version"],**{k:v for k,v in json.loads(r["metrics"]).items() if k not in ("sources","evaluated_sources")},"created":r["created"]} for r in db.execute(
-            "SELECT version,metrics,created FROM rebuild_ace_models WHERE owner=? ORDER BY version DESC LIMIT 30",(owner,))]
+            "SELECT version,metrics,created FROM rebuild_ace_models WHERE owner=? AND json_extract(metrics,'$.deleted_at') IS NULL ORDER BY version DESC LIMIT 30",(owner,))]
         # All actual cognitive receipts, including failures, as observations rather than invented labels.
         calls=[dict(r) for r in db.execute("""SELECT c.slot,c.status,count(*) AS count
             FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq JOIN rebuild_sessions s ON s.id=t.session
