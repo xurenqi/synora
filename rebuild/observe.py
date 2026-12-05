@@ -9,6 +9,8 @@ from synora.calls import normalize_usage
 
 SLOTS={
     "rebuild-chat":"初次生成",
+    "rebuild-cognition-preflight":"前置认知",
+    "rebuild-cognition-judge":"后置判决",
     "rebuild-cognition-classify":"语义识别",
     "rebuild-cognition-plan":"需求判断",
     "rebuild-cognition-review":"结果整理",
@@ -17,6 +19,7 @@ SLOTS={
     "rebuild-feedback":"认知更新",
 }
 EVENTS={
+    "rebuild.ace.fallback":("ACE 降级","reason"),
     "rebuild.cognition.summary":("认知摘要","summary"),
     "rebuild.cognition.request":("信息需求","need"),
     "rebuild.cognition.lookup":("开始查询","tool"),
@@ -72,7 +75,7 @@ def snapshot(chat,owner,session,turn):
         events=db.execute("""SELECT seq,topic,payload,created FROM events
             WHERE actor=? AND topic IN (
               'rebuild.cognition.summary','rebuild.cognition.request','rebuild.cognition.lookup',
-              'rebuild.cognition.observed','rebuild.cognition.result','rebuild.chat.completed',
+              'rebuild.cognition.observed','rebuild.cognition.result','rebuild.ace.fallback','rebuild.chat.completed',
               'rebuild.chat.recovered')
               AND (json_extract(payload,'$.chat_event')=? OR
                    (topic='rebuild.chat.recovered' AND json_extract(payload,'$.turn')=?))
@@ -101,7 +104,8 @@ def snapshot(chat,owner,session,turn):
         totals["cache_hit_ratio"]=hit/inputs if inputs and hit is not None else None
         selection=evidence.get("selected_context_snapshot")
         context=clip(selection.get("body")) if isinstance(selection,dict) else None
-        return {"turn":turn,"state":row["state"],"answer":row["answer"] if row["state"]=="done" else None,
+        decision=db.execute("SELECT decision FROM rebuild_ace_dispatch WHERE owner=? AND turn=?",(owner,turn)).fetchone()
+        return {"ace_dispatch":obj(decision["decision"]) if decision else None,"turn":turn,"state":row["state"],"answer":row["answer"] if row["state"]=="done" else None,
             "provider":row["provider"],"requested":requested,"assembled":row["assembled_at"],
             "finished":finished,"elapsed":max(0,finished-requested) if finished is not None else None,
             "stages":stages,"call_count":len(usages),"usage":totals,"selected_context":context}
