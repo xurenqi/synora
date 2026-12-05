@@ -45,6 +45,8 @@ function observeText(x){
 }
 function updateObserve(panel,x){
  panel._snapshot=x;
+ const latest=x.stages?.at(-1);
+ panel.querySelector('summary').textContent=x.state==='pending'?(latest?'运行详情 · '+latest.label+' '+(latest.status==='pending'?'进行中':''):'运行详情 · 准备中'):'运行详情';
  const body=panel.querySelector('.observe-body');
  body.replaceChildren();
  if(x.state==='not_started'){body.textContent='请求尚未登记';return;}
@@ -106,7 +108,7 @@ $('form').onsubmit=async e=>{
  $('messages').querySelector('.empty')?.remove();
  bubble('我',text,'user',{turn:id,role:'user',created:Date.now()/1000,quote:q?{author:q.author,body:q.body}:null});
  const pending=bubble(provider,'生成中…','ai pending',{observe:id});pending.dataset.turn=id;
- const panel=pending.querySelector('details');panel.open=true;
+ const panel=pending.querySelector('details');panel.querySelector('summary').textContent='运行详情 · 准备中';
  $('messages').scrollTop=$('messages').scrollHeight;
  status('发送中');const epoch=++liveEpoch;
  const request=api('/api/send',{session,id,provider,text,reply_to});
