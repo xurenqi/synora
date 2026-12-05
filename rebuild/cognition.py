@@ -117,6 +117,62 @@ def memory_search(store, owner, query):
     return {"history":[{"user":r["prompt"][:400],"reply":r["answer"][:400],"time":r["created"]} for r in rows],
             "notes":notes["body"][:2000] if notes and query in notes["body"] else ""}
 
+def history_query(args):
+    """A narrow, local session-history read selected during existing preflight."""
+    if not isinstance(args,dict) or set(args)!={"order","role","query"}: return None
+    if args["order"] not in ("oldest","latest") or args["role"] not in ("user","assistant","either"): return None
+    q=args["query"]
+    if not isinstance(q,str) or len(q)>100 or (q and not q.strip()): return None
+    return dict(args)
+
+def session_history(store,owner,event,args):
+    args=history_query(args)
+    if args is None: raise ValueError("invalid history query")
+    role,query=args["role"],args["query"]
+    with store.transaction(write=False) as db:
+        request=db.execute("""SELECT t.session FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session
+            LEFT JOIN rebuild_session_options o ON o.session=s.id
+            WHERE t.event=? AND s.owner=? AND o.deleted_at IS NULL""",(event,owner)).fetchone()
+        if request is None: raise KeyError("session unavailable")
+        prefix="""WITH history AS (
+            SELECT prompt,answer,row_number() OVER (ORDER BY created,rowid) AS turn_number
+            FROM rebuild_turns WHERE session=? AND state='done' AND event<?
+        ) """
+        predicate={"user":"instr(prompt,?)>0","assistant":"instr(answer,?)>0",
+                   "either":"(instr(prompt,?)>0 OR instr(answer,?)>0)"}[role] if query else "1=1"
+        params=[request["session"],event]+([query]*(2 if role=="either" else 1) if query else [])
+        count=db.execute(prefix+"SELECT count(*) FROM history WHERE "+predicate,params).fetchone()[0]
+        order="ASC" if args["order"]=="oldest" else "DESC"
+        rows=db.execute(prefix+"SELECT * FROM history WHERE "+predicate+" ORDER BY turn_number "+order+" LIMIT ?",(*params,3 if query else 1)).fetchall()
+        total=db.execute("SELECT count(*) FROM rebuild_turns WHERE session=? AND state='done' AND event<?",(request["session"],event)).fetchone()[0]
+    def excerpt(text):
+        # Keep a literal hit in the returned excerpt, explicitly mark omissions.
+        offset=max(0,text.find(query)-500) if query else 0
+        offset=min(offset,max(0,len(text)-1800))
+        return {"text":text[offset:offset+1800],"truncated":offset>0 or len(text)>offset+1800}
+    matches=[]
+    for row in rows:
+        item={"turn_number":row["turn_number"]}
+        if role in ("user","either"): item["user"]=excerpt(row["prompt"])
+        if role in ("assistant","either"): item["assistant"]=excerpt(row["answer"])
+        matches.append(item)
+    return {"scope":"current_session_before_request","order":args["order"],"role":role,"query":query,
+            "total_completed_turns":total,"matched_turns":count,"matches":matches,
+            "literal_match_only":bool(query)}
+
+def local_history_lookup(store,owner,event,args):
+    # Reuse the existing lookup receipts. No planner or review model call is
+    # needed for a deterministic, scoped, parameterized local history query.
+    _event(store,owner,event,"rebuild.cognition.lookup",{"tool":"session_history","args":args})
+    try:
+        result=session_history(store,owner,event,args)
+        _event(store,owner,event,"rebuild.cognition.observed",{"tool":"session_history","result":result})
+        _event(store,owner,event,"rebuild.cognition.result",{"status":"selected","context":"已取得本会话历史的有序原始记录。"})
+        return result
+    except Exception:
+        _event(store,owner,event,"rebuild.cognition.result",{"status":"unavailable","context":FAIL})
+        return FAIL
+
 def available_tools(store,owner,extra):
     async def search(args):
         return memory_search(store,owner,args.get("query"))
@@ -240,7 +296,10 @@ def preflight_packet(obj):
     if not isinstance(context,str) or not isinstance(need,str) or len(context)>1000 or len(need)>600:
         return None
     if fmt.explicit_signal(context) or fmt.explicit_signal(need): return None
-    return {"context":context.strip(),"need":need.strip()}
+    result={"context":context.strip(),"need":need.strip()}
+    query=history_query(obj.get("history_lookup"))
+    if query is not None: result["history_lookup"]=query
+    return result
 
 def judgment_packet(obj,draft):
     fields=("decision","reply","context","need")
@@ -309,17 +368,23 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         if p is None:
             _event(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"preflight_unavailable"})
             return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts)
-        lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts) if p["need"] else ""
-        combined={"interpretation":p["context"],"need":p["need"],"lookup":lookup}
+        history=p.get("history_lookup")
+        if history is not None:
+            lookup=local_history_lookup(runtime.store,owner,event,history)
+        else:
+            lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts) if p["need"] else ""
+        combined={"interpretation":p["context"],"need":p["need"],"lookup":lookup,
+                  "history_scope":(known_context or {}).get("history_scope")}
         first=await runtime.respond(provider,_context_messages(messages,combined,final=True),event_seq=event,slot="rebuild-chat")
         # A preflight route has a single lookup budget. Further internal requests
         # are not automatically executed and are not sent to the user.
-        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"])
+        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or history is not None)
     if kind=="postjudge":
         first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
         try:
             p=judgment_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,_messages(
-                cp.text(prompts,"judge"),{"user_message":prompt,"recent_context":messages[:-1],"my_draft":first.text[:16000]}),
+                cp.text(prompts,"judge"),{"user_message":prompt,"recent_context":messages[:-1],
+                    "history_scope":(known_context or {}).get("history_scope"),"my_draft":first.text[:16000]}),
                 event_seq=event,slot="rebuild-cognition-judge")).text),first.text)
         except Exception:
             p=None
