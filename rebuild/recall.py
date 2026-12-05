@@ -26,7 +26,8 @@ def cues(blocks):
             continue
         props = block.get("properties", {})
         if isinstance(props, dict):
-            values.extend(props.values())
+            freq = block.get("frequency", {})
+            values.extend(v for k,v in props.items() if freq.get(k) != "stable")
         values.append(block.get("body", ""))
     out = set()
     for value in values:
