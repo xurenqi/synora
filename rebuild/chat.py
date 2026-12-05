@@ -117,7 +117,7 @@ class Chat:
             db.execute("UPDATE rebuild_turns SET state=?,answer=? WHERE id=? AND state='pending'",
                 (state,answer,row["id"]))
             db.execute("""UPDATE model_calls SET status='uncertain',ticket=NULL
-                WHERE event_seq=? AND slot IN ('rebuild-chat','rebuild-chat-final','rebuild-cognition-classify','rebuild-cognition-plan','rebuild-cognition-review') AND status='pending'""",
+                WHERE event_seq=? AND slot IN ('rebuild-chat','rebuild-chat-final','rebuild-cognition-classify','rebuild-cognition-final-classify','rebuild-cognition-plan','rebuild-cognition-review') AND status='pending'""",
                 (row["event"],))
             self.store._event(db,"rebuild.chat.recovered",{"session":session,"turn":row["id"],"state":state},owner)
 
