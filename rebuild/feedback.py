@@ -118,6 +118,26 @@ def selected_context(db, owner, now):
     return {"body":note["chat_context"],"turn":note["turn"],"provider":SELECTOR}
 
 
+def activity(db, owner):
+    """Derived, owner-scoped history of actual feedback receipts; no raw reasoning."""
+    rows=db.execute("""SELECT c.provider,c.status,c.result,c.created,t.id AS turn
+        FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
+        JOIN rebuild_sessions s ON s.id=t.session
+        WHERE s.owner=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so
+            WHERE so.session=s.id AND so.deleted_at IS NOT NULL) AND c.slot=?
+        ORDER BY c.event_seq DESC,c.created DESC""",(owner,SLOT))
+    counts={"valid":0,"invalid":0,"uncertain":0,"pending":0}
+    recent=[]
+    for row in rows:
+        note=_note(row)
+        status=("valid" if note else "invalid") if row["status"]=="done" else row["status"]
+        counts[status]=counts.get(status,0)+1
+        if len(recent)<30:
+            recent.append({"provider":row["provider"],"turn":row["turn"],"created":row["created"],
+                "status":status,"note":note})
+    return {"counts":counts,"recent":recent}
+
+
 def latest(db, owner):
     notes = perspectives(db, owner)
     return notes[0] if notes else None
@@ -134,7 +154,7 @@ def existing(db, event, provider, turn):
     return {"state": "done", "note": note} if note else {"state": "invalid", "note": None}
 
 
-def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False):
+def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False, manual=None):
     if select_for_chat:
         prior = [{k:v for k,v in n.items() if k!="provider"} for n in prior]
         observed_internal = [{k:v for k,v in n.items() if k!="provider"} for n in (observed_internal or [])]
@@ -145,6 +165,8 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
             "owner_notes": layers["L2"]["body"], "previous_interpretations": prior}
     if select_for_chat:
         data["observation"].pop("reply_provider",None)
+    if manual:
+        data["owner_supplement"]={k:v["body"] for k,v in manual.items() if v.get("body")}
     if observed_recall:
         data["associative_recall_at_observation"] = observed_recall
     if observed_internal:
