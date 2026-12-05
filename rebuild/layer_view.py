@@ -43,7 +43,7 @@ def view(chat,owner,session=None,offset=0):
                     latest.update({"history":history,"retained":len(ids),"units":recorded.get("units"),
                                    "layers":recorded.get("layers"),"base":evidence.get("base_cognition_snapshot"),
                                    "manual":evidence.get("manual_context_snapshot",{}),
-                                   "feedback_route":recorded.get("feedback_route")})
+                                   "feedback_route":recorded.get("feedback_route"),"long_term":recorded.get("long_term",[])})
         where="""FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session
             LEFT JOIN rebuild_session_options o ON o.session=s.id
             WHERE s.owner=? AND o.deleted_at IS NULL AND t.state='done'"""
