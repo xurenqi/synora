@@ -539,7 +539,10 @@ function renderACE(host){
   row.append(el('p','',m.holdout?(imported?'本地评估：':'留出集评估：')+m.holdout+' 条 · 标签一致率 '+(m.agreement*100).toFixed(1)+'%':'尚无本地评估'));
   const actions=el('div','aco-actions');
   if(imported){const r=m.reported_metrics||{};row.append(el('p','aco-note','训练器报告（未独立验证）：'+(r.samples??'未知')+' 条样本 · 一致率 '+(typeof r.agreement==='number'?(r.agreement*100).toFixed(1)+'%':'未知')));actions.append(btn('本地评估',()=>act('/api/ace/evaluate-import',{version:m.version},r=>'本地评估完成：'+r.samples+' 条，标签一致率 '+(r.agreement*100).toFixed(1)+'%。')));}
-  const use=btn(isCurrent?'正在选用':'启用此版本',()=>act('/api/ace/activate',{version:m.version},'已选择策略 v'+m.version+'。'),!isCurrent);use.disabled=aceBusy||isCurrent;actions.append(use);row.append(actions);history.append(row);
+  const use=btn(isCurrent?'停用此版本':'启用此版本',()=>isCurrent?act('/api/ace/deactivate',{version:m.version},'已停用策略 v'+m.version+'，保留参数。'):act('/api/ace/activate',{version:m.version},'已选择策略 v'+m.version+'。'),!isCurrent);use.disabled=aceBusy;actions.append(use);
+   const del=btn('删除版本',()=>{if(!isCurrent&&confirm('删除策略 v'+m.version+' 的参数？此操作不可恢复，但不会删除聊天、学习样本或历史运行记录。'))act('/api/ace/delete',{version:m.version},'已删除策略 v'+m.version+'。');});del.disabled=aceBusy||isCurrent;actions.append(del);
+   if(isCurrent)row.append(el('p','aco-note','如需删除当前版本，请先停用。'));
+   row.append(actions);history.append(row);
  }
  const routes=section('认知路线','不同路线决定交流模型与认知模型的处理顺序。');
  const explanations={direct:'直接由交流模型回答。',preflight:'先理解问题与相关认知，再组织回答。',postjudge:'先生成回答，再由认知模型复核，必要时重新回答。'};
