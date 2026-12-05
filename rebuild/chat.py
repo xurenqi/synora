@@ -19,7 +19,7 @@ from .layers import Layers, selection_message, DEFAULT_L0
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment
-from . import feedback, auto_feedback, cognition, observe, layer_view, longterm, cognitive_prompts as cp
+from . import feedback, auto_feedback, cognition, observe, layer_view, longterm, ace, cognitive_prompts as cp
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -34,6 +34,7 @@ class Chat:
         self.layers = Layers(self.store)
         longterm.init(self.store)
         cp.init(self.store)
+        ace.init(self.store)
         self.states = StateSpace(self.store)
         self.independent_environment = independent_environment
         self.automatic_feedback = automatic_feedback
@@ -272,7 +273,9 @@ class Chat:
                 observed={**observed,"blocks":event_data["state_snapshot"]}
             if self.independent_environment and event_data.get("environment_update") is False:
                 observed=None
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=longterm.selected(db,owner),prompts=prompts)
+            teaching_window=ace.teaching_window(db,owner,session,event,selector) if self.independent_environment else []
+            route_options=ace.routes(db,owner) if teaching_window else {}
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=longterm.selected(db,owner),prompts=prompts,teaching_window=teaching_window,route_options=route_options)
         try:
             cp.record(self.store,owner,event,feedback.SLOT,provider,messages[0]["content"],context=cp.context_view(messages,feedback.SLOT))
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
@@ -286,7 +289,16 @@ class Chat:
             if self.independent_environment and provider==selector and result and result.get("note"):
                 # Only a confirmed feedback receipt grounded in a still-live source turn.
                 self._owner(db,owner,session)
-                longterm.promote(db,self.store,owner,turn,result["note"].get("long_term"))
+                proposal=result["note"].get("long_term")
+                source=turn
+                if isinstance(proposal,dict) and "ref" in proposal:
+                    ref=proposal["ref"]
+                    tid=next((r["turn"] for r in teaching_window if r["ref"]==ref),None)
+                    source=db.execute("SELECT * FROM rebuild_turns WHERE id=? AND session=? AND state='done'",(tid,session)).fetchone()
+                    proposal={k:v for k,v in proposal.items() if k!="ref"}
+                if source is not None:
+                    longterm.promote(db,self.store,owner,source,proposal)
+                ace.teach(db,owner,event,teaching_window,result["note"].get("ace_routes"),route_options)
             return result
 
     def _automatic_feedback(self, owner, session, turn_id, reply_provider, prompt, event, observation, runtime, selector=None, prompts=None):
@@ -384,6 +396,10 @@ class Chat:
                 evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
             event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
             db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
+            try:
+                ace.predict(db,owner,request_id,prompt)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("ACE shadow prediction skipped: %s",type(exc).__name__)
         had_demand=False
         try:
             if self.independent_environment:
@@ -436,6 +452,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                 return response("200 OK",index.read_text(encoding="utf-8"),html=True)
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
+            if method=="GET" and path=="/api/ace":
+                return response("200 OK",ace.view(chat.store,owner))
             if method=="GET" and path=="/api/cognition/prompts":
                 if settings is not None: chat.configure(settings.providers())
                 return response("200 OK",{**cp.managed(chat.store,owner),"available":list(chat.runtime.providers)})
@@ -492,6 +510,12 @@ def make_app(chat, verified_identity, origin, settings=None):
                     raise ValueError("invalid body")
                 if path=="/api/settings" and settings is not None:
                     return response("200 OK",settings.update(body,chat))
+                if path=="/api/ace/route":
+                    return response("200 OK",ace.save_route(chat.store,owner,body["id"],body["name"],body["steps"],body["revision"]))
+                if path=="/api/ace/correct":
+                    return response("200 OK",ace.correct(chat.store,owner,body["turn"],body.get("route"),body["revision"]))
+                if path=="/api/ace/train":
+                    return response("200 OK",ace.train(chat.store,owner))
                 if path=="/api/cognition/prompts":
                     return response("200 OK",cp.write(chat.store,owner,body["name"],body["body"],body["revision"]))
                 if path=="/api/cognition/role":
