@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from synora.context_budget import plan_context
 from synora.store import Conflict, encode
-from . import feedback
+from . import feedback, recall
 from .state_space import context as state_context
 
 LAYERS = ("L0", "L1", "L2")
@@ -55,7 +55,7 @@ class Layers:
                               {"layer": layer, "revision": revision + 1}, owner)
             return {"body": body, "revision": revision + 1}
 
-    def assemble(self, db, owner, recent, prompt, state=None, perspectives=None):
+    def assemble(self, db, owner, recent, prompt, state=None, perspectives=None, remembered=None):
         """Use the same database snapshot as the caller's history query."""
         layers = self._read(db, owner)
         prefix = [{"role": "system", "content": name + "\n" + layers[name]["body"]}
@@ -89,5 +89,10 @@ class Layers:
             item = state_context(state)
             if item is not None:
                 tail.append(item)
-        return plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
+        plan = plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
                             prompt=prompt, budget=BUDGET)
+        item = recall.context(remembered)
+        if item is not None and plan.units + len(item["content"]) <= BUDGET:
+            return plan_context(prefix=prefix, context=context, recent=recent, tail=tail+[item],
+                                prompt=prompt, budget=BUDGET)
+        return plan
