@@ -250,7 +250,7 @@ function showSessionMenu(s,anchor){
  if(busy)return;
  if(menuSession===s.id&&!$('session-menu').hidden){closeSessionMenu();return;}
  const menu=$('session-menu');menu.replaceChildren();menuSession=s.id;
- const item=(icon,label,fn,danger=false)=>{const b=smallButton(label,()=>{closeSessionMenu();fn();});b.prepend(sessionIcon(icon));b.setAttribute('role','menuitem');if(danger)b.classList.add('danger');menu.append(b);};
+ const item=(icon,label,fn,danger=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{closeSessionMenu();fn();};b.prepend(sessionIcon(icon));b.setAttribute('role','menuitem');if(danger)b.classList.add('danger');menu.append(b);};
  item('pin',s.pinned_at?'取消置顶':'置顶',()=>updateSession(s,'pin',!s.pinned_at));
  item('rename','重命名',()=>{renameSession=s;$('rename-title').value=s.title;$('rename-dialog').showModal();$('rename-title').focus();$('rename-title').select();});
  item('share','分享',async()=>{try{const x=await api('/api/sessions/export',{session:s.id,include_details:false});showShare(exportTranscript(x,'txt'));}catch(e){status(e.message);}});
