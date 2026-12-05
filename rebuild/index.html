@@ -485,7 +485,7 @@ function renderACE(host){
  const routeName=k=>x.routes[k]?k+' · '+x.routes[k].name:k||'原聊天流程';
  const stepName=s=>(x.capabilities[s.replace(/\?$/,'')]||s.replace(/\?$/,''))+(s.endsWith('?')?'（按需）':'');
  const modeNames={auto:'自动选择路线',shadow:'只观察，不改变聊天',manual:'手动指定路线'};
- const modeInfo={auto:'已选用的有效参数直接参与调度；分数低于 0.75 或前两名差值低于 0.20 时默认直接交流 A。本地评估仅供参考。',shadow:'记录预测结果，聊天仍沿用原流程。',manual:'按指定的可执行路线处理消息，用于验证路线效果。'};
+ const modeInfo={auto:'已选用的有效参数自主选择最高分路线，不设分差门槛；低分差仅供复盘，不新增认知调用。',shadow:'记录预测结果，聊天仍沿用原流程。',manual:'按指定的可执行路线处理消息，用于验证路线效果。'};
  const message=el('div','aco-inline-status',aceMessage);message.setAttribute('role','status');
  async function act(path,data,success){
   if(aceBusy)return;aceBusy=true;aceMessage='正在处理…';message.textContent=aceMessage;
@@ -519,12 +519,12 @@ function renderACE(host){
  const trainActions=el('div','aco-actions');
  const importToggle=btn('导入训练成果',()=>{imp.open=!imp.open;if(imp.open)file.focus();},true);
  const historyToggle=btn('历史版本（'+x.versions.length+'）',()=>{history.open=!history.open;});
- const train=btn('使用服务器样本训练',()=>act('/api/ace/train',{},r=>'已生成训练版本 v'+r.version+'。'));
+ const train=btn('使用服务器样本训练',()=>act('/api/ace/train',{},r=>r.updates===0?'没有新的可靠学习样本，保留 v'+r.version+'。':'已生成训练版本 v'+r.version+'。'));
  const canTrain=x.sample_count>=12&&new Set(x.samples.filter(s=>s.route&&x.routes[s.route]?.revision===s.route_revision).map(s=>s.route)).size>=2;
  // The displayed sample list is limited; backend remains authoritative when training is attempted.
- train.disabled=aceBusy||x.sample_count<12;trainActions.append(importToggle,historyToggle,train);training.append(trainActions);
- if(x.sample_count<12)training.append(el('p','aco-note','服务器训练至少需要 12 条有效标注，并且至少包含两类路线。'));
- else if(!canTrain)training.append(el('p','aco-note','近期显示的标注可能不足两类路线，实际可训练性以服务器完整样本检查为准。'));
+ train.disabled=aceBusy||(!current&&x.sample_count<12);trainActions.append(importToggle,historyToggle,train);training.append(trainActions);
+ if(!current&&x.sample_count<12)training.append(el('p','aco-note','服务器训练至少需要 12 条有效标注，并且至少包含两类路线。'));
+ else if(!current&&!canTrain)training.append(el('p','aco-note','近期显示的标注可能不足两类路线，实际可训练性以服务器完整样本检查为准。'));
  const imp=details(training,'import','导入本地训练成果','JSON 参数包');
  imp.append(el('p','','从电脑选择训练工作台导出的文件。导入会新增一个版本，不覆盖当前策略。'));
  const file=el('input');file.type='file';file.accept='.json,application/json';field(imp,'选择参数文件（最大 2 MiB）',file);
@@ -578,7 +578,7 @@ function renderACE(host){
  for(const p of x.predictions.slice(0,10)){const parts=Object.entries(p.scores).sort((a,b)=>b[1]-a[1]).map(([k,v])=>routeName(k)+' '+(v*100).toFixed(1)+'%');cognitionCard(records,'预测 '+p.turn.slice(0,8),(parts.join('\n')||'没有有效预测')+(p.dispatch?'\n实际选路：'+routeName(p.dispatch.route)+' · '+aceReason(p.dispatch.reason):''));}
  const samples=details(advanced,'samples','学习样本与人工修正','近期 '+x.samples.length+' 条');
  if(!x.samples.length)samples.append(el('p','','暂无学习样本。'));
- for(const sample of x.samples){const item=el('div','cognition-card');item.append(el('strong','',(sample.origin==='teacher'?'认知教学':'人工修正')+' · '+(sample.route?routeName(sample.route):'已停用')),el('p','',sample.prompt));
+ for(const sample of x.samples){const item=el('div','cognition-card');item.append(el('strong','',(sample.origin!=='human'?'认知教学':'人工修正')+' · '+(sample.route?routeName(sample.route):'已停用')),el('p','',sample.prompt));
  const sel=el('select');sel.append(new Option('停用样本',''));for(const k of Object.keys(x.routes))sel.append(new Option(routeName(k),k));sel.value=sample.route||'';field(item,'正确路线',sel);item.append(btn('保存样本修正',()=>act('/api/ace/correct',{turn:sample.turn,route:sel.value||null,revision:sample.revision},'样本已修正。')));samples.append(item);}
  const caps=details(advanced,'caps','能力标识（开发参考）');caps.append(el('p','',Object.entries(x.capabilities).map(([k,v])=>k+'：'+v).join('\n')));
 }
