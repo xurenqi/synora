@@ -18,6 +18,8 @@ ROUTES={"A":{"name":"直接交流","steps":["dialogue"]},
         "B":{"name":"前置认知","steps":["cognition","dialogue"]},
         "C":{"name":"后置判决","steps":["dialogue","cognition","dialogue?"]}}
 MAX_SAMPLES=400
+INCREMENT_RATE=.01
+TEACHING_CONTEXT_LIMIT=32000
 
 def init(store):
     with store.transaction() as db:
@@ -109,19 +111,53 @@ def _source(db,owner,turn):
         WHERE t.id=? AND s.owner=? AND o.deleted_at IS NULL AND t.state='done'""",(turn,owner)).fetchone()
 
 def teaching_window(db,owner,session,event,selector):
-    # Same-session completed evidence since last completed maintenance; cap six.
-    last=db.execute("""SELECT max(c.event_seq) FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
-        JOIN rebuild_sessions s ON s.id=t.session WHERE s.owner=? AND t.session=? AND c.slot='rebuild-feedback'
-        AND c.provider=? AND c.status='done' AND c.event_seq<?""",(owner,session,selector,event)).fetchone()[0] or 0
-    rows=db.execute("""SELECT t.id,t.prompt,t.answer FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session
+    # Review the latest six completed turns, not just turns since maintenance.
+    rows=db.execute("""SELECT t.id,t.prompt,t.answer,e.payload FROM rebuild_turns t
+        JOIN rebuild_sessions s ON s.id=t.session JOIN events e ON e.seq=t.event
         LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE s.owner=? AND t.session=? AND o.deleted_at IS NULL
-        AND t.state='done' AND t.event>? AND t.event<=? ORDER BY t.event DESC LIMIT 6""",
-        (owner,session,last,event)).fetchall()
-    return [{"ref":str(i+1),"turn":r["id"],"user":r["prompt"][:1600],"assistant":r["answer"][:800]} for i,r in enumerate(reversed(rows))]
+        AND t.state='done' AND t.event<=? ORDER BY t.event DESC LIMIT 6""",
+        (owner,session,event)).fetchall()
+    pool={}; total=0; result=[]
+    for i,r in enumerate(rows):
+        payload=json.loads(r["payload"]); view=payload.get("layer_view",{})
+        ids=view.get("history_turns"); layers=view.get("layers",{})
+        complete=isinstance(ids,list) and "base_cognition_snapshot" in payload and all(k in layers for k in ("L0","L1"))
+        complete=complete and len(r["prompt"])<=1600 and len(r["answer"])<=800
+        row={"ref":str(len(rows)-i),"turn":r["id"],"user":r["prompt"][:1600],"assistant":r["answer"][:800],
+             "visible_context":{"complete":False}}
+        if complete:
+            added={}
+            keys=[]
+            for tid in ids:
+                key="h:"+tid
+                if key not in pool and key not in added:
+                    h=db.execute("SELECT prompt,answer FROM rebuild_turns WHERE id=? AND session=? AND state='done'",(tid,session)).fetchone()
+                    if h is None:
+                        complete=False;break
+                    added[key]={"user":h["prompt"],"assistant":h["answer"]}
+                keys.append(key)
+            if complete:
+                background={"base":payload["base_cognition_snapshot"],
+                    "L0":layers["L0"]["body"],"L1":layers["L1"]["body"],
+                    "long_term":view.get("long_term",[]),
+                    "selected":payload.get("selected_context_snapshot"),
+                    "manual":payload.get("manual_context_snapshot",{}),
+                    "quote":payload.get("quote")}
+                encoded=json.dumps(background,ensure_ascii=False,sort_keys=True,separators=(",",":"))
+                bk="b:"+hashlib.sha256(encoded.encode()).hexdigest()[:24]
+                if bk not in pool: added[bk]=background
+                cost=sum(len(k)+len(json.dumps(v,ensure_ascii=False,separators=(",",":")))+8 for k,v in added.items())+sum(len(k)+3 for k in keys)
+                if total+cost<=TEACHING_CONTEXT_LIMIT:
+                    total+=cost;pool.update(added)
+                    row["visible_context"]={"complete":True,"history_refs":keys,"background_ref":bk}
+        result.append(row)
+    result.reverse()
+    if result: result[-1]["_context_pool"]=pool
+    return result
 
 def teach(db,owner,event,window,proposals,route_snapshot):
     if not isinstance(proposals,list) or len(proposals)>6: return
-    refs={r["ref"]:r["turn"] for r in window}
+    refs={r["ref"]:r["turn"] for r in window if r.get("visible_context",{}).get("complete") is True}
     known=routes(db,owner)
     for p in proposals:
         if not isinstance(p,dict) or set(p)!={"ref","route"} or not isinstance(p["ref"],str) or not isinstance(p["route"],str): continue
@@ -129,7 +165,7 @@ def teach(db,owner,event,window,proposals,route_snapshot):
         if turn is None or route not in known or known[route]!=route_snapshot.get(route) or not _source(db,owner,turn): continue
         # Never replace an existing teacher or human label on a repeat.
         db.execute("INSERT OR IGNORE INTO rebuild_ace_labels VALUES(?,?,1,?,?,?,?,?)",
-                   (owner,turn,route,known[route]["revision"],"teacher",event,time.time()))
+                   (owner,turn,route,known[route]["revision"],"teacher_context",event,time.time()))
 
 def correct(store,owner,turn,route,revision):
     with store.transaction() as db:
@@ -148,7 +184,46 @@ def _labels(db,owner):
         AND l.revision=(SELECT max(x.revision) FROM rebuild_ace_labels x WHERE x.owner=l.owner AND x.turn=l.turn)
         ORDER BY t.event DESC LIMIT ?""",(owner,owner,MAX_SAMPLES)).fetchall()
 
+def _increment(store,owner,automatic):
+    # A selected valid model is the base. Never rebuild it from zero on auto updates.
+    with store.transaction() as db:
+        active=db.execute("""SELECT m.version,m.parameters,m.metrics FROM rebuild_ace_models m
+            JOIN rebuild_ace_active a ON a.owner=m.owner AND a.version=m.version WHERE m.owner=?""",(owner,)).fetchone()
+        if active is None: return None
+        prior=json.loads(active["metrics"])
+        if not _valid_model(db,owner,prior):
+            return {"version":active["version"],"adopted":False,"updates":0} if automatic else None
+        if automatic and not settings(db,owner)["auto_train"]:
+            return {"version":active["version"],"adopted":False,"updates":0}
+        current=routes(db,owner)
+        sources=[list(x) for x in prior["sources"]]
+        seen={tuple(x) for x in sources+prior.get("evaluated_sources",[])+prior.get("seen_sources",[])}
+        rows=[r for r in reversed(_labels(db,owner)) if r["origin"] in ("human","teacher_context")
+              and r["route"] in current and r["route_revision"]==current[r["route"]]["revision"]
+              and route_kind(current[r["route"]]["steps"]) and (r["turn"],r["revision"]) not in seen]
+        if not rows: return {"version":active["version"],"adopted":False,"updates":0}
+        weights=json.loads(active["parameters"])
+        for r in rows:
+            if r["route"] not in weights: weights[r["route"]]=[0.0]*(DIM+1)
+            x=features(r["prompt"]); p=scores(weights,x)
+            for k,w in weights.items():
+                delta=INCREMENT_RATE*((1 if k==r["route"] else 0)-p[k])
+                for i,v in x.items(): w[i]+=delta*v
+                w[DIM]+=delta
+            sources.append([r["turn"],r["revision"]])
+        generation=db.execute("SELECT max(version) FROM rebuild_ace_models WHERE owner=?",(owner,)).fetchone()[0] or 0
+        metrics={"origin":"incremental","parent_version":active["version"],"updates":len(rows),"learning_rate":INCREMENT_RATE,
+            "samples":len(sources),"train":len(sources),"distinct_inputs":len({r["prompt"] for r in rows}),
+            "holdout":0,"holdout_classes":0,"baseline":0.0,"agreement":0.0,"human":sum(r["origin"]=="human" for r in rows),
+            "mode":"shadow","route_revisions":{k:current[k]["revision"] for k in weights},"sources":sources,
+            "evaluated_sources":[],"seen_sources":[list(x) for x in sorted(seen-set(map(tuple,sources)))]}
+        db.execute("INSERT INTO rebuild_ace_models VALUES(?,?,?,?,?)",(owner,generation+1,json.dumps(weights),json.dumps(metrics),time.time()))
+        db.execute("UPDATE rebuild_ace_active SET version=? WHERE owner=?",(generation+1,owner))
+        return {"version":generation+1,"adopted":True,**{k:v for k,v in metrics.items() if k not in ("sources","evaluated_sources","seen_sources")}}
+
 def train(store,owner,*,automatic=False):
+    incremental=_increment(store,owner,automatic)
+    if incremental is not None: return incremental
     with store.transaction(write=False) as db:
         labels=routes(db,owner)
         rows=[dict(r) for r in reversed(_labels(db,owner)) if r["route"] in labels and r["route_revision"]==labels[r["route"]]["revision"]]
@@ -181,7 +256,7 @@ def train(store,owner,*,automatic=False):
         adopted=not automatic or not prior or not _valid_model(db,owner,prior) or metrics["agreement"]>=prior["agreement"]
         if adopted:
             db.execute("INSERT INTO rebuild_ace_active VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET version=excluded.version",(owner,generation+1))
-    return {"version":generation+1,"adopted":adopted,**{k:v for k,v in metrics.items() if k not in ("sources","evaluated_sources")}}
+    return {"version":generation+1,"adopted":adopted,**{k:v for k,v in metrics.items() if k not in ("sources","evaluated_sources","seen_sources")}}
 
 FEATURE_ID="blake2s32-be-char-1-3-casefold-whitespace-1600-l2-v1"
 
@@ -308,7 +383,7 @@ def predict(db,owner,turn,prompt):
 def view(store,owner):
     with store.transaction(write=False) as db:
         labels=_labels(db,owner)
-        versions=[{"version":r["version"],**{k:v for k,v in json.loads(r["metrics"]).items() if k not in ("sources","evaluated_sources")},"created":r["created"]} for r in db.execute(
+        versions=[{"version":r["version"],**{k:v for k,v in json.loads(r["metrics"]).items() if k not in ("sources","evaluated_sources","seen_sources")},"created":r["created"]} for r in db.execute(
             "SELECT version,metrics,created FROM rebuild_ace_models WHERE owner=? AND json_extract(metrics,'$.deleted_at') IS NULL ORDER BY version DESC LIMIT 30",(owner,))]
         # All actual cognitive receipts, including failures, as observations rather than invented labels.
         calls=[dict(r) for r in db.execute("""SELECT c.slot,c.status,count(*) AS count
@@ -337,7 +412,10 @@ def view(store,owner):
 TEACHING_PROTOCOL = (
     "\n我同时复盘 recent_dialogue 中各条真实交流，按 ace_routes 推荐当时适用的路线。"
     "推荐是教学意见而非已验证结果：我可以不确定，省略无法判断的条目。"
-    "不要仅因为存在认知维护就推荐前置或后置认知。优先选择能满足实际需求且调用更少的路线。"
+    "逐条独立复盘最近六轮；以每条 visible_context 指向 context_pool 的历史和背景为当时交流模型可见资料，不能用后来对话或现在的记忆倒推。"
+    "complete=false 或不能确定依据时省略该条。普通交流和现有资料足够的任务推荐直接交流；复杂计算或普通自检不等于独立模型复核。"
+    "需要当前上下文没有的历史或其他资料时推荐前置认知；只有确实需要独立复核初答时推荐后置判决。"
+    "不要仅凭回复说了不知道或自称记得来判断上下文是否充分，不要因调用过认知模型就推荐认知路线。"
     "可选字段 ace_routes 为数组，每项仅含 ref（recent_dialogue 的编号字符串）和 route（已列出的路线ID），最多6项。"
     "长期认知的 quote 可引用 recent_dialogue 中用户的连续原话；若不是 observation 本轮，long_term 另加 ref 指定该轮。"
     "总 JSON 不超过2200字符，优先保持原认知记录有效。"
@@ -346,7 +424,9 @@ TEACHING_PROTOCOL = (
 def call_teaching_prompt(options):
     available={k:{"name":v["name"],"steps":v["steps"]} for k,v in options.items()}
     return ("\nACE教学：保留原JSON字段，可额外给出字符串 ace_route，"
-            "依据已有信息推荐本轮最适合的路线ID；这只是教学建议，不表示实际执行或验证。"
+            "依据本轮原始交流上下文推荐最适合的路线ID；这只是教学建议，不表示实际执行或验证。"
+            "直接交流能满足需求就选直接路线；原上下文缺资料才选前置认知；真正需要独立复核才选后置判决。"
+            "不要把本次检索新增资料当作原上下文已有资料；没有完整上下文且无法判断时省略。"
             "不能确定则省略，不为了教学改变原任务判断。路线资料："
             +json.dumps(available,ensure_ascii=False,separators=(",",":")))
 
@@ -369,15 +449,16 @@ def record_advice(store,owner,event,provider,slot,result,options,valid):
 
 def finish_advice(db,owner,event,turn):
     if not _source(db,owner,turn): return
-    rows=db.execute("SELECT route,route_revision FROM rebuild_ace_advice WHERE owner=? AND event=? AND status='teacher'",(owner,event)).fetchall()
+    rows=db.execute("SELECT route,route_revision,slot FROM rebuild_ace_advice WHERE owner=? AND event=? AND status='teacher'",(owner,event)).fetchall()
     distinct={(r["route"],r["route_revision"]) for r in rows}
     # Disagreement remains visible; don't manufacture a training label.
     if len(distinct)!=1: return
     route,revision=next(iter(distinct))
     known=routes(db,owner)
     if route not in known or known[route]["revision"]!=revision: return
+    origin="teacher_context" if any(r["slot"] in ("rebuild-cognition-preflight","rebuild-cognition-judge") for r in rows) else "teacher"
     db.execute("INSERT OR IGNORE INTO rebuild_ace_labels VALUES(?,?,1,?,?,?,?,?)",
-        (owner,turn,route,revision,"teacher",event,time.time()))
+        (owner,turn,route,revision,origin,event,time.time()))
 
 # Execution is selected by registered capability composition, never by a model
 # name or arbitrary text from the route catalogue.
@@ -413,13 +494,8 @@ def choose_dispatch(db,owner,turn,prediction,*,cognition_available):
     elif cfg["mode"]=="auto":
         reason="cold_start"
         if p:
-            ranked=sorted(p,key=p.get,reverse=True)
-            top=ranked[0]
-            margin=p[top]-(p[ranked[1]] if len(ranked)>1 else 0)
-            # Explicitly selected compatible parameters need no local evaluation quota.
-            # Score and margin are heuristic model outputs, not calibrated probabilities.
-            if p[top]<.75 or margin<.2: reason="uncertain"
-            else: chosen=top;reason="learned"
+            # Top-1, with a deterministic tie break. Scores remain visible for review.
+            chosen=max(sorted(p),key=p.get);reason="learned"
     item=catalogue.get(chosen)
     kind=route_kind(item["steps"]) if item else None
     if chosen and not kind: reason="unsupported_route"
@@ -439,8 +515,12 @@ def choose_dispatch(db,owner,turn,prediction,*,cognition_available):
     return decision
 
 def maybe_train(store,owner):
-    # Trigger only on new or corrected evidence, not every turn. Claim the
-    # attempt in SQLite, then train outside the write transaction.
+    # Active policies learn once per eligible new label, including a single label.
+    with store.transaction(write=False) as db:
+        if not settings(db,owner)["auto_train"]: return None
+        active=db.execute("SELECT version FROM rebuild_ace_active WHERE owner=?",(owner,)).fetchone()
+    if active: return train(store,owner,automatic=True)
+    # The existing bootstrap path remains for owners with no selected model.
     with store.transaction() as db:
         if not settings(db,owner)["auto_train"]: return None
         catalogue=routes(db,owner)
