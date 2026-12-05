@@ -202,6 +202,7 @@ function updateObserve(panel,x){
   const meta=document.createElement('small');meta.textContent=[stamp(p.started),states[p.status]||p.status,p.kind==='model'?seconds(p.elapsed):null].filter(Boolean).join(' · ');
   line.append(title,meta);body.append(line);
   if(p.detail||p.usage){const d=document.createElement('div');d.className='observe-detail';d.textContent=p.detail||('输入 '+count(p.usage.input_tokens)+' / 输出 '+count(p.usage.output_tokens)+'；完成 '+stamp(p.finished));body.append(d);}
+  if(p.cognition_prompt){const details=document.createElement('details');const title=document.createElement('summary');title.textContent='本次认知提示词与上下文';const prompt=document.createElement('div');prompt.className='observe-detail';prompt.textContent=p.cognition_prompt.instruction;details.append(title,prompt);const ctx=p.cognition_prompt.context;if(ctx){const context=document.createElement('div');context.className='observe-detail';context.textContent='本次输入（可查看部分）：\n'+JSON.stringify(ctx.data,null,2)+(ctx.omitted_fields?.length?'\n未展示的内部草稿或原始资料字段：'+ctx.omitted_fields.join('、'):'');details.append(context);}body.append(details);}
  }
  body.append(smallButton('复制运行详情',()=>copyText(observeText(x))));
 }
@@ -344,8 +345,8 @@ $('form').onsubmit=async e=>{
  finally{++liveEpoch;try{await history();}catch{}busy=false;resizeInput();}
 };
 let cognitionData=null,cognitionTab="base_l0",cognitionDraft=null,cognitionView=null;
-const cognitionNames={base_l0:'L0 基础认知',L0:'L0 补充认知',L1:'L1 长期认知',L2:'L2 参考记忆',L3:'L3 对话上下文',L4:'L4 历史记忆',temporary:'临时认知',needs:'信息需求',automatic:'自动认知'};
-const cognitionHints={base_l0:'这是当前实际生效的基础认知正文，可随时修改。保存后从下一轮对话起使用。',L0:'独立补充认知，保留原有内容，与基础认知共同使用。',L1:'长期背景，供交流模型与认知整理使用。',L2:'参考资料，由千问按需筛选，不默认全部传给 DS。',temporary:'你补充的临时背景，与自动认知独立存在，清空即可停止使用。',needs:'你建议模型关注的信息，不会直接触发工具或替代权限判断。'};
+const cognitionNames={base_l0:'L0 基础认知',L0:'L0 补充认知',L1:'L1 长期认知',L2:'L2 参考记忆',L3:'L3 对话上下文',L4:'L4 历史记忆',temporary:'临时认知',needs:'信息需求',automatic:'自动认知',prompts:'认知提示词'};
+const cognitionHints={base_l0:'这是当前实际生效的基础认知正文，可随时修改。保存后从下一轮对话起使用。',L0:'独立补充认知，保留原有内容，与基础认知共同使用。',L1:'长期背景，供交流模型与认知整理使用。',L2:'参考资料，由认知模型按需筛选，不默认全部传给交流模型。',temporary:'你补充的临时背景，与自动认知独立存在，清空即可停止使用。',needs:'你建议模型关注的信息，不会直接触发工具或替代权限判断。'};
 function cognitionTime(t){return typeof t==='number'?new Date(t*1000).toLocaleString('zh-CN'):'时间未知';}
 function cognitionStatus(c){return '有效 '+(c?.valid||0)+' · 未确认 '+(c?.uncertain||0)+' · 格式无效 '+(c?.invalid||0)+' · 进行中 '+(c?.pending||0);}
 async function loadCognitionView(offset=0){
@@ -369,7 +370,7 @@ function renderLayerView(host,key){
   }else cognitionCard(host,'最近一次实际组装',last?'旧轮次未保存精确的上下文引用，无法确认当时完整传入内容。':'本会话尚无对话。');
   const details=document.createElement('details'),title=document.createElement('summary');title.textContent='当前可供下一轮选择的最近 '+v.candidate.length+' 轮（实际保留量取决于预算）';details.append(title);for(const t of v.candidate)showContextTurn(details,t);host.append(details);
  }else{
-  cognitionCard(host,'历史记忆 · '+v.archive_count+' 轮','现有历史库来自已完成的真实聊天。千问按需选择本地检索，未默认全部发送给 DS。');
+  cognitionCard(host,'历史记忆 · '+v.archive_count+' 轮','现有历史库来自已完成的真实聊天。认知模型按需选择本地检索，未默认全部发送给交流模型。');
   if(v.latest?.recall)cognitionCard(host,'最近一次联想候选（不代表已进入 DS）',v.latest.recall.body||'无正文');
   if(v.latest?.selected)cognitionCard(host,'最近一次实际附加的筛选认知',v.latest.selected.body||'无正文');
   for(const t of v.archive)showContextTurn(host,t);
@@ -401,6 +402,30 @@ function renderLongTerm(host){
  }
  if(!items.length)cognitionCard(host,'暂无自动长期认知','不是显示故障；还没有成功晋升的条目。');
 }
+let promptData=null,promptKey='feedback';
+const promptNames={feedback:'认知形成',selection:'认知筛选',promotion:'长期认知晋升',plan:'信息需求判断',review:'查询结果整理',classify:'语义识别'};
+function renderCognitivePrompts(host){
+ if(!promptData){host.textContent='正在读取认知配置…';api('/api/cognition/prompts').then(data=>{promptData=data;if(cognitionTab==='prompts')renderCognition();}).catch(e=>{host.textContent='无法读取：'+e.message;});return;}
+ const data=promptData,item=data.prompts[promptKey];
+ const desc=document.createElement('div');desc.className='cognition-meta';desc.textContent='认知提示词独立于模型供应商；保存后下一轮使用。程序仍校验返回格式、工具权限及记忆来源。';host.append(desc);
+ const roles=document.createElement('div');roles.className='cognition-actions';
+ const role=document.createElement('select');role.setAttribute('aria-label','认知模型');
+ for(const name of [...new Set([data.provider,...data.available])]){const opt=new Option(name+(data.available.includes(name)?'':'（未启用）'),name);opt.disabled=!data.available.includes(name);role.append(opt);}role.value=data.provider;
+ const roleSave=smallButton('保存认知模型',async()=>{try{await api('/api/cognition/role',{provider:role.value});data.provider=role.value;$('cognition-status').textContent='认知模型已更新，原有长期认知保留。';}catch(e){$('cognition-status').textContent=e.message;}});
+ roles.append(document.createTextNode('认知模型：'),role,roleSave);host.append(roles);
+ const picker=document.createElement('select');picker.setAttribute('aria-label','认知提示词类型');
+ for(const [key,name] of Object.entries(promptNames))picker.append(new Option(name,key));picker.value=promptKey;
+ picker.onchange=()=>{if(cognitionDraft&&cognitionDraft.input.value!==cognitionDraft.original&&!confirm('放弃尚未保存的修改？')){picker.value=promptKey;return;}promptKey=picker.value;renderCognition();};host.append(picker);
+ const meta=document.createElement('div');meta.className='cognition-meta';meta.textContent=(item.revision?'自定义':'程序默认')+' · 版本 '+item.revision+(item.created?' · '+cognitionTime(item.created):'');host.append(meta);
+ const input=document.createElement('textarea');input.value=item.body;input.maxLength=item.limit;input.style.height='230px';input.setAttribute('aria-label',promptNames[promptKey]);cognitionDraft={input,original:item.body};host.append(input);
+ const actions=document.createElement('div');actions.className='cognition-actions';
+ const save=smallButton('保存提示词',async()=>{save.disabled=true;try{const result=await api('/api/cognition/prompts',{name:promptKey,body:input.value,revision:item.revision});promptData=await api('/api/cognition/prompts');renderCognition();$('cognition-status').textContent='已保存 · 版本 '+result.revision;}catch(e){$('cognition-status').textContent='未保存：'+e.message;}finally{save.disabled=false;}});save.className='primary';
+ const reset=smallButton('恢复默认',()=>{input.value=item.default;$('cognition-status').textContent='已载入默认，保存后生效。';});
+ const versions=document.createElement('select');versions.append(new Option('选择历史版本',''));for(const v of item.history)versions.append(new Option('版本 '+v.revision+' · '+cognitionTime(v.created),String(v.revision)));
+ const load=smallButton('载入旧版本',()=>{const v=item.history.find(x=>String(x.revision)===versions.value);if(v){input.value=v.body;$('cognition-status').textContent='已载入历史草稿。';}});
+ actions.append(save,reset,versions,load);host.append(actions);
+ const hint=document.createElement('small');hint.textContent='认知形成、认知筛选、长期晋升三段共同组成一次认知更新提示词。切换模型不改变 L 层和提示词版本。';host.append(hint);
+}
 function renderCognition(){
  const host=$('cognition-body'),tabs=$('cognition-tabs');host.replaceChildren();tabs.replaceChildren();cognitionDraft=null;
  if(!cognitionData){host.textContent='暂无数据';return;}
@@ -408,6 +433,7 @@ function renderCognition(){
   const b=smallButton(label,()=>{if(cognitionDraft&&cognitionDraft.input.value!==cognitionDraft.original&&!confirm('放弃尚未保存的修改？'))return;cognitionTab=key;renderCognition();});
   if(key===cognitionTab)b.className='active';tabs.append(b);
  }
+ if(cognitionTab==='prompts'){renderCognitivePrompts(host);return;}
  if(cognitionTab==='L3'||cognitionTab==='L4'){renderLayerView(host,cognitionTab);return;}
  if(cognitionTab==='automatic'){
   const meta=document.createElement('div');meta.className='cognition-meta';meta.textContent=cognitionStatus(cognitionData.automatic.counts);host.append(meta);
@@ -442,7 +468,7 @@ function renderCognition(){
  if(!item.body)cognitionCard(host,'当前保存内容','本层目前确实没有保存正文。');
  const last=cognitionView?.latest;
  if(name==='L1'||name==='L2'){
-  if(last?.recorded){const saved=last.layers?.[name];cognitionCard(host,'最近一次组装时的 '+name,(saved?.body||'（当时无内容）')+'\n\n'+(name==='L2'&&last.feedback_route==='Qwen'?'参考资料供千问按需整理；不直接注入 DS。':'作为交流上下文使用。'));}
+  if(last?.recorded){const saved=last.layers?.[name];cognitionCard(host,'最近一次组装时的 '+name,(saved?.body||'（当时无内容）')+'\n\n'+(name==='L2'&&last.feedback_route!=='dialogue'?'参考资料供认知模型按需整理；不直接注入交流模型。':'作为交流上下文使用。'));}
   else cognitionCard(host,'最近一次组装','暂无精确的历史快照，不用当前值冒充过去实际内容。');
   if(name==='L1'&&last?.recorded&&last.long_term?.length)cognitionCard(host,'最近一次组装中实际保留的自动 L1',last.long_term.map(x=>x.body).join('\n'));
   if(name==='L1')renderLongTerm(host);
@@ -452,7 +478,7 @@ function renderCognition(){
  if(name==="base_l0"){const details=document.createElement("details");const title=document.createElement("summary");title.textContent="认知传递协议（程序约定，只读）";const content=document.createElement("div");content.className="cognition-card";content.textContent=item.protocol;details.append(title,content);host.append(details);}
 }
 async function openCognition(){
- try{cognitionData=await api('/api/cognition/manage');cognitionView=null;try{await loadCognitionView();}catch{}$('cognition-status').textContent='';renderCognition();$('cognition-dialog').showModal();}catch(e){status(e.message);}
+ try{cognitionData=await api('/api/cognition/manage');promptData=null;cognitionView=null;try{await loadCognitionView();}catch{}$('cognition-status').textContent='';renderCognition();$('cognition-dialog').showModal();}catch(e){status(e.message);}
 }
 $('feedback-manage').onclick=()=>{$('feedback-dialog').close();openCognition();};
 $('cognition-close').onclick=()=>{if(cognitionDraft&&cognitionDraft.input.value!==cognitionDraft.original&&!confirm('放弃尚未保存的修改？'))return;$('cognition-dialog').close();};
