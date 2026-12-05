@@ -129,7 +129,7 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent):
             {"user_message":prompt,"recent_context":recent,"my_need":wish,"observed_data":result,"source":name}),
             event_seq=event,slot="rebuild-cognition-review")).text)
         candidate=reviewed.get("context")
-        if reviewed.get("usable") is True and isinstance(candidate,str) and 0<len(candidate.strip())<=1000 and public_text(candidate):
+        if reviewed.get("usable") is True and isinstance(candidate,str) and 0<len(candidate.strip())<=1000 and not fmt.explicit_signal(candidate):
             outcome=candidate.strip()
             status="selected"
         else:
