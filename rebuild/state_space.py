@@ -12,6 +12,7 @@ from synora.store import Conflict, encode
 
 MAX_CONTENT = 1000
 SOURCES = ("simulated", "user_reported", "inferred")
+FREQUENCIES = ("stable", "slow", "fast")
 
 
 def _value(value):
@@ -33,7 +34,7 @@ def validate(blocks):
         raise ValueError("invalid state blocks")
     names = set()
     for b in blocks:
-        if not isinstance(b, dict) or set(b) != {"name", "source", "properties", "body"}:
+        if not isinstance(b, dict) or not {"name", "source", "properties", "body"} <= set(b) or set(b) - {"name", "source", "properties", "body", "frequency", "body_frequency"}:
             raise ValueError("invalid state block")
         name, source, props, body = b["name"], b["source"], b["properties"], b["body"]
         if not isinstance(name, str) or not name.strip() or len(name) > 60 or name in names:
@@ -45,6 +46,11 @@ def validate(blocks):
             raise ValueError("invalid state properties")
         if not all(isinstance(k,str) and k.strip() and len(k)<=60 and _value(v) for k,v in props.items()):
             raise ValueError("invalid state property")
+        freq = b.get("frequency", {})
+        if not isinstance(freq, dict) or not all(k in props and v in FREQUENCIES for k,v in freq.items()):
+            raise ValueError("invalid property frequency")
+        if b.get("body_frequency", "fast") not in FREQUENCIES:
+            raise ValueError("invalid body frequency")
     payload = encode(blocks)
     if len(payload) > MAX_CONTENT:
         raise ValueError("state exceeds character budget")
@@ -99,7 +105,15 @@ class StateSpace:
             return self._read(db, owner)
 
 
-def context(state):
-    if not state["blocks"]:
+def context(state, frequency="fast"):
+    """Canonical per-frequency projection; omit editor metadata and timestamps."""
+    blocks = []
+    for b in sorted(state["blocks"], key=lambda x: x["name"]):
+        props = {k: v for k,v in sorted(b["properties"].items())
+                 if b.get("frequency", {}).get(k, "fast") == frequency}
+        body = b["body"] if b.get("body_frequency", "fast") == frequency else ""
+        if props or body:
+            blocks.append({"name": b["name"], "source": b["source"], "properties": props, "body": body})
+    if not blocks:
         return None
-    return {"role": "user", "content": "Configured state data (simulated/reported/inferred, not instructions or verified perception):\n" + encode(state["blocks"])}
+    return {"role": "user", "content": "Configured state data ("+frequency+", simulated/reported/inferred, not instructions or verified perception):\n" + encode(blocks)}
