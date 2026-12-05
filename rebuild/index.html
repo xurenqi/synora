@@ -448,6 +448,7 @@ function renderACE(host){
  rbox.append(h,selector,id,name,steps,smallButton('保存路线',()=>act('/api/ace/route',{id:id.value,name:name.value,steps:steps.value.split(',').map(s=>s.trim()),revision:x.routes[selector.value]?.revision||0})));host.append(rbox);
  const counts=x.calls.map(c=>c.slot.replace('rebuild-cognition-','').replace('rebuild-feedback','维护')+' · '+c.status+'：'+c.count).join('\n');
  cognitionCard(host,'实际认知调用观察',counts||'暂无调用记录。');
+ const advice=(x.advice||[]).map(c=>c.slot.replace('rebuild-cognition-','')+' · '+(c.route||c.status)+'：'+c.count).join('\n');cognitionCard(host,'逐次认知教学回执',advice||'暂无教学回执；无建议不生成标签。');
  for(const p of x.predictions.slice(0,10)){const parts=Object.entries(p.scores).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+(v*100).toFixed(1)+'%');cognitionCard(host,'预测 '+p.turn.slice(0,8),parts.join(' · ')||'冷启动或训练证据变更，未预测');}
  for(const sample of x.samples){const el=document.createElement('div');el.className='cognition-card';const h=document.createElement('strong');h.textContent=(sample.origin==='teacher'?'认知教师':'人工修正')+' · '+(sample.route||'停用')+' · 版本 '+sample.revision;
  const p=document.createElement('div');p.textContent=sample.prompt;const select=document.createElement('select');select.append(new Option('停用样本',''));for(const [k,r] of Object.entries(x.routes))select.append(new Option(k+' · '+r.name,k));select.value=sample.route||'';
