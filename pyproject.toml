@@ -10,6 +10,9 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = ["PyJWT[crypto]>=2.8,<3"]
 
+[project.optional-dependencies]
+rebuild = ["gunicorn>=23,<24", "PyJWT[crypto]>=2.10,<3"]
+
 [project.scripts]
 synora-install = "synora.install_cli:main"
 synora-web = "synora.chat_web:main"
@@ -17,7 +20,8 @@ synora-worker = "synora.chat_worker:main"
 synora-gateway = "synora.owner_gateway:main"
 
 [tool.setuptools]
-packages = ["synora"]
+packages = ["synora", "rebuild"]
 
 [tool.setuptools.package-data]
 synora = ["*.html"]
+rebuild = ["*.html"]
