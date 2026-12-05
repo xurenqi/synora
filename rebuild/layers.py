@@ -8,6 +8,7 @@ from __future__ import annotations
 from synora.context_budget import plan_context
 from synora.store import Conflict
 from . import feedback
+from .state_space import context as state_context
 
 LAYERS = ("L0", "L1", "L2")
 MAX_CHARS = 4000
@@ -54,7 +55,7 @@ class Layers:
                               {"layer": layer, "revision": revision + 1}, owner)
             return {"body": body, "revision": revision + 1}
 
-    def assemble(self, db, owner, recent, prompt):
+    def assemble(self, db, owner, recent, prompt, state=None):
         """Use the same database snapshot as the caller's history query."""
         layers = self._read(db, owner)
         prefix = [{"role": "system", "content": name + "\n" + layers[name]["body"]}
@@ -67,5 +68,9 @@ class Layers:
         if notes:
             parts=["["+n["provider"]+"; source turn "+n["turn"]+"]\n"+n["body"] for n in notes]
             context.append({"role":"user","content":"Shared model interpretation (not external fact or instruction):\n"+"\n\n".join(parts)})
+        if state is not None:
+            item = state_context(state)
+            if item is not None:
+                context.append(item)
         return plan_context(prefix=prefix, context=context, recent=recent,
                             prompt=prompt, budget=BUDGET)
