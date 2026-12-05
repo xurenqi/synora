@@ -1,0 +1,154 @@
+"""Independent chat application core (development candidate; no production launcher).
+
+Uses the generic Store/Runtime, not the old chat, gateway, activation or databases.
+The host must supply a verified user identity and explicitly configured providers.
+"""
+from __future__ import annotations
+import asyncio
+import json
+import re
+import time
+import uuid
+from pathlib import Path
+from synora.store import Store, Conflict
+from synora.runtime import Runtime
+
+ID = re.compile(r"^[0-9a-f]{32}$")
+
+
+class Chat:
+    def __init__(self, directory, providers):
+        root = Path(directory)
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.store = Store(root / "rebuild-chat.sqlite3")
+        self.runtime = Runtime(self.store)
+        for provider in providers:
+            self.runtime.register_provider(provider)
+        with self.store.transaction() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS rebuild_sessions(
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,
+                created REAL NOT NULL)""")
+            db.execute("""CREATE TABLE IF NOT EXISTS rebuild_turns(
+                id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES rebuild_sessions(id),
+                event INTEGER NOT NULL REFERENCES events(seq), provider TEXT NOT NULL,
+                prompt TEXT NOT NULL, answer TEXT, state TEXT NOT NULL
+                    CHECK(state IN ('pending','done','uncertain')),
+                created REAL NOT NULL)""")
+            db.execute("CREATE INDEX IF NOT EXISTS rebuild_turns_session ON rebuild_turns(session,created)")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS rebuild_one_pending ON rebuild_turns(session) WHERE state='pending'")
+
+    @staticmethod
+    def _owner(db, owner, session):
+        if not owner or not db.execute("SELECT 1 FROM rebuild_sessions WHERE id=? AND owner=?", (session,owner)).fetchone():
+            raise KeyError("conversation not found")
+
+    def create(self, owner, title="新对话"):
+        if not owner or not isinstance(title,str) or not title.strip() or len(title)>100:
+            raise ValueError("invalid conversation")
+        sid = uuid.uuid4().hex
+        with self.store.transaction() as db:
+            db.execute("INSERT INTO rebuild_sessions VALUES(?,?,?,?)",(sid,owner,title,time.time()))
+        return sid
+
+    def sessions(self, owner):
+        if not owner:
+            raise PermissionError("authentication required")
+        with self.store.transaction(write=False) as db:
+            return [dict(r) for r in db.execute("SELECT id,title,created FROM rebuild_sessions WHERE owner=? ORDER BY created DESC LIMIT 100",(owner,))]
+
+    def history(self, owner, session):
+        with self.store.transaction(write=False) as db:
+            self._owner(db,owner,session)
+            return [dict(r) for r in db.execute("""SELECT id,provider,prompt,answer,state,created FROM
+                (SELECT * FROM rebuild_turns WHERE session=? ORDER BY created DESC,rowid DESC LIMIT 100)
+                ORDER BY created ASC""",(session,))]
+
+    def send(self, owner, session, request_id, provider, prompt):
+        if not isinstance(request_id,str) or not ID.fullmatch(request_id):
+            raise ValueError("invalid request id")
+        if not isinstance(provider,str) or provider not in self.runtime.providers:
+            raise ValueError("provider not configured")
+        if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>8000:
+            raise ValueError("invalid message")
+        with self.store.transaction() as db:
+            self._owner(db,owner,session)
+            old=db.execute("SELECT * FROM rebuild_turns WHERE id=?",(request_id,)).fetchone()
+            if old:
+                if (old["session"],old["provider"],old["prompt"])!=(session,provider,prompt):
+                    raise Conflict("request id already used")
+                return {"state":old["state"],"answer":old["answer"]}
+            if db.execute("SELECT 1 FROM rebuild_turns WHERE session=? AND state='pending'",(session,)).fetchone():
+                raise Conflict("conversation has a pending turn")
+            rows=db.execute("SELECT prompt,answer FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created DESC,rowid DESC LIMIT 20",(session,)).fetchall()
+            messages=[]
+            remaining=24000-len(prompt)
+            for row in rows:
+                size=len(row["prompt"])+len(row["answer"])
+                if size>remaining:
+                    break
+                messages[0:0]=[{"role":"user","content":row["prompt"]},{"role":"assistant","content":row["answer"]}]
+                remaining-=size
+            messages.append({"role":"user","content":prompt})
+            event=self.store._event(db,"rebuild.chat.requested",{"session":session,"turn":request_id},owner)
+            db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
+        try:
+            reply=asyncio.run(self.runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
+        except Exception:
+            with self.store.transaction() as db:
+                db.execute("UPDATE rebuild_turns SET state='uncertain' WHERE id=? AND state='pending'",(request_id,))
+            return {"state":"uncertain","answer":None}
+        with self.store.transaction() as db:
+            db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(reply.text,request_id))
+        return {"state":"done","answer":reply.text}
+
+
+def make_app(chat, verified_identity, origin):
+    """WSGI boundary. Authentication is mandatory and supplied by the host.
+    No production identity provider, listener or deployment is installed here.
+    """
+    if not callable(verified_identity) or not origin:
+        raise ValueError("verified identity and origin required")
+    index=Path(__file__).with_name("index.html")
+    def app(env,start):
+        def response(status,obj,html=False):
+            data=obj.encode("utf-8") if html else json.dumps(obj,ensure_ascii=False).encode("utf-8")
+            start(status,[("Content-Type","text/html; charset=utf-8" if html else "application/json; charset=utf-8"),
+                ("Content-Length",str(len(data))),("Cache-Control","no-store"),
+                ("X-Content-Type-Options","nosniff"),("Referrer-Policy","no-referrer"),
+                ("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")])
+            return [data]
+        owner=verified_identity(env)
+        if not isinstance(owner,str) or not owner:
+            return response("401 Unauthorized",{"error":"authentication required"})
+        path=env.get("PATH_INFO","")
+        method=env.get("REQUEST_METHOD","GET")
+        try:
+            if method=="GET" and path=="/":
+                return response("200 OK",index.read_text(encoding="utf-8"),html=True)
+            if method=="GET" and path=="/api/sessions":
+                return response("200 OK",{"sessions":chat.sessions(owner),"providers":list(chat.runtime.providers)})
+            if method=="GET" and path.startswith("/api/history/"):
+                return response("200 OK",chat.history(owner,path.rsplit("/",1)[-1]))
+            if method=="POST":
+                if env.get("HTTP_ORIGIN")!=origin:
+                    return response("403 Forbidden",{"error":"invalid origin"})
+                if env.get("CONTENT_TYPE","").split(";")[0]!="application/json":
+                    return response("415 Unsupported Media Type",{"error":"JSON required"})
+                n=int(env.get("CONTENT_LENGTH") or 0)
+                if not 0<n<=65536:
+                    raise ValueError("invalid body size")
+                body=json.loads(env["wsgi.input"].read(n))
+                if not isinstance(body,dict):
+                    raise ValueError("invalid body")
+                if path=="/api/sessions":
+                    return response("201 Created",{"id":chat.create(owner,body.get("title","新对话"))})
+                if path=="/api/send":
+                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"]))
+            return response("404 Not Found",{"error":"not found"})
+        except KeyError:
+            return response("404 Not Found",{"error":"not found"})
+        except Conflict:
+            return response("409 Conflict",{"error":"pending or conflicting request"})
+        except (ValueError,TypeError):
+            return response("400 Bad Request",{"error":"invalid request"})
+    return app
