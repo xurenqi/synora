@@ -195,16 +195,28 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
             return outcome
         aux=model_runtime(runtime,selector)
         specs={name:description for name,(description,_) in tools.items()}
+        specs["session_history"]="读取本会话本轮之前已完成历史，参数 order=oldest/latest、role=user/assistant/either、query=空字符串读取首尾原话或1至100字符字面关键词。"
         plan=packet((await _respond(aux,owner,selector,_messages(
             cp.text(prompts,"plan"),
             {"user_message":prompt,"recent_context":recent,"my_need":wish,"available_information":specs}),
             event_seq=event,slot="rebuild-cognition-plan")).text)
         name,args=plan.get("tool"),plan.get("args")
-        if plan.get("allow") is not True or not isinstance(name,str) or name not in tools or not isinstance(args,dict):
+        if plan.get("allow") is not True or not isinstance(name,str) or name not in specs or not isinstance(args,dict):
             status="not_selected"
             return outcome
         if len(json.dumps(args,ensure_ascii=False))>1000:
             status="invalid_arguments"
+            return outcome
+        if name=="session_history":
+            if history_query(args) is None:
+                status="invalid_arguments"
+                return outcome
+            _event(store,owner,event,"rebuild.cognition.lookup",{"tool":name,"args":args})
+            result=session_history(store,owner,event,args)
+            _event(store,owner,event,"rebuild.cognition.observed",{"tool":name,"result":result})
+            # Deterministic local evidence needs no further model review.
+            status="selected"
+            outcome=json.dumps(result,ensure_ascii=False)
             return outcome
         # Record intent before tool access. All registered handlers are read-only.
         _event(store,owner,event,"rebuild.cognition.lookup",{"tool":name,"args":args})
@@ -292,13 +304,24 @@ async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, 
         return "我暂时没能确认。",True
 
 def preflight_packet(obj):
+    if not isinstance(obj,dict): return None
+    # These fields are already inside a structured envelope. Nested formatting
+    # is not a reason to discard a legitimate information need.
     context,need=obj.get("context"),obj.get("need")
-    if not isinstance(context,str) or not isinstance(need,str) or len(context)>1000 or len(need)>600:
-        return None
-    if fmt.explicit_signal(context) or fmt.explicit_signal(need): return None
-    result={"context":context.strip(),"need":need.strip()}
     query=history_query(obj.get("history_lookup"))
+    if not isinstance(context,str) and not isinstance(need,str) and query is None:
+        return None
+    result={"context":context.strip()[:1000] if isinstance(context,str) else "",
+            "need":need.strip()[:600] if isinstance(need,str) else ""}
+    # Unwrap an optional redundant need envelope; preserve the actual request.
+    if result["need"] and fmt.explicit_signal(result["need"]):
+        parsed=fmt.inspect(result["need"],packet)
+        if parsed.mode=="structured" and parsed.need:
+            result["need"]=parsed.need[:600]
     if query is not None: result["history_lookup"]=query
+    elif obj.get("history_lookup") is not None and not result["need"]:
+        # A malformed optional query is not a successful empty lookup.
+        result["lookup_unavailable"]=True
     return result
 
 def judgment_packet(obj,draft):
@@ -367,14 +390,18 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
             p=None
         if p is None:
             _event(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"preflight_unavailable"})
-            return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts)
+            p={"context":"","need":"","lookup_unavailable":True}
         history=p.get("history_lookup")
         if history is not None:
             lookup=local_history_lookup(runtime.store,owner,event,history)
+        elif p["need"]:
+            lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts)
         else:
-            lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts) if p["need"] else ""
+            lookup=FAIL if p.get("lookup_unavailable") else ""
         combined={"interpretation":p["context"],"need":p["need"],"lookup":lookup,
                   "history_scope":(known_context or {}).get("history_scope")}
+        if lookup==FAIL:
+            combined["evidence_status"]="查询未取得可靠依据；不能把当前可见窗口当作完整历史。需要缺失资料才能回答时，请说明尚未确认。"
         first=await runtime.respond(provider,_context_messages(messages,combined,final=True),event_seq=event,slot="rebuild-chat")
         # A preflight route has a single lookup budget. Further internal requests
         # are not automatically executed and are not sent to the user.
