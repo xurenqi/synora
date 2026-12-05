@@ -343,11 +343,44 @@ $('form').onsubmit=async e=>{
  catch{status('请求未确认；请查看历史后再决定是否发送。');}
  finally{++liveEpoch;try{await history();}catch{}busy=false;resizeInput();}
 };
-let cognitionData=null,cognitionTab="base_l0",cognitionDraft=null;
-const cognitionNames={base_l0:'L0 基础认知',L0:'L0 补充认知',L1:'L1 长期认知',L2:'L2 参考记忆',temporary:'临时认知',needs:'信息需求',automatic:'自动认知'};
+let cognitionData=null,cognitionTab="base_l0",cognitionDraft=null,cognitionView=null;
+const cognitionNames={base_l0:'L0 基础认知',L0:'L0 补充认知',L1:'L1 长期认知',L2:'L2 参考记忆',L3:'L3 对话上下文',L4:'L4 历史记忆',temporary:'临时认知',needs:'信息需求',automatic:'自动认知'};
 const cognitionHints={base_l0:'这是当前实际生效的基础认知正文，可随时修改。保存后从下一轮对话起使用。',L0:'独立补充认知，保留原有内容，与基础认知共同使用。',L1:'长期背景，供交流模型与认知整理使用。',L2:'参考资料，由千问按需筛选，不默认全部传给 DS。',temporary:'你补充的临时背景，与自动认知独立存在，清空即可停止使用。',needs:'你建议模型关注的信息，不会直接触发工具或替代权限判断。'};
 function cognitionTime(t){return typeof t==='number'?new Date(t*1000).toLocaleString('zh-CN'):'时间未知';}
 function cognitionStatus(c){return '有效 '+(c?.valid||0)+' · 未确认 '+(c?.uncertain||0)+' · 格式无效 '+(c?.invalid||0)+' · 进行中 '+(c?.pending||0);}
+async function loadCognitionView(offset=0){
+ cognitionView=await api('/api/cognition/view/'+(current||'none')+'/'+offset);
+}
+function cognitionCard(host,title,body){
+ const card=document.createElement('div');card.className='cognition-card';const head=document.createElement('strong');head.textContent=title;const text=document.createElement('p');text.textContent=body;card.append(head,text);host.append(card);return card;
+}
+function showContextTurn(host,t){
+ cognitionCard(host,(t.title?t.title+' · ':'')+cognitionTime(t.created),'我：'+t.prompt+'\n\n'+t.provider+'：'+t.answer);
+}
+function renderLayerView(host,key){
+ const v=cognitionView;
+ if(!v){host.textContent='暂无法读取实际记录。';return;}
+ if(key==='L3'){
+  const last=v.latest;
+  if(last?.recorded){
+   cognitionCard(host,'最近一次已组装的上下文','保留 '+last.retained+' 轮历史 · 输入正文 '+count(last.units)+' 字符（不是 Token）\n'+last.provider+' · '+cognitionTime(last.created));
+   if(!last.history.length)cognitionCard(host,'历史对话','本轮未传入历史对话。');
+   for(const t of last.history)showContextTurn(host,t);
+  }else cognitionCard(host,'最近一次实际组装',last?'旧轮次未保存精确的上下文引用，无法确认当时完整传入内容。':'本会话尚无对话。');
+  const details=document.createElement('details'),title=document.createElement('summary');title.textContent='当前可供下一轮选择的最近 '+v.candidate.length+' 轮（实际保留量取决于预算）';details.append(title);for(const t of v.candidate)showContextTurn(details,t);host.append(details);
+ }else{
+  cognitionCard(host,'历史记忆 · '+v.archive_count+' 轮','现有历史库来自已完成的真实聊天。千问按需选择本地检索，未默认全部发送给 DS。');
+  if(v.latest?.recall)cognitionCard(host,'最近一次联想候选（不代表已进入 DS）',v.latest.recall.body||'无正文');
+  if(v.latest?.selected)cognitionCard(host,'最近一次实际附加的筛选认知',v.latest.selected.body||'无正文');
+  for(const t of v.archive)showContextTurn(host,t);
+  if(!v.archive.length)cognitionCard(host,'历史库','暂无已完成的对话。');
+  const actions=document.createElement('div');actions.className='cognition-actions';
+  const page=async offset=>{try{await loadCognitionView(offset);if(cognitionTab==='L4')renderCognition();}catch(e){$('cognition-status').textContent=e.message;}};
+  const prev=smallButton('上一页',()=>page(Math.max(0,v.offset-v.page_size)));prev.disabled=v.offset===0;
+  const next=smallButton('下一页',()=>page(v.offset+v.page_size));next.disabled=v.offset+v.page_size>=v.archive_count;
+  const text=document.createElement('small');text.textContent=v.archive_count?(v.offset+1)+'–'+Math.min(v.offset+v.page_size,v.archive_count)+' / '+v.archive_count:'0 轮';actions.append(prev,text,next);host.append(actions);
+ }
+}
 function renderCognition(){
  const host=$('cognition-body'),tabs=$('cognition-tabs');host.replaceChildren();tabs.replaceChildren();cognitionDraft=null;
  if(!cognitionData){host.textContent='暂无数据';return;}
@@ -355,6 +388,7 @@ function renderCognition(){
   const b=smallButton(label,()=>{if(cognitionDraft&&cognitionDraft.input.value!==cognitionDraft.original&&!confirm('放弃尚未保存的修改？'))return;cognitionTab=key;renderCognition();});
   if(key===cognitionTab)b.className='active';tabs.append(b);
  }
+ if(cognitionTab==='L3'||cognitionTab==='L4'){renderLayerView(host,cognitionTab);return;}
  if(cognitionTab==='automatic'){
   const meta=document.createElement('div');meta.className='cognition-meta';meta.textContent=cognitionStatus(cognitionData.automatic.counts);host.append(meta);
   if(cognitionData.selected){const el=document.createElement('div');el.className='cognition-card';el.textContent='当前生效的自动筛选认知：\n'+cognitionData.selected.body;host.append(el);}
@@ -385,10 +419,18 @@ function renderCognition(){
  for(const v of item.history)versions.append(new Option('版本 '+v.revision+' · '+cognitionTime(v.created),String(v.revision)));
  actions.append(versions,smallButton('载入旧版本',()=>{const v=item.history.find(x=>String(x.revision)===versions.value);if(v){input.value=v.body;$('cognition-status').textContent='已载入草稿，保存后创建新版本。';}}));
  host.append(hint,meta,input,actions);
+ if(!item.body)cognitionCard(host,'当前保存内容','本层目前确实没有保存正文。');
+ const last=cognitionView?.latest;
+ if(name==='L1'||name==='L2'){
+  if(last?.recorded){const saved=last.layers?.[name];cognitionCard(host,'最近一次组装时的 '+name,(saved?.body||'（当时无内容）')+'\n\n'+(name==='L2'&&last.feedback_route==='Qwen'?'参考资料供千问按需整理；不直接注入 DS。':'作为交流上下文使用。'));}
+  else cognitionCard(host,'最近一次组装','暂无精确的历史快照，不用当前值冒充过去实际内容。');
+  if(name==='L2'&&last?.selected)cognitionCard(host,'该轮实际传入交流模型的筛选认知',last.selected.body);
+  if(name==='L2'&&cognitionData.selected)cognitionCard(host,'当前可用的自动筛选认知',cognitionData.selected.body);
+ }
  if(name==="base_l0"){const details=document.createElement("details");const title=document.createElement("summary");title.textContent="认知传递协议（程序约定，只读）";const content=document.createElement("div");content.className="cognition-card";content.textContent=item.protocol;details.append(title,content);host.append(details);}
 }
 async function openCognition(){
- try{cognitionData=await api('/api/cognition/manage');$('cognition-status').textContent='';renderCognition();$('cognition-dialog').showModal();}catch(e){status(e.message);}
+ try{cognitionData=await api('/api/cognition/manage');cognitionView=null;try{await loadCognitionView();}catch{}$('cognition-status').textContent='';renderCognition();$('cognition-dialog').showModal();}catch(e){status(e.message);}
 }
 $('feedback-manage').onclick=()=>{$('feedback-dialog').close();openCognition();};
 $('cognition-close').onclick=()=>{if(cognitionDraft&&cognitionDraft.input.value!==cognitionDraft.original&&!confirm('放弃尚未保存的修改？'))return;$('cognition-dialog').close();};
