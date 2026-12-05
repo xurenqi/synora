@@ -15,7 +15,7 @@ from pathlib import Path
 from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
 from synora.runtime import Runtime, CompatibleProvider
-from .layers import Layers
+from .layers import Layers, selection_message
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment
@@ -154,6 +154,8 @@ class Chat:
         runtime=runtime or self.runtime
         if not isinstance(provider,str) or provider not in runtime.providers:
             raise ValueError("provider not configured")
+        if self.independent_environment and provider != feedback.SELECTOR:
+            raise PermissionError("cognitive feedback is assigned to Qwen")
         with self.store.transaction(write=False) as db:
             self._owner(db,owner,session)
             turn=db.execute("SELECT * FROM rebuild_turns WHERE id=? AND session=? AND state='done'",
@@ -168,7 +170,7 @@ class Chat:
             observed=self.states._read(db,owner,event_data.get("state_revision",0))
             if "state_snapshot" in event_data:
                 observed={**observed,"blocks":event_data["state_snapshot"]}
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"))
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment)
         try:
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
@@ -186,7 +188,8 @@ class Chat:
         try:
             with lock:
                 with self.store.transaction(write=False) as db:
-                    selected=auto_feedback.choose(db,owner,event,runtime.providers,reply_provider,prompt,observation)
+                    providers=runtime.providers if not self.independent_environment else [p for p in runtime.providers if p==feedback.SELECTOR]
+                    selected=auto_feedback.choose(db,owner,event,providers,reply_provider,prompt,observation)
                 if selected is None:
                     return
                 adapter=runtime.providers[selected]
@@ -226,13 +229,16 @@ class Chat:
             observed=environment.sample(owner,sampled_at) if self.independent_environment else dynamics.evaluate(state,sampled_at)
             perspectives=feedback.perspectives(db,owner)
             remembered=recall.choose(db,owner,observed,perspectives,sampled_at,request_id)
-            plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],prompt,observed,perspectives,remembered)
+            selected=feedback.selected_context(db,owner,sampled_at) if self.independent_environment else None
+            plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],prompt,observed,perspectives,remembered,selected)
             messages=plan.messages
             evidence={"session":session,"turn":request_id,"state_revision":state["revision"]}
             inferred=[{"provider":n["provider"],**n["internal_state"]} for n in perspectives if "internal_state" in n]
             if inferred:
                 evidence["inferred_snapshot"]=inferred
-            if remembered is not None and recall.context(remembered,first_person=self.independent_environment) in messages:
+            if selected is not None and selection_message(selected) in messages:
+                evidence["selected_context_snapshot"]=selected
+            if remembered is not None and (self.independent_environment or recall.context(remembered) in messages):
                 evidence["recall_snapshot"]=remembered
             if self.independent_environment:
                 evidence.update(environment_engine=observed["engine"],state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
@@ -326,6 +332,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                         chat.configure(settings.providers())
                     return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"]))
             return response("404 Not Found",{"error":"not found"})
+        except PermissionError:
+            return response("403 Forbidden",{"error":"operation not permitted"})
         except KeyError:
             return response("404 Not Found",{"error":"not found"})
         except Conflict:
