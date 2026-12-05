@@ -183,6 +183,66 @@ def train(store,owner,*,automatic=False):
             db.execute("INSERT INTO rebuild_ace_active VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET version=excluded.version",(owner,generation+1))
     return {"version":generation+1,"adopted":adopted,**{k:v for k,v in metrics.items() if k not in ("sources","evaluated_sources")}}
 
+FEATURE_ID="blake2s32-be-char-1-3-casefold-whitespace-1600-l2-v1"
+
+def import_policy(store,owner,package):
+    """Import data only; external evaluation is descriptive, never local evidence."""
+    if not isinstance(package,dict) or package.get("schema")!="synora.aco.policy.v1" or package.get("feature_id")!=FEATURE_ID or package.get("dimension")!=DIM:
+        raise ValueError("incompatible policy format")
+    weights=package.get("parameters")
+    definitions=package.get("routes")
+    if not isinstance(weights,dict) or not 2<=len(weights)<=32 or not isinstance(definitions,dict) or set(weights)!=set(definitions):
+        raise ValueError("invalid policy routes")
+    for w in weights.values():
+        if not isinstance(w,list) or len(w)!=DIM+1 or any(type(v) not in (int,float) or abs(v)>1e6 or not math.isfinite(v) for v in w):
+            raise ValueError("invalid weights")
+    external=package.get("metrics",{})
+    if not isinstance(external,dict): raise ValueError("invalid metrics")
+    reported={}
+    for k in ("samples","holdout","agreement"):
+        if k not in external: continue
+        v=external[k]
+        if k=="agreement":
+            if type(v) not in (int,float) or not 0<=v<=1: raise ValueError("invalid reported agreement")
+        elif type(v) is not int or not 0<=v<=1000000000: raise ValueError("invalid reported count")
+        reported[k]=v
+    with store.transaction() as db:
+        current=routes(db,owner)
+        for k,definition in definitions.items():
+            if k not in current or not isinstance(definition,dict) or type(definition.get("revision")) is not int or definition["revision"]!=current[k]["revision"] or definition.get("steps")!=current[k]["steps"]:
+                raise ValueError("incompatible route definition")
+        metrics={"samples":0,"distinct_inputs":0,"holdout":0,"holdout_classes":0,"baseline":1.0,"agreement":0.0,"train":0,"human":0,"mode":"shadow",
+                 "route_revisions":{k:current[k]["revision"] for k in weights},"sources":[],"evaluated_sources":[],
+                 "origin":"offline_import","reported_metrics":reported,
+                 "package_sha256":hashlib.sha256(json.dumps({"parameters":weights,"routes":definitions,"feature_id":FEATURE_ID},sort_keys=True,separators=(",",":"),allow_nan=False).encode()).hexdigest()}
+        generation=db.execute("SELECT max(version) FROM rebuild_ace_models WHERE owner=?",(owner,)).fetchone()[0] or 0
+        db.execute("INSERT INTO rebuild_ace_models VALUES(?,?,?,?,?)",(owner,generation+1,json.dumps(weights,allow_nan=False),json.dumps(metrics),time.time()))
+    return {"version":generation+1,"origin":"offline_import","adopted":False,"reported_metrics":reported}
+
+def evaluate_import(store,owner,version):
+    """Evaluate the selected imported model on existing local labeled turns.
+    This is label agreement, not a measurement of response quality.
+    """
+    if type(version) is not int or version<1: raise ValueError("invalid version")
+    with store.transaction() as db:
+        row=db.execute("SELECT parameters,metrics FROM rebuild_ace_models WHERE owner=? AND version=?",(owner,version)).fetchone()
+        if row is None: raise KeyError("unknown model")
+        metrics=json.loads(row["metrics"])
+        if metrics.get("origin")!="offline_import": raise ValueError("not an imported version")
+        current=routes(db,owner)
+        if not all(k in current and current[k]["revision"]==v for k,v in metrics["route_revisions"].items()):
+            raise Conflict("route changed")
+        weights=json.loads(row["parameters"])
+        rows=[r for r in reversed(_labels(db,owner)) if r["route"] in current and r["route_revision"]==current[r["route"]]["revision"]]
+        if not rows: raise ValueError("no local labels")
+        counts=Counter(r["route"] for r in rows)
+        agreement=sum(max(p,key=p.get)==r["route"] for r in rows for p in [scores(weights,features(r["prompt"]))])/len(rows)
+        metrics.update(samples=len(rows),distinct_inputs=len({r["prompt"] for r in rows}),holdout=len(rows),
+                       holdout_classes=len(counts),baseline=max(counts.values())/len(rows),agreement=agreement,
+                       human=sum(r["origin"]=="human" for r in rows),evaluated_sources=[[r["turn"],r["revision"]] for r in rows])
+        db.execute("UPDATE rebuild_ace_models SET metrics=? WHERE owner=? AND version=?",(json.dumps(metrics),owner,version))
+    return {"version":version,"samples":len(rows),"agreement":agreement}
+
 def _valid_model(db,owner,metrics):
     current=routes(db,owner)
     if not all(k in current and current[k]["revision"]==v for k,v in metrics["route_revisions"].items()):
