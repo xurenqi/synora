@@ -33,6 +33,8 @@ def choose(db, owner, event, providers, reply_provider, prompt, observation):
     last={}
     latest=None
     for row in rows:
+        if row["provider"] not in available:
+            continue
         if latest is None:
             latest=row
         if row["provider"] in available:
