@@ -70,6 +70,10 @@ class EnvironmentTests(unittest.TestCase):
                 rid=uuid.uuid4().hex
                 chat.send(owner,sid,rid,"a","hello")
             self.assertTrue(any("独立模拟环境" in m["content"] for m in a.requests[-1]))
+            self.assertEqual(a.requests[-1][0]["role"],"system")
+            self.assertIn("background context",a.requests[-1][0]["content"])
+            self.assertIn("not a status report",a.requests[-1][0]["content"])
+            self.assertEqual(a.requests[-1][-1]["content"],"hello")
             self.assertFalse(any("旧配置" in m["content"] for m in a.requests[-1]))
             with patch("rebuild.chat.time.time",return_value=t+12*3600):
                 self.assertNotEqual(chat.live_state(owner)["blocks"],live["blocks"])
