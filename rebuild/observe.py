@@ -14,6 +14,8 @@ SLOTS={
     "rebuild-cognition-classify":"语义识别",
     "rebuild-cognition-plan":"需求判断",
     "rebuild-cognition-review":"结果整理",
+    "rebuild-cognition-followup-1":"历史追查 1",
+    "rebuild-cognition-followup-2":"历史追查 2",
     "rebuild-chat-final":"最终表达",
     "rebuild-cognition-final-classify":"表达识别",
     "rebuild-feedback":"认知更新",
