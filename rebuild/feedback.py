@@ -154,7 +154,7 @@ def existing(db, event, provider, turn):
     return {"state": "done", "note": note} if note else {"state": "invalid", "note": None}
 
 
-def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False, manual=None):
+def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False, manual=None, base_cognition=None):
     if select_for_chat:
         prior = [{k:v for k,v in n.items() if k!="provider"} for n in prior]
         observed_internal = [{k:v for k,v in n.items() if k!="provider"} for n in (observed_internal or [])]
@@ -177,6 +177,8 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
         if state is None:
             data["environment_update"]="无明显变化"
         data["identity_background"] = {k:layers[k]["body"] for k in ("L0","L1")}
+        if base_cognition is not None:
+            data["identity_background"]["base_l0"]=base_cognition
     selection_prompt = ("我的 chat_context 是下一轮交流确实值得保留的简短认知，不是环境报告、行为指令或完整记忆。"
         "我只保留对交流有实质影响的理解，最多360字符；没有值得保留的信息时我输出空字符串。"
         "普通温光声变化、单纯问候、无关回忆不构成值得传递的认知。"
