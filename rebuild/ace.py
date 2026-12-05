@@ -31,6 +31,8 @@ def init(store):
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_models(
             owner TEXT NOT NULL,version INTEGER NOT NULL,parameters TEXT NOT NULL,
             metrics TEXT NOT NULL,created REAL NOT NULL,PRIMARY KEY(owner,version))""")
+        db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_active(
+            owner TEXT PRIMARY KEY,version INTEGER NOT NULL)""")
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_predictions(
             owner TEXT NOT NULL,turn TEXT NOT NULL,version INTEGER,
             scores TEXT NOT NULL,created REAL NOT NULL,PRIMARY KEY(owner,turn))""")
@@ -148,9 +150,10 @@ def train(store,owner):
     trained_labels=sorted({y for _,y in samples[:cut]})
     if len(trained_labels)<2: raise ValueError("training split requires two routes")
     weights=fit(samples[:cut],trained_labels)
-    correct_count=sum(max(scores(weights,x),key=scores(weights,x).get)==y for x,y in samples[cut:])
+    guesses=[(scores(weights,x),y) for x,y in samples[cut:]]
+    correct_count=sum(max(p,key=p.get)==y for p,y in guesses)
     metrics={"samples":len(rows),"train":cut,"holdout":len(rows)-cut,"agreement":correct_count/(len(rows)-cut),
-             "human":sum(r["origin"]=="human" for r in rows),"mode":"shadow","route_revisions":{k:labels[k]["revision"] for k in trained_labels}}
+             "human":sum(r["origin"]=="human" for r in rows),"mode":"shadow","route_revisions":{k:labels[k]["revision"] for k in trained_labels},"sources":[[r["turn"],r["revision"]] for r in rows[:cut]]}
     with store.transaction() as db:
         latest=db.execute("SELECT max(version) FROM rebuild_ace_models WHERE owner=?",(owner,)).fetchone()[0] or 0
         if latest!=generation: raise Conflict("training version changed")
@@ -158,19 +161,41 @@ def train(store,owner):
         if routes(db,owner)!=labels or [(r["turn"],r["revision"]) for r in reversed(_labels(db,owner)) if r["route"] in labels and r["route_revision"]==labels[r["route"]]["revision"]]!=[(r["turn"],r["revision"]) for r in rows]:
             raise Conflict("training data changed")
         db.execute("INSERT INTO rebuild_ace_models VALUES(?,?,?,?,?)",(owner,generation+1,json.dumps(weights),json.dumps(metrics),time.time()))
-    return {"version":generation+1,**metrics}
+        db.execute("INSERT INTO rebuild_ace_active VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET version=excluded.version",(owner,generation+1))
+    return {"version":generation+1,**{k:v for k,v in metrics.items() if k!="sources"}}
+
+def _valid_model(db,owner,metrics):
+    current=routes(db,owner)
+    if not all(k in current and current[k]["revision"]==v for k,v in metrics["route_revisions"].items()):
+        return False
+    # Corrected or deleted training evidence invalidates the shadow candidate.
+    # New samples alone do not invalidate existing parameters.
+    for tid,revision in metrics["sources"]:
+        if not _source(db,owner,tid): return False
+        latest=db.execute("SELECT max(revision) FROM rebuild_ace_labels WHERE owner=? AND turn=?",(owner,tid)).fetchone()[0]
+        if latest!=revision: return False
+    return True
+
+def activate(store,owner,version):
+    if type(version) is not int or version<1: raise ValueError("invalid version")
+    with store.transaction() as db:
+        row=db.execute("SELECT metrics FROM rebuild_ace_models WHERE owner=? AND version=?",(owner,version)).fetchone()
+        if row is None: raise KeyError("unknown model")
+        if not _valid_model(db,owner,json.loads(row["metrics"])): raise Conflict("training evidence changed")
+        db.execute("INSERT INTO rebuild_ace_active VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET version=excluded.version",(owner,version))
+    return {"version":version,"mode":"shadow"}
 
 def predict(db,owner,turn,prompt):
-    row=db.execute("SELECT version,parameters,metrics FROM rebuild_ace_models WHERE owner=? ORDER BY version DESC LIMIT 1",(owner,)).fetchone()
-    current=routes(db,owner)
-    valid=row and all(k in current and current[k]["revision"]==v for k,v in json.loads(row["metrics"])["route_revisions"].items())
+    row=db.execute("""SELECT m.version,m.parameters,m.metrics FROM rebuild_ace_models m
+        JOIN rebuild_ace_active a ON a.owner=m.owner AND a.version=m.version WHERE m.owner=?""",(owner,)).fetchone()
+    valid=row and _valid_model(db,owner,json.loads(row["metrics"]))
     p=scores(json.loads(row["parameters"]),features(prompt)) if valid else {}
     db.execute("INSERT OR IGNORE INTO rebuild_ace_predictions VALUES(?,?,?,?,?)",(owner,turn,row["version"] if valid else None,json.dumps(p),time.time()))
 
 def view(store,owner):
     with store.transaction(write=False) as db:
         labels=_labels(db,owner)
-        versions=[{"version":r["version"],**json.loads(r["metrics"]),"created":r["created"]} for r in db.execute(
+        versions=[{"version":r["version"],**{k:v for k,v in json.loads(r["metrics"]).items() if k!="sources"},"created":r["created"]} for r in db.execute(
             "SELECT version,metrics,created FROM rebuild_ace_models WHERE owner=? ORDER BY version DESC LIMIT 30",(owner,))]
         # All actual cognitive receipts, including failures, as observations rather than invented labels.
         calls=[dict(r) for r in db.execute("""SELECT c.slot,c.status,count(*) AS count
@@ -181,7 +206,8 @@ def view(store,owner):
             """SELECT p.* FROM rebuild_ace_predictions p JOIN rebuild_turns t ON t.id=p.turn
             JOIN rebuild_sessions s ON s.id=t.session LEFT JOIN rebuild_session_options o ON o.session=s.id
             WHERE p.owner=? AND s.owner=? AND o.deleted_at IS NULL ORDER BY p.created DESC LIMIT 20""",(owner,owner))]
-        return {"mode":"shadow","capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
+        active=db.execute("SELECT version FROM rebuild_ace_active WHERE owner=?",(owner,)).fetchone()
+        return {"mode":"shadow","active_version":active["version"] if active else None,"capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
                 "sample_count":sum(r["route"] is not None for r in labels),"samples":[{k:r[k] for k in ("turn","prompt","revision","route","route_revision","origin","created")} for r in labels[:30]],
                 "versions":versions,"predictions":predictions}
 
