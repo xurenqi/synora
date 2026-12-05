@@ -180,6 +180,7 @@ $('share-native').onclick=async()=>{try{await navigator.share({title:'Synora 对
 function observeText(x){
  const lines=['请求时间：'+stamp(x.requested),'上下文准备：'+stamp(x.assembled),'回复完成：'+stamp(x.finished),'回复耗时：'+seconds(x.elapsed),'模型调用：'+count(x.call_count)];
  if(x.usage){lines.push('输入 / 输出 Token：'+count(x.usage.input_tokens)+' / '+count(x.usage.output_tokens),'总 Token：'+count(x.usage.total_tokens),'缓存命中率：'+(typeof x.usage.cache_hit_ratio==='number'?(x.usage.cache_hit_ratio*100).toFixed(1)+'%':'未知'));}
+ if(x.ace_dispatch)lines.push('ACE 路线：'+(x.ace_dispatch.route||'原流程')+' · '+aceReason(x.ace_dispatch.reason));
  if(x.selected_context)lines.push('本轮已选认知：'+x.selected_context);
  for(const p of x.stages||[]){lines.push([stamp(p.started),p.provider,p.label,p.status,p.kind==='model'?seconds(p.elapsed):null].filter(Boolean).join(' · '));if(p.usage)lines.push('  输入 / 输出：'+count(p.usage.input_tokens)+' / '+count(p.usage.output_tokens)+'；完成：'+stamp(p.finished));if(p.detail)lines.push('  '+p.detail);}
  return lines.join('\n');
@@ -194,6 +195,7 @@ function updateObserve(panel,x){
  const totals=document.createElement('div');totals.className='observe-totals';
  totals.textContent='请求 '+stamp(x.requested)+'\n完成 '+stamp(x.finished)+' · '+seconds(x.elapsed)+'\n调用 '+count(x.call_count)+' 次 · Token '+count(x.usage?.total_tokens)+'\n输入 '+count(x.usage?.input_tokens)+' / 输出 '+count(x.usage?.output_tokens)+'\n缓存命中 '+(typeof x.usage?.cache_hit_ratio==='number'?(x.usage.cache_hit_ratio*100).toFixed(1)+'%':'未知');
  body.append(totals);
+ if(x.ace_dispatch){const el=document.createElement('div');el.className='observe-detail';el.textContent='ACE 路线：'+(x.ace_dispatch.route||'原流程')+' · '+aceReason(x.ace_dispatch.reason);body.append(el);}
  if(x.selected_context){const el=document.createElement('div');el.className='observe-detail';el.textContent='本轮已选认知：'+x.selected_context;body.append(el);}
  const states={pending:'进行中',done:'完成',uncertain:'未确认',selected:'已选取',unavailable:'不可用',not_selected:'未选取',not_usable:'未采用',invalid_arguments:'参数无效',result_too_large:'结果过大'};
  for(const p of x.stages||[]){
@@ -403,7 +405,7 @@ function renderLongTerm(host){
  if(!items.length)cognitionCard(host,'暂无自动长期认知','不是显示故障；还没有成功晋升的条目。');
 }
 let promptData=null,promptKey='feedback';
-const promptNames={feedback:'认知形成',selection:'认知筛选',promotion:'长期认知晋升',plan:'信息需求判断',review:'查询结果整理',classify:'语义识别'};
+const promptNames={feedback:'认知形成',selection:'认知筛选',promotion:'长期认知晋升',plan:'信息需求判断',review:'查询结果整理',classify:'语义识别',preflight:'前置认知',judge:'后置判决'};
 function renderCognitivePrompts(host){
  if(!promptData){host.textContent='正在读取认知配置…';api('/api/cognition/prompts').then(data=>{promptData=data;if(cognitionTab==='prompts')renderCognition();}).catch(e=>{host.textContent='无法读取：'+e.message;});return;}
  const data=promptData,item=data.prompts[promptKey];
@@ -427,29 +429,36 @@ function renderCognitivePrompts(host){
  const hint=document.createElement('small');hint.textContent='认知形成、认知筛选、长期晋升三段共同组成一次认知更新提示词。切换模型不改变 L 层和提示词版本。';host.append(hint);
 }
 let aceData=null;
+function aceReason(reason){return ({shadow:'旁路',cold_start:'冷启动',evaluation_insufficient:'验证样本或指标不足',uncertain:'预测不明确',learned:'学习预测',manual:'手动指定',unsupported_route:'尚无执行器',cognition_unavailable:'认知模型不可用'})[reason]||reason;}
 function renderACE(host){
  if(!aceData){host.textContent='正在读取 ACE…';api('/api/ace').then(data=>{aceData=data;if(cognitionTab==='ace')renderCognition();}).catch(e=>{host.textContent=e.message;});return;}
  const x=aceData;
- cognitionCard(host,'ACE · 旁路学习','当前不会改变正式聊天路线。认知维护提供路线建议；本地训练与预测不调用模型 API。教师建议不等于已验证的正确答案。');
+ cognitionCard(host,'ACE · '+({auto:'自适应调度',shadow:'旁路学习',manual:'手动指定'}[x.mode]||x.mode),'自动模式在样本及留出集指标达标且预测充分明确时执行已注册路线，其余沿用原聊天流程。教师一致率不等于实际正确率。');
  async function act(path,data){try{await api(path,data);aceData=await api('/api/ace');if(cognitionTab==='ace')renderCognition();$('cognition-status').textContent='已保存';}catch(e){$('cognition-status').textContent='未完成：'+e.message;}}
+ const controls=document.createElement('div');controls.className='cognition-card';
+ const mode=document.createElement('select');for(const [k,n] of Object.entries({auto:'自动调度',shadow:'仅旁路预测',manual:'手动测试路线'}))mode.append(new Option(n,k));mode.value=x.mode;
+ const forced=document.createElement('select');for(const [k,r] of Object.entries(x.routes))if(x.supported[k])forced.append(new Option(k+' · '+r.name,k));forced.value=x.settings.forced||forced.options[0]?.value||'';
+ const autoLabel=document.createElement('label');const auto=document.createElement('input');auto.type='checkbox';auto.checked=x.settings.auto_train;autoLabel.append(auto,document.createTextNode(' 自动训练'));
+ const toggle=()=>{forced.hidden=mode.value!=='manual';};mode.onchange=toggle;toggle();
+ controls.append(mode,forced,autoLabel,smallButton('保存调度设置',()=>act('/api/ace/settings',{mode:mode.value,forced:mode.value==='manual'?forced.value:null,auto_train:auto.checked})));host.append(controls);
  const v=x.versions.find(v=>v.version===x.active_version);
  cognitionCard(host,'训练状态',x.sample_count+' 条标注 · '+(v?'旁路模型 v'+v.version+' · 留出集 '+v.holdout+' 条 · 标签一致率 '+(v.agreement*100).toFixed(1)+'%':'尚未训练'));
  host.append(smallButton('训练新版本',()=>act('/api/ace/train',{})));
  const cap=Object.entries(x.capabilities).map(([k,v])=>k+'：'+v).join('\n');
  cognitionCard(host,'能力库（当前注册）',cap);
  const rbox=document.createElement('div');rbox.className='cognition-card';
- const selector=document.createElement('select');for(const [k,r] of Object.entries(x.routes))selector.append(new Option(k+' · '+r.name,k));selector.append(new Option('新增路线',''));
+ const selector=document.createElement('select');for(const [k,r] of Object.entries(x.routes))selector.append(new Option(k+' · '+r.name+(x.supported[k]?'（可执行）':'（仅定义）'),k));selector.append(new Option('新增路线',''));
  const id=document.createElement('input');id.placeholder='路线 ID';id.maxLength=24;
  const name=document.createElement('input');name.placeholder='路线名称';name.maxLength=80;
  const steps=document.createElement('input');steps.placeholder='能力 ID，用逗号分隔';
  function fill(){const r=x.routes[selector.value];id.value=selector.value;id.readOnly=!!r;name.value=r?.name||'';steps.value=r?.steps.join(',')||'';}
  selector.onchange=fill;fill();
- const h=document.createElement('strong');h.textContent='路线库（仅定义、尚未执行）';
+ const h=document.createElement('strong');h.textContent='路线库（已注册组合可执行）';
  rbox.append(h,selector,id,name,steps,smallButton('保存路线',()=>act('/api/ace/route',{id:id.value,name:name.value,steps:steps.value.split(',').map(s=>s.trim()),revision:x.routes[selector.value]?.revision||0})));host.append(rbox);
  const counts=x.calls.map(c=>c.slot.replace('rebuild-cognition-','').replace('rebuild-feedback','维护')+' · '+c.status+'：'+c.count).join('\n');
  cognitionCard(host,'实际认知调用观察',counts||'暂无调用记录。');
  const advice=(x.advice||[]).map(c=>c.slot.replace('rebuild-cognition-','')+' · '+(c.route||c.status)+'：'+c.count).join('\n');cognitionCard(host,'逐次认知教学回执',advice||'暂无教学回执；无建议不生成标签。');
- for(const p of x.predictions.slice(0,10)){const parts=Object.entries(p.scores).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+(v*100).toFixed(1)+'%');cognitionCard(host,'预测 '+p.turn.slice(0,8),parts.join(' · ')||'冷启动或训练证据变更，未预测');}
+ for(const p of x.predictions.slice(0,10)){const parts=Object.entries(p.scores).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+' '+(v*100).toFixed(1)+'%');cognitionCard(host,'预测 '+p.turn.slice(0,8),(parts.join(' · ')||'冷启动或训练证据变更，未预测')+(p.dispatch?'\n选定：'+(p.dispatch.route||'原流程')+' · '+aceReason(p.dispatch.reason):''));}
  for(const sample of x.samples){const el=document.createElement('div');el.className='cognition-card';const h=document.createElement('strong');h.textContent=(sample.origin==='teacher'?'认知教师':'人工修正')+' · '+(sample.route||'停用')+' · 版本 '+sample.revision;
  const p=document.createElement('div');p.textContent=sample.prompt;const select=document.createElement('select');select.append(new Option('停用样本',''));for(const [k,r] of Object.entries(x.routes))select.append(new Option(k+' · '+r.name,k));select.value=sample.route||'';
  el.append(h,p,select,smallButton('修正样本',()=>act('/api/ace/correct',{turn:sample.turn,route:select.value||null,revision:sample.revision})));host.append(el);}
