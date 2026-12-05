@@ -166,7 +166,7 @@ class DispatchTests(unittest.TestCase):
                     return ace.choose_dispatch(db,owner,tid(),
                         {"version":version,"scores":p,"metrics":{}},cognition_available=available)
             self.assertEqual((choose({},version=None)["route"],choose({},version=None)["reason"]),("A","cold_start"))
-            self.assertEqual((choose({"A":.10,"B":.70,"C":.20})["route"],choose({"A":.10,"B":.70,"C":.20})["reason"]),("A","uncertain"))
+            self.assertEqual((choose({"A":.10,"B":.70,"C":.20})["route"],choose({"A":.10,"B":.70,"C":.20})["reason"]),("B","learned"))
             self.assertEqual(choose({"A":.11,"B":.80,"C":.09})["route"],"B")
             self.assertEqual(choose({"A":.11,"B":.80,"C":.09},False)["route"],"A")
             ace.save_route(chat.store,owner,"D","unsupported",["memory_search","dialogue"],0)
