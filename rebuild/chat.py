@@ -19,7 +19,7 @@ from .layers import Layers, selection_message, DEFAULT_L0
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment
-from . import feedback, auto_feedback, cognition, observe
+from . import feedback, auto_feedback, cognition, observe, layer_view
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -331,7 +331,7 @@ class Chat:
                 return {"state":old["state"],"answer":old["answer"]}
             if db.execute("SELECT 1 FROM rebuild_turns WHERE session=? AND state='pending'",(session,)).fetchone():
                 raise Conflict("conversation has a pending turn")
-            rows=db.execute("SELECT prompt,answer FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created DESC,rowid DESC LIMIT 20",(session,)).fetchall()
+            rows=db.execute("SELECT id,prompt,answer FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created DESC,rowid DESC LIMIT 20",(session,)).fetchall()
             quote=None
             model_prompt=prompt
             if reply_to is not None:
@@ -350,6 +350,9 @@ class Chat:
             plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected)
             messages=plan.messages
             evidence={"session":session,"turn":request_id,"state_revision":state["revision"],"requested_at":requested_at}
+            evidence["layer_view"]={"history_turns":[r["id"] for r in reversed(rows[:plan.retained_turns])],
+                "units":plan.units,"layers":self.layers._read(db,owner),
+                "feedback_route":"Qwen" if self.independent_environment else "dialogue"}
             manual=self.layers.manual(db,owner)
             if any(item["body"] for item in manual.values()):
                 evidence["manual_context_snapshot"]=manual
@@ -433,6 +436,11 @@ def make_app(chat, verified_identity, origin, settings=None):
                 return response("200 OK",chat.live_state(owner))
             if method=="GET" and path=="/api/state/history":
                 return response("200 OK",chat.states.history(owner))
+            if method=="GET" and path.startswith("/api/cognition/view/"):
+                parts=path.split("/")
+                if len(parts)!=6 or (parts[4]!="none" and not ID.fullmatch(parts[4])):
+                    raise ValueError("invalid layer view reference")
+                return response("200 OK",layer_view.view(chat,owner,None if parts[4]=="none" else parts[4],int(parts[5])))
             if method=="GET" and path=="/api/cognition/manage":
                 with chat.store.transaction(write=False) as db:
                     activity=feedback.activity(db,owner)
