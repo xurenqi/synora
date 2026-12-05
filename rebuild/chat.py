@@ -268,7 +268,7 @@ class Chat:
                 observed={**observed,"blocks":event_data["state_snapshot"]}
             if self.independent_environment and event_data.get("environment_update") is False:
                 observed=None
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment)
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"))
         try:
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
@@ -350,6 +350,9 @@ class Chat:
             plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected)
             messages=plan.messages
             evidence={"session":session,"turn":request_id,"state_revision":state["revision"],"requested_at":requested_at}
+            manual=self.layers.manual(db,owner)
+            if any(item["body"] for item in manual.values()):
+                evidence["manual_context_snapshot"]=manual
             if quote is not None:
                 evidence["quote"]=quote
             inferred=[{"provider":n["provider"],**n["internal_state"]} for n in perspectives if "internal_state" in n]
@@ -422,13 +425,18 @@ def make_app(chat, verified_identity, origin, settings=None):
             if method=="GET" and path=="/api/feedback":
                 with chat.store.transaction(write=False) as db:
                     notes=feedback.perspectives(db,owner)
-                    return response("200 OK",{"note":notes[0] if notes else None,"perspectives":notes})
+                    return response("200 OK",{"note":notes[0] if notes else None,"perspectives":notes,"activity":feedback.activity(db,owner)})
             if method=="GET" and path=="/api/state":
                 return response("200 OK",chat.states.read(owner))
             if method=="GET" and path=="/api/state/live":
                 return response("200 OK",chat.live_state(owner))
             if method=="GET" and path=="/api/state/history":
                 return response("200 OK",chat.states.history(owner))
+            if method=="GET" and path=="/api/cognition/manage":
+                with chat.store.transaction(write=False) as db:
+                    activity=feedback.activity(db,owner)
+                    selected=feedback.selected_context(db,owner,time.time())
+                return response("200 OK",{"manual":chat.layers.managed(owner),"automatic":activity,"selected":selected})
             if method=="GET" and path=="/api/layers":
                 return response("200 OK",chat.layers.read(owner))
             if method=="GET" and path=="/api/sessions":
