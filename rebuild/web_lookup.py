@@ -214,10 +214,14 @@ def _bilibili_index(q,deadline,port,providers):
     elif providers.get("brave_key"): raw=adapters.brave(query,deadline,_api,_item,providers)
     elif providers.get("exa_mcp"):
         root=providers.get("local_search_rate_dir")
-        if root and not search_convergence.Gate(root).reserve("mcp.exa.ai",2):
-            return []
-        raw=exa_public.search(query,deadline,_item,_url,_text,read_article=False,candidate_limit=12,
-            objective="Search existing public Bilibili video index entries only. Return titles and indexed descriptions, not live page reads or transcripts.")
+        gate=search_convergence.Gate(root) if root else None
+        if gate and not gate.reserve("mcp.exa.ai",2):return []
+        try:
+            raw=exa_public.search(query,deadline,_item,_url,_text,read_article=False,candidate_limit=12,
+                objective="Search existing public Bilibili video index entries only. Return titles and indexed descriptions, not live page reads or transcripts.")
+        except Exception as e:
+            if gate:gate.pause("mcp.exa.ai",max(search_convergence.retry_seconds(e),3600 if getattr(e,"code",0) in (401,403,429) else 60))
+            raise
     else: return []
     out=[]
     for entry in raw:
