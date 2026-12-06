@@ -18,6 +18,7 @@ import time
 from datetime import datetime, timezone
 from html import unescape
 from . import public_data_adapters as adapters
+from . import exa_public
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.robotparser import RobotFileParser
 
@@ -25,7 +26,7 @@ TOOL = "public_web_search"
 DESCRIPTION = (
     "查询公开网页或官方公共数据，只读；选择本轮必要的最少关键词。"
     "参数 query（1至160字符），source 选择当前允许的来源，read_article=true/false。"
-    "auto 通用搜索；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query为城市名，可加英文逗号及两位国家代码，如 Singapore,SG）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）；bangumi 动漫及作品（仅作品名）；xivapi FF14国际服道具、装备、技能（仅已知英文或日文名称，勿编造翻译）；musicbrainz 歌曲录音、艺人及发行（仅曲名）。"
+    "auto 通用网页搜索（普通公开问题、新闻、动漫、游戏、视频等优先使用；read_article=true 时按需读取一条公开搜索结果的正文）；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query为城市名，可加英文逗号及两位国家代码，如 Singapore,SG）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）；bangumi 动漫及作品（仅作品名）；xivapi FF14国际服道具、装备、技能（仅已知英文或日文名称，勿编造翻译）；musicbrainz 歌曲录音、艺人及发行（仅曲名）。"
     "禁止查询私人联系方式、账号凭据、违法危险操作、规避封禁或访问控制、未公开数据。"
     "不要发送账号身份、完整聊天或长期记忆，不要从历史猜测或复制隐私。"
 )
@@ -197,20 +198,23 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     elif source=="auto" and port is not None: raw=_searxng(port,q,deadline)
     elif source=="auto" and providers.get("brave_key"):
         raw=adapters.brave(q,deadline,_api,_item,providers)
+    elif source=="auto" and providers.get("exa_mcp"):
+        raw=exa_public.search(q,deadline,_item,_url,_text,read_article=request["read_article"])
     else: return {"source":"public_web","status":"not_configured","results":[]}
     seen=set();items=[]
     for item in raw:
         if not item or item["url"] in seen: continue
         seen.add(item["url"]); items.append(item)
         if len(items)>=MAX_RESULTS: break
-    if request["read_article"] and source in ("auto","news") and hosts and time.monotonic()<deadline-1:
+    exa_used=source=="auto" and port is None and not providers.get("brave_key") and providers.get("exa_mcp")
+    if request["read_article"] and not exa_used and source in ("auto","news") and hosts and time.monotonic()<deadline-1:
         for item in items:
             if _url(item["url"]).hostname in hosts:
                 body=_read_article(item,hosts,deadline)
                 if body: item["article_excerpt"]=body
                 break
     # Strict character budget, not a claim about tokenizer-specific token counts.
-    result={"source":source if source!="auto" else ("searxng" if port is not None else "brave"),"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
+    result={"source":source if source!="auto" else ("searxng" if port is not None else "exa" if exa_used else "brave"),"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
     for item in items:
         trial={**result,"results":[*result["results"],item]}
         if len(json.dumps(trial,ensure_ascii=False))<=MAX_EVIDENCE: result=trial
@@ -239,11 +243,12 @@ def configured_tools(env):
         "fflogs_secret":"SYNORA_FFLOGS_CLIENT_SECRET","stocks_key":"SYNORA_ALPHA_VANTAGE_KEY"
     }.items()}
     if env.get("SYNORA_DATA_DIR"): providers["musicbrainz_rate_dir"]=env["SYNORA_DATA_DIR"]
+    if env.get("SYNORA_EXA_MCP_ENABLED")=="1": providers["exa_mcp"]=True
     requested=frozenset(x.strip() for x in env.get("SYNORA_WEB_SOURCES","github").split(","))
     if requested-{"github","wikipedia","auto","news","weather","fflogs","stocks","bangumi","xivapi","musicbrainz"}: return {}
     available={"github","wikipedia","weather","bangumi","xivapi"}
     if providers.get("musicbrainz_rate_dir"): available.add("musicbrainz")
-    if port is not None or providers["brave_key"]: available.add("auto")
+    if port is not None or providers["brave_key"] or providers.get("exa_mcp"): available.add("auto")
     if providers["brave_key"]: available.add("news")
     if providers["fflogs_id"] and providers["fflogs_secret"]: available.add("fflogs")
     if providers["stocks_key"]: available.add("stocks")
