@@ -445,7 +445,7 @@ class Chat:
             logging.getLogger(__name__).warning("observation completion skipped: %s",type(exc).__name__)
 
 
-def make_app(chat, verified_identity, origin, settings=None, *, verified_principal=None):
+def make_app(chat, verified_identity, origin, settings=None, *, verified_principal=None, invites=None):
     """WSGI boundary. Authentication is mandatory and supplied by the host.
     No production identity provider, listener or deployment is installed here.
     """
@@ -480,6 +480,8 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 view="admin" if path!="/" else "chat"
                 html=html.replace("<body>",'<body data-view="'+view+'" data-admin="'+("true" if admin else "false")+'">',1)
                 return response("200 OK",html,html=True)
+            if method=="GET" and path=="/api/admin/invites" and invites is not None:
+                return response("200 OK",invites.view())
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
             if method=="GET" and path=="/api/ace":
@@ -539,6 +541,8 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 body=json.loads(env["wsgi.input"].read(n))
                 if not isinstance(body,dict):
                     raise ValueError("invalid body")
+                if path=="/api/admin/invites" and invites is not None:
+                    return response("200 OK",invites.update(body))
                 if path=="/api/settings" and settings is not None:
                     return response("200 OK",settings.update(body,chat))
                 if path=="/api/ace/settings":
