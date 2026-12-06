@@ -1,0 +1,17 @@
+name: Public web adapters V2 regression
+on:
+  push:
+    branches: [feature/public-web-adapters-v2-20261206]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Run focused regression
+        run: python -m unittest -v rebuild.test_public_data_adapters rebuild.test_web_lookup
