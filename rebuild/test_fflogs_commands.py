@@ -197,6 +197,24 @@ class FFLogsCommandTests(unittest.TestCase):
         self.assertEqual(r["missing_zones"],[3])
         self.assertTrue(all(v.get("star_points") is None for v in r["rows"]))
 
+    def test_full_profile_single_board_and_group_order(self):
+        row={"zone":73,"id":101,"encounter":"Vamp Fatale","job":"Scholar","percent":80,"rdps":12345,"kills":1,"state":"ranked"}
+        rows=[{**row,"kind":"零式"} for _ in range(5)]
+        rows += [{**row,"kind":"绝本","id":1079,"encounter":"Futures Rewritten"} for _ in range(7)]
+        rows += [{**row,"kind":"极神","id":1084,"encounter":"Enuo"}]
+        command=ff.parse("#fflogs 白银乡 测试角色")
+        result={"status":"selected","profile":True,"rows":rows,"missing_zones":[]}
+        # Exercise worst-case allowed embedded image size.
+        uri="data:image/png;base64,"+"A"*1600
+        with patch.object(ff,"_cached_icon",return_value=uri):
+            answer=ff._profile_answer(command,result)
+            self.assertEqual(answer.count("<svg "),1)
+            self.assertEqual(answer.count("<image "),26)
+            svg=answer[answer.index("<svg "):]
+            self.assertLessEqual(len(svg),60000)
+            self.assertLess(svg.index("绝境战"),svg.index(">零式<"))
+            self.assertLess(svg.index(">零式<"),svg.index(">极神<"))
+
     def test_embedded_icon_limits_and_fallback(self):
         import tempfile
         import base64
