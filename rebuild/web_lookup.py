@@ -15,6 +15,7 @@ import re
 import socket
 import ssl
 import time
+from datetime import datetime, timezone
 from html import unescape
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.robotparser import RobotFileParser
@@ -186,7 +187,7 @@ def search(args,*,port=None,hosts=frozenset()):
                 if body: item["article_excerpt"]=body
                 break
     # Strict character budget, not a claim about tokenizer-specific token counts.
-    result={"source":source if source!="auto" else "searxng","status":"selected" if items else "no_results","results":[]}
+    result={"source":source if source!="auto" else "searxng","retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
     for item in items:
         trial={**result,"results":[*result["results"],item]}
         if len(json.dumps(trial,ensure_ascii=False))<=MAX_EVIDENCE: result=trial
@@ -210,7 +211,13 @@ def configured_tools(env):
     except (ValueError,TypeError):
         logging.getLogger(__name__).warning("Invalid optional public web configuration")
         return {}
-    modes="；当前支持 github、wikipedia"+("、auto 通用搜索" if port else "；auto 尚未配置，不选择")
+    sources=frozenset(env.get("SYNORA_WEB_SOURCES","github").split(","))
+    if not sources or sources-{"github","wikipedia","auto"} or ("auto" in sources and port is None):
+        return {}
+    modes="；当前仅允许 source="+"/".join(sorted(sources))+"；其他来源禁止选择。retrieved_at 是实际查询时刻，published_or_updated 是来源日期，不等于当前时刻。"
     async def invoke(args):
-        return await asyncio.to_thread(search,args,port=port,hosts=hosts)
+        request=clean_query(args)
+        if request is None or request["source"] not in sources:
+            return {"source":"public_web","status":"not_configured","results":[]}
+        return await asyncio.to_thread(search,request,port=port,hosts=hosts)
     return {TOOL:(DESCRIPTION+modes,invoke)}
