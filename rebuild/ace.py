@@ -11,7 +11,7 @@ import math
 import time
 from collections import Counter
 from synora.store import Conflict
-from . import aco_semantic
+from . import aco_semantic, shared_policy
 
 DIM=1024
 CAPABILITIES={"dialogue":"交流模型","cognition":"认知模型","memory_search":"本地只读记忆检索","tool":"已授权工具"}
@@ -24,6 +24,7 @@ PREFER_B_MARGIN=.10
 TEACHING_CONTEXT_LIMIT=32000
 
 def init(store):
+    shared_policy.init(store)
     with store.transaction() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_routes(
             owner TEXT NOT NULL,name TEXT NOT NULL,revision INTEGER NOT NULL,
@@ -53,6 +54,7 @@ def init(store):
             scores TEXT NOT NULL,created REAL NOT NULL,PRIMARY KEY(owner,turn))""")
 
 def routes(db,owner):
+    owner=shared_policy.owner(db,owner)
     result={k:{**v,"revision":0} for k,v in ROUTES.items()}
     for r in db.execute("""SELECT r.* FROM rebuild_ace_routes r WHERE owner=?
         AND revision=(SELECT max(x.revision) FROM rebuild_ace_routes x
@@ -68,6 +70,7 @@ def save_route(store,owner,key,name,steps,revision):
     if any(not isinstance(s,str) or s.rstrip("?") not in CAPABILITIES or s not in (s.rstrip("?"),s.rstrip("?")+"?") for s in steps):
         raise ValueError("unknown capability")
     with store.transaction() as db:
+        owner=shared_policy.owner(db,owner)
         old=routes(db,owner).get(key)
         current=old["revision"] if old else 0
         if type(revision) is not int or revision!=current: raise Conflict("stale route")
@@ -179,17 +182,22 @@ def correct(store,owner,turn,route,revision):
         db.execute("INSERT INTO rebuild_ace_labels VALUES(?,?,?,?,?,?,?,?)",(owner,turn,old+1,route,routes(db,owner)[route]["revision"] if route is not None else None,"human",None,time.time()))
         return {"turn":turn,"route":route,"revision":old+1}
 
-def _labels(db,owner):
+def _labels(db,owner,*,training=False):
+    # Keep private samples and their source receipts in their original accounts.
+    # Only the server's local training/evaluation code can use the pooled rows.
+    shared=shared_policy.configured(db)
+    scope=None if training and shared is not None and owner==shared else owner
     return db.execute("""SELECT l.*,t.prompt,t.event FROM rebuild_ace_labels l
         JOIN rebuild_turns t ON t.id=l.turn JOIN rebuild_sessions s ON s.id=t.session
-        LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE l.owner=? AND s.owner=?
+        LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE l.owner=s.owner AND (? IS NULL OR l.owner=?)
         AND o.deleted_at IS NULL AND t.state='done'
         AND l.revision=(SELECT max(x.revision) FROM rebuild_ace_labels x WHERE x.owner=l.owner AND x.turn=l.turn)
-        ORDER BY t.event DESC LIMIT ?""",(owner,owner,MAX_SAMPLES)).fetchall()
+        ORDER BY t.event DESC LIMIT ?""",(scope,scope,MAX_SAMPLES)).fetchall()
 
 def _increment(store,owner,automatic):
     # A selected valid model is the base. Never rebuild it from zero on auto updates.
     with store.transaction() as db:
+        owner=shared_policy.owner(db,owner)
         active=db.execute("""SELECT m.version,m.parameters,m.metrics FROM rebuild_ace_models m
             JOIN rebuild_ace_active a ON a.owner=m.owner AND a.version=m.version WHERE m.owner=?""",(owner,)).fetchone()
         if active is None: return None
@@ -210,7 +218,7 @@ def _increment(store,owner,automatic):
         current=routes(db,owner)
         sources=[list(x) for x in prior["sources"]]
         seen={tuple(x) for x in sources+prior.get("evaluated_sources",[])+prior.get("seen_sources",[])}
-        rows=[r for r in reversed(_labels(db,owner)) if r["origin"] in ("human","teacher_context")
+        rows=[r for r in reversed(_labels(db,owner,training=True)) if r["origin"] in ("human","teacher_context")
               and r["route"] in current and r["route_revision"]==current[r["route"]]["revision"]
               and route_kind(current[r["route"]]["steps"]) and (r["turn"],r["revision"]) not in seen]
         if not rows:
@@ -243,8 +251,9 @@ def train(store,owner,*,automatic=False):
     incremental=_increment(store,owner,automatic)
     if incremental is not None: return incremental
     with store.transaction(write=False) as db:
+        owner=shared_policy.owner(db,owner)
         labels=routes(db,owner)
-        rows=[dict(r) for r in reversed(_labels(db,owner)) if r["route"] in labels and r["route_revision"]==labels[r["route"]]["revision"]]
+        rows=[dict(r) for r in reversed(_labels(db,owner,training=True)) if r["route"] in labels and r["route_revision"]==labels[r["route"]]["revision"]]
         generation=db.execute("SELECT max(version) FROM rebuild_ace_models WHERE owner=?",(owner,)).fetchone()[0] or 0
     if len(rows)<12 or len({r["route"] for r in rows})<2:
         raise ValueError("need at least 12 labeled samples and two routes")
@@ -263,7 +272,7 @@ def train(store,owner,*,automatic=False):
         latest=db.execute("SELECT max(version) FROM rebuild_ace_models WHERE owner=?",(owner,)).fetchone()[0] or 0
         if latest!=generation: raise Conflict("training version changed")
         # Reject if data/route definitions changed while training.
-        if routes(db,owner)!=labels or [(r["turn"],r["revision"]) for r in reversed(_labels(db,owner)) if r["route"] in labels and r["route_revision"]==labels[r["route"]]["revision"]]!=[(r["turn"],r["revision"]) for r in rows]:
+        if routes(db,owner)!=labels or [(r["turn"],r["revision"]) for r in reversed(_labels(db,owner,training=True)) if r["route"] in labels and r["route_revision"]==labels[r["route"]]["revision"]]!=[(r["turn"],r["revision"]) for r in rows]:
             raise Conflict("training data changed")
         db.execute("INSERT INTO rebuild_ace_models VALUES(?,?,?,?,?)",(owner,generation+1,json.dumps(weights),json.dumps(metrics),time.time()))
         old=db.execute("""SELECT m.metrics FROM rebuild_ace_models m JOIN rebuild_ace_active a
@@ -313,6 +322,7 @@ def import_policy(store,owner,package):
         elif type(v) is not int or not 0<=v<=1000000000: raise ValueError("invalid reported count")
         reported[k]=v
     with store.transaction() as db:
+        owner=shared_policy.owner(db,owner)
         current=routes(db,owner)
         for k,definition in definitions.items():
             if k not in current or not isinstance(definition,dict) or type(definition.get("revision")) is not int or definition["revision"]!=current[k]["revision"] or definition.get("steps")!=current[k]["steps"]:
@@ -331,6 +341,7 @@ def evaluate_import(store,owner,version):
     """
     if type(version) is not int or version<1: raise ValueError("invalid version")
     with store.transaction() as db:
+        owner=shared_policy.owner(db,owner)
         row=db.execute("SELECT parameters,metrics FROM rebuild_ace_models WHERE owner=? AND version=?",(owner,version)).fetchone()
         if row is None: raise KeyError("unknown model")
         metrics=json.loads(row["metrics"])
@@ -340,7 +351,7 @@ def evaluate_import(store,owner,version):
         if not all(k in current and current[k]["revision"]==v for k,v in metrics["route_revisions"].items()):
             raise Conflict("route changed")
         weights=json.loads(row["parameters"])
-        rows=[r for r in reversed(_labels(db,owner)) if r["route"] in current and r["route_revision"]==current[r["route"]]["revision"]]
+        rows=[r for r in reversed(_labels(db,owner,training=True)) if r["route"] in current and r["route_revision"]==current[r["route"]]["revision"]]
         if not rows: raise ValueError("no local labels")
         counts=Counter(r["route"] for r in rows)
         agreement=sum(max(p,key=p.get)==r["route"] for r in rows for p in [scores(weights,policy_features(r["prompt"],metrics.get("feature_id",FEATURE_ID)))])/len(rows)
@@ -359,14 +370,20 @@ def _valid_model(db,owner,metrics):
     # Corrected or deleted training evidence invalidates the shadow candidate.
     # New samples alone do not invalidate existing parameters.
     for tid,revision in metrics["sources"]+metrics.get("evaluated_sources",[]):
-        if not _source(db,owner,tid): return False
-        latest=db.execute("SELECT max(revision) FROM rebuild_ace_labels WHERE owner=? AND turn=?",(owner,tid)).fetchone()[0]
+        source_owner=owner
+        if shared_policy.configured(db)==owner:
+            row=db.execute("SELECT s.owner FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session WHERE t.id=?",(tid,)).fetchone()
+            if row is None: return False
+            source_owner=row["owner"]
+        if not _source(db,source_owner,tid): return False
+        latest=db.execute("SELECT max(revision) FROM rebuild_ace_labels WHERE owner=? AND turn=?",(source_owner,tid)).fetchone()[0]
         if latest!=revision: return False
     return True
 
 def activate(store,owner,version):
     if type(version) is not int or version<1: raise ValueError("invalid version")
     with store.transaction() as db:
+        owner=shared_policy.owner(db,owner)
         row=db.execute("SELECT metrics FROM rebuild_ace_models WHERE owner=? AND version=?",(owner,version)).fetchone()
         if row is None: raise KeyError("unknown model")
         metrics=json.loads(row["metrics"])
@@ -380,6 +397,7 @@ def activate(store,owner,version):
 def deactivate(store,owner,version):
     if type(version) is not int or version<1: raise ValueError("invalid version")
     with store.transaction() as db:
+        owner=shared_policy.owner(db,owner)
         current=db.execute("SELECT version FROM rebuild_ace_active WHERE owner=?",(owner,)).fetchone()
         if current is not None and current["version"]!=version:
             raise Conflict("active version changed")
@@ -391,6 +409,7 @@ def delete_model(store,owner,version):
     """Remove parameters, retaining a tombstone so historical version IDs never get reused."""
     if type(version) is not int or version<1: raise ValueError("invalid version")
     with store.transaction() as db:
+        owner=shared_policy.owner(db,owner)
         row=db.execute("SELECT metrics FROM rebuild_ace_models WHERE owner=? AND version=?",(owner,version)).fetchone()
         if row is None: raise KeyError("unknown model")
         metrics=json.loads(row["metrics"])
@@ -406,6 +425,8 @@ def delete_model(store,owner,version):
     return {"version":version,"deleted":True}
 
 def predict(db,owner,turn,prompt):
+    actor=owner
+    owner=shared_policy.owner(db,owner)
     row=db.execute("""SELECT m.version,m.parameters,m.metrics FROM rebuild_ace_models m
         JOIN rebuild_ace_active a ON a.owner=m.owner AND a.version=m.version WHERE m.owner=?""",(owner,)).fetchone()
     valid=row and _valid_model(db,owner,json.loads(row["metrics"]))
@@ -420,14 +441,16 @@ def predict(db,owner,turn,prompt):
             m=json.loads(backup["metrics"])
             if m.get("feature_id",FEATURE_ID)!=FEATURE_ID or not _valid_model(db,owner,m): continue
             row=backup;metrics=m;valid=True;p=scores(json.loads(row["parameters"]),features(prompt));break
-    db.execute("INSERT OR IGNORE INTO rebuild_ace_predictions VALUES(?,?,?,?,?)",(owner,turn,row["version"] if valid else None,json.dumps(p),time.time()))
+    db.execute("INSERT OR IGNORE INTO rebuild_ace_predictions VALUES(?,?,?,?,?)",(actor,turn,row["version"] if valid else None,json.dumps(p),time.time()))
     return {"version":row["version"] if valid else None,"scores":p,"metrics":json.loads(row["metrics"]) if valid else {}}
 
 def view(store,owner):
     with store.transaction(write=False) as db:
         labels=_labels(db,owner)
+        policy=shared_policy.owner(db,owner)
+        training_labels=_labels(db,policy,training=True)
         versions=[{"version":r["version"],**{k:v for k,v in json.loads(r["metrics"]).items() if k not in ("sources","evaluated_sources","seen_sources")},"created":r["created"]} for r in db.execute(
-            "SELECT version,metrics,created FROM rebuild_ace_models WHERE owner=? AND json_extract(metrics,'$.deleted_at') IS NULL ORDER BY version DESC LIMIT 30",(owner,))]
+            "SELECT version,metrics,created FROM rebuild_ace_models WHERE owner=? AND json_extract(metrics,'$.deleted_at') IS NULL ORDER BY version DESC LIMIT 30",(policy,))]
         # All actual cognitive receipts, including failures, as observations rather than invented labels.
         calls=[dict(r) for r in db.execute("""SELECT c.slot,c.status,count(*) AS count
             FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq JOIN rebuild_sessions s ON s.id=t.session
@@ -437,7 +460,7 @@ def view(store,owner):
             """SELECT p.* FROM rebuild_ace_predictions p JOIN rebuild_turns t ON t.id=p.turn
             JOIN rebuild_sessions s ON s.id=t.session LEFT JOIN rebuild_session_options o ON o.session=s.id
             WHERE p.owner=? AND s.owner=? AND o.deleted_at IS NULL ORDER BY p.created DESC LIMIT 20""",(owner,owner))]
-        active=db.execute("SELECT version FROM rebuild_ace_active WHERE owner=?",(owner,)).fetchone()
+        active=db.execute("SELECT version FROM rebuild_ace_active WHERE owner=?",(policy,)).fetchone()
         advice=[dict(r) for r in db.execute("""SELECT a.slot,a.status,a.route,count(*) AS count FROM rebuild_ace_advice a
             JOIN rebuild_turns t ON t.event=a.event JOIN rebuild_sessions s ON s.id=t.session
             LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE a.owner=? AND s.owner=? AND o.deleted_at IS NULL
@@ -449,7 +472,7 @@ def view(store,owner):
         for p in predictions: p["dispatch"]=dispatches.get(p["turn"])
         config=settings(db,owner)
         return {"mode":config["mode"],"settings":config,"supported":{k:route_kind(v["steps"]) for k,v in routes(db,owner).items()},"advice":advice,"active_version":active["version"] if active else None,"capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
-                "sample_count":sum(r["route"] is not None for r in labels),"samples":[{k:r[k] for k in ("turn","prompt","revision","route","route_revision","origin","created")} for r in labels[:30]],
+                "shared_policy":shared_policy.configured(db) is not None,"private_sample_count":sum(r["route"] is not None for r in labels),"sample_count":sum(r["route"] is not None for r in training_labels),"samples":[{k:r[k] for k in ("turn","prompt","revision","route","route_revision","origin","created")} for r in labels[:30]],
                 "versions":versions,"predictions":predictions}
 
 TEACHING_PROTOCOL = (
@@ -515,12 +538,14 @@ def route_kind(steps):
     return EXECUTABLE.get(tuple(steps))
 
 def settings(db,owner):
+    owner=shared_policy.owner(db,owner)
     row=db.execute("SELECT mode,forced,auto_train FROM rebuild_ace_settings WHERE owner=?",(owner,)).fetchone()
     return {"mode":row["mode"],"forced":row["forced"],"auto_train":bool(row["auto_train"])} if row else {"mode":"auto","forced":None,"auto_train":True}
 
 def save_settings(store,owner,mode,forced,auto_train):
     if mode not in ("auto","shadow","manual") or type(auto_train) is not bool: raise ValueError("invalid ACE settings")
     with store.transaction() as db:
+        owner=shared_policy.owner(db,owner)
         if mode=="manual":
             item=routes(db,owner).get(forced) if isinstance(forced,str) else None
             if not item or not route_kind(item["steps"]): raise ValueError("route is not executable")
@@ -568,6 +593,7 @@ def choose_dispatch(db,owner,turn,prediction,*,cognition_available):
 def maybe_train(store,owner):
     # Active policies learn once per eligible new label, including a single label.
     with store.transaction(write=False) as db:
+        owner=shared_policy.owner(db,owner)
         if not settings(db,owner)["auto_train"]: return None
         active=db.execute("SELECT version FROM rebuild_ace_active WHERE owner=?",(owner,)).fetchone()
     if active: return train(store,owner,automatic=True)
