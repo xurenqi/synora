@@ -12,10 +12,11 @@ from synora.runtime import CompatibleProvider
 from .chat import Chat, make_app
 from .model_config import ModelConfig
 from .mcp_lookup import configured_tools
+from .invites import InviteList
 
 
 class AccessAuth:
-    def __init__(self, issuer, audience, owner_email, *, key_client=None, guest_emails=()):
+    def __init__(self, issuer, audience, owner_email, *, key_client=None, guest_emails=(), invites=None):
         if not re.fullmatch(r"https://[a-z0-9-]+\.cloudflareaccess\.com",issuer):
             raise ValueError("invalid Access issuer")
         if not re.fullmatch(r"[a-f0-9]{64}",audience):
@@ -28,6 +29,7 @@ class AccessAuth:
         self.guests=frozenset(email.strip().casefold() for email in guest_emails if isinstance(email,str) and email.strip())
         if any('@' not in email for email in self.guests):
             raise ValueError('invalid guest email')
+        self.invites=invites
         self.keys=key_client if key_client is not None else jwt.PyJWKClient(
             issuer+"/cdn-cgi/access/certs",cache_jwk_set=True,lifespan=300,timeout=5)
 
@@ -52,7 +54,7 @@ class AccessAuth:
             if claims.get("type")!="app" or not isinstance(email,str) or not isinstance(subject,str) or not subject:
                 return None
             normalized=email.casefold()
-            if normalized!=self.owner and normalized not in self.guests:
+            if normalized!=self.owner and not (self.invites.allows(normalized) if self.invites is not None else normalized in self.guests):
                 return None
             return subject,normalized==self.owner
         except Exception:
@@ -86,7 +88,7 @@ def create_app():
     u=urlsplit(origin)
     if u.scheme!="https" or not u.hostname or u.username or u.password or u.path or u.query or u.fragment:
         raise ValueError("HTTPS origin required")
-    identity=AccessAuth(env["SYNORA_ACCESS_ISSUER"],env["SYNORA_ACCESS_AUDIENCE"],env["SYNORA_OWNER_EMAIL"],
-        guest_emails=env.get("SYNORA_GUEST_EMAILS","").split(","))
+    invites=InviteList(env["SYNORA_DATA_DIR"],env["SYNORA_OWNER_EMAIL"],env.get("SYNORA_GUEST_EMAILS","").split(","))
+    identity=AccessAuth(env["SYNORA_ACCESS_ISSUER"],env["SYNORA_ACCESS_AUDIENCE"],env["SYNORA_OWNER_EMAIL"],invites=invites)
     settings=ModelConfig(env["SYNORA_DATA_DIR"],configured_providers(env),qwen_endpoint)
-    return make_app(Chat(env["SYNORA_DATA_DIR"],settings.providers(),independent_environment=True,automatic_feedback=True,cognitive_tools=configured_tools(env)),identity,origin,settings,verified_principal=identity.authenticate)
+    return make_app(Chat(env["SYNORA_DATA_DIR"],settings.providers(),independent_environment=True,automatic_feedback=True,cognitive_tools=configured_tools(env)),identity,origin,settings,verified_principal=identity.authenticate,invites=invites)
