@@ -344,7 +344,7 @@ function observation(turn,session){const el=document.createElement('details');el
 function bubble(who,content,cls,meta={}){
  const d=document.createElement('div');d.className='bubble '+cls;const s=document.createElement('small');s.textContent=who+(meta.created?' · '+shortStamp(meta.created):'');d.append(s);
  if(meta.quote)d.append(quoteBox(meta.quote));
- if(meta.observe&&adminView)d.append(observation(meta.observe,current));
+ if(meta.observe&&canManage)d.append(observation(meta.observe,current));
  const body=document.createElement('div');body.className='message-body';body.textContent=content??'';d.append(body);
  if(meta.turn&&meta.role){const m={turn:meta.turn,role:meta.role,author:who,body:content??''};visibleMessages.push(m);
  const actions=document.createElement('div');actions.className='message-actions';
