@@ -600,11 +600,12 @@ function renderACE(host){
  const head=el('div','aco-head');head.append(el('h3','','自适应认知编排器'),el('span','aco-badge',modeNames[x.mode]||x.mode));hero.append(head);
  hero.append(el('p','',current?'已选择策略 v'+current.version+'。自动模式按预测选路，不再要求本地评估达标。':'尚未选择训练策略。自动模式默认直接交流 A；手动模式仍可验证已注册路线。'));
  const metrics=el('div','aco-metrics');
- for(const [value,label] of [[x.sample_count,'有效学习样本'],[current?'v'+current.version:'—','当前策略版本'],[Object.values(x.supported).filter(Boolean).length,'可执行路线']]){
+ for(const [value,label] of [[x.sample_count,x.shared_policy?'全局学习样本':'有效学习样本'],[current?'v'+current.version:'—','当前策略版本'],[Object.values(x.supported).filter(Boolean).length,'可执行路线']]){
   const m=el('div','aco-metric');m.append(el('strong','',String(value)),el('small','',label));metrics.append(m);
  }
  hero.append(metrics);root.append(hero,message);
- const running=section('运行方式','选择 ACO 如何参与处理下一条消息。');
+ if(x.shared_policy)hero.append(el('p','aco-note','所有账号共享调度参数、学习与路线设置；仅展示当前账号的私人样本与运行详情。'));
+ const running=section('运行方式',x.shared_policy?'设置全局 ACO 如何处理所有账号的新消息。':'选择 ACO 如何参与处理下一条消息。');
  const mode=el('select');for(const [k,n] of Object.entries(modeNames))mode.append(new Option(n,k));mode.value=x.mode;field(running,'调度模式',mode);
  const modeHint=el('p','aco-note',modeInfo[mode.value]);running.append(modeHint);
  const forced=el('select');for(const k of Object.keys(x.routes))if(x.supported[k])forced.append(new Option(routeName(k),k));forced.value=x.settings.forced||forced.options[0]?.value||'';
@@ -675,7 +676,7 @@ function renderACE(host){
  const advice=(x.advice||[]).map(c=>c.slot.replace('rebuild-cognition-','')+' · '+(c.route||c.status)+'：'+c.count).join('\n');
  cognitionCard(records,'认知教学建议',advice||'暂无教学记录。');
  for(const p of x.predictions.slice(0,10)){const parts=Object.entries(p.scores).sort((a,b)=>b[1]-a[1]).map(([k,v])=>routeName(k)+' '+(v*100).toFixed(1)+'%');cognitionCard(records,'预测 '+p.turn.slice(0,8),(parts.join('\n')||'没有有效预测')+(p.dispatch?'\n实际选路：'+routeName(p.dispatch.route)+' · '+aceReason(p.dispatch.reason):''));}
- const samples=details(advanced,'samples','学习样本与人工修正','近期 '+x.samples.length+' 条');
+ const samples=details(advanced,'samples','学习样本与人工修正',x.shared_policy?'本人近期 '+x.samples.length+' 条':'近期 '+x.samples.length+' 条');
  if(!x.samples.length)samples.append(el('p','','暂无学习样本。'));
  for(const sample of x.samples){const item=el('div','cognition-card');item.append(el('strong','',(sample.origin!=='human'?'认知教学':'人工修正')+' · '+(sample.route?routeName(sample.route):'已停用')),el('p','',sample.prompt));
  const sel=el('select');sel.append(new Option('停用样本',''));for(const k of Object.keys(x.routes))sel.append(new Option(routeName(k),k));sel.value=sample.route||'';field(item,'正确路线',sel);item.append(btn('保存样本修正',()=>act('/api/ace/correct',{turn:sample.turn,route:sel.value||null,revision:sample.revision},'样本已修正。')));samples.append(item);}
