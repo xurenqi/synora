@@ -105,6 +105,13 @@ def _event(store, owner, event, topic, payload):
     with store.transaction() as db:
         return store._event(db,topic,{"chat_event":event,**payload},owner)
 
+def _diagnostic(store,owner,event,topic,payload):
+    # An optional diagnostic must not suppress the chat response.
+    try:
+        _event(store,owner,event,topic,payload)
+    except Exception:
+        pass
+
 def memory_search(store, owner, query):
     """Literal, owner-scoped read only. No unrestricted database access."""
     if not isinstance(query,str) or not 1<=len(query.strip())<=100:
@@ -443,6 +450,8 @@ def _context_messages(messages,context,*,final=False,preflight=False):
     data={k:v for k,v in context.items() if k in ("evidence","lookup","additional_lookups","followup_status","history_scope","review_draft") and v}
     if not any(k in data for k in ("evidence","lookup","additional_lookups","review_draft")):
         return messages
+    if "followup_status" in data:
+        data.setdefault("additional_lookups",[])
     if data.get("lookup")==FAIL:
         data["lookup_status"]="未取得可靠资料"
         data["evidence_status"]="未取得可靠资料，不能把当前可见窗口当作完整历史。"
@@ -481,7 +490,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         if output is not None: return output,False
         # Explicit internal envelope is never shown; reuse the already billed
         # initial generation in the established bounded query path.
-        _event(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"explicit_internal_output"})
+        _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"explicit_internal_output"})
         return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts,first=first)
     recent=_recent(messages)
     if kind=="preflight":
@@ -492,25 +501,29 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         except Exception:
             p=None
         if p is None:
-            _event(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"preflight_unavailable"})
+            _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"preflight_unavailable"})
             p={"context":"","need":"","lookup_unavailable":True}
         history=p.get("history_lookup")
         clock=p.get("time_lookup")
-        if clock is not None:
-            lookup=local_time_lookup(runtime.store,owner,event,clock)
-        elif history is not None:
-            lookup=local_history_lookup(runtime.store,owner,event,history)
-        elif p["need"] and not p.get("lookup_unavailable"):
-            lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts)
-        else:
-            lookup=FAIL if p.get("lookup_unavailable") else ""
-        # Only independently sourced evidence crosses the task boundary.
-        combined={"evidence":source_evidence(p.get("evidence"),known_context,messages),
-                  "lookup":lookup,"history_scope":(known_context or {}).get("history_scope")}
-        if history is not None and isinstance(lookup,dict) and p.get("continue_lookup"):
-            extra,status=await continue_history(runtime,owner,event,prompt,messages,p,lookup,history,selector=selector)
-            combined["additional_lookups"]=extra
-            combined["followup_status"]=status
+        try:
+            if clock is not None:
+                lookup=local_time_lookup(runtime.store,owner,event,clock)
+            elif history is not None:
+                lookup=local_history_lookup(runtime.store,owner,event,history)
+            elif p["need"] and not p.get("lookup_unavailable"):
+                lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts)
+            else:
+                lookup=FAIL if p.get("lookup_unavailable") else ""
+            # Only independently sourced evidence crosses the task boundary.
+            combined={"evidence":source_evidence(p.get("evidence"),known_context,messages),
+                      "lookup":lookup,"history_scope":(known_context or {}).get("history_scope")}
+            if history is not None and isinstance(lookup,dict) and p.get("continue_lookup"):
+                extra,status=await continue_history(runtime,owner,event,prompt,messages,p,lookup,history,selector=selector)
+                combined["additional_lookups"]=extra
+                combined["followup_status"]=status
+        except Exception:
+            _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"evidence_unavailable"})
+            combined={"lookup":FAIL,"history_scope":(known_context or {}).get("history_scope")}
         first=await runtime.respond(provider,_context_messages(messages,combined,final=True,preflight=True),event_seq=event,slot="rebuild-chat")
         # Ordinary preflight stays at two model calls; optional bounded
         # history exploration preserves all evidence and generates only once.
@@ -525,12 +538,18 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         except Exception:
             p=None
         if p is None:
-            _event(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"judgment_unavailable"})
+            _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"judgment_unavailable"})
             return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts,first=first)
         if p["decision"]=="pass":
             return p["reply"],False
-        lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts) if p["need"] else ""
-        evidence=source_evidence(p.get("evidence"),known_context,messages)
+        try:
+            lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,recent,selector=selector,prompts=prompts) if p["need"] else ""
+            evidence=source_evidence(p.get("evidence"),known_context,messages)
+        except Exception:
+            _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"review_evidence_unavailable"})
+            output=_direct_public(first.text)
+            if output is not None: return output,False
+            return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts,first=first)
         return await _regenerate(runtime,owner,event,provider,messages,prompt,{"evidence":evidence,
             "lookup":lookup,"review_draft":first.text[:16000]},selector,prompts),bool(p["need"])
     raise ValueError("unsupported execution plan")
