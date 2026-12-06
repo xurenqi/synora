@@ -505,7 +505,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
             start(status,[("Content-Type","text/html; charset=utf-8" if html else "application/json; charset=utf-8"),
                 ("Content-Length",str(len(data))),("Cache-Control","no-store"),
                 ("X-Content-Type-Options","nosniff"),("Referrer-Policy","no-referrer"),
-                ("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")])
+                ("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")])
             return [data]
         # Legacy owner-only hosts supply a trusted identity callback. The production
         # Access host supplies a verified subject AND role from its signed token.
