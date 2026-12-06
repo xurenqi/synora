@@ -204,7 +204,9 @@ body[data-view="admin"] .message-actions{display:none}
 body[data-view="admin"] #messages{padding-top:20px}
 body[data-view="admin"] .composer{padding-top:0}
 @media(max-width:650px){.admin-dashboard{padding:16px 16px 14px}.admin-dashboard h1{font-size:19px}.admin-modules{gap:8px}.admin-modules button{padding:10px 11px;min-height:70px}.admin-dashboard p{font-size:12px;margin-bottom:12px}}
-</style></head><body><header><strong id="brand">Synora</strong><div style="display:flex;gap:8px"><button id="admin-entry" class="admin-entry">后台</button><button id="toggle" aria-label="会话列表">会话</button></div></header><div class="layout"><aside id="sidebar"><button class="primary" id="new" style="width:100%">＋ 新对话</button><h2>最近会话</h2><div id="sessions"></div><details id="deleted-list" hidden><summary>最近删除</summary><div id="deleted-items"></div></details></aside><main><section class="admin-dashboard admin-only" aria-label="管理员设置"><h1>管理后台</h1><p>仅限管理员 · 认知、模型与运行记录</p><div class="admin-modules"><button id="admin-cognition"><strong>认知管理</strong><small>记忆、提示词与 ACO</small></button><button id="settings"><strong>模型设置</strong><small>模型与 API</small></button><button id="state-open"><strong>状态空间</strong><small>环境状态及历史版本</small></button><button id="feedback"><strong>自动认知</strong><small>共享判断与反馈记录</small></button><button id="admin-invites"><strong>用户管理</strong><small>邀请邮箱、撤销访问</small></button></div></section><div class="bar"><strong id="title">聊天</strong><div style="display:flex;align-items:center;gap:6px;min-width:0"><select id="provider" aria-label="模型" style="max-width:140px"></select></div></div><div id="messages" aria-live="polite"></div><div class="composer"><div id="status" role="status"></div><div id="share-toolbar" hidden><span id="share-count">已选 0 条</span><button id="share-export" type="button">分享所选</button><button id="share-cancel" type="button">取消</button></div><div id="reply-draft" hidden><span id="reply-text"></span><button id="reply-cancel" type="button">×</button></div><label id="web-consent" hidden style="display:none;max-width:820px;margin:0 auto 5px;font-size:12px;color:var(--muted)"><input type="checkbox" id="web-allowed"> 本轮允许查询已配置的公开网络来源（必要搜索词将发送至外部服务，请勿含私人信息）</label><form id="form"><textarea id="text" rows="3" aria-label="消息" placeholder="说点什么…" maxlength="8000"></textarea><div class="composer-tools"><span class="composer-hint" id="composer-hint">Enter 发送 · Shift + Enter 换行</span><span id="draft-count" aria-label="字数"></span><button id="send" class="primary" type="submit" disabled>发送</button></div></form></div></main></div>
+#followup-queue[hidden]{display:none!important}#followup-queue{max-width:820px;margin:0 auto 6px;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:#f8f7fb;font-size:12px;max-height:132px;overflow:auto}
+.queue-row{display:flex;align-items:center;gap:5px;margin:3px 0}.queue-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.queue-row button{min-width:0;min-height:28px;padding:4px 7px;font-size:12px}.queue-heading{font-weight:600;color:var(--muted)}
+</style></head><body><header><strong id="brand">Synora</strong><div style="display:flex;gap:8px"><button id="admin-entry" class="admin-entry">后台</button><button id="toggle" aria-label="会话列表">会话</button></div></header><div class="layout"><aside id="sidebar"><button class="primary" id="new" style="width:100%">＋ 新对话</button><h2>最近会话</h2><div id="sessions"></div><details id="deleted-list" hidden><summary>最近删除</summary><div id="deleted-items"></div></details></aside><main><section class="admin-dashboard admin-only" aria-label="管理员设置"><h1>管理后台</h1><p>仅限管理员 · 认知、模型与运行记录</p><div class="admin-modules"><button id="admin-cognition"><strong>认知管理</strong><small>记忆、提示词与 ACO</small></button><button id="settings"><strong>模型设置</strong><small>模型与 API</small></button><button id="state-open"><strong>状态空间</strong><small>环境状态及历史版本</small></button><button id="feedback"><strong>自动认知</strong><small>共享判断与反馈记录</small></button><button id="admin-invites"><strong>用户管理</strong><small>邀请邮箱、撤销访问</small></button></div></section><div class="bar"><strong id="title">聊天</strong><div style="display:flex;align-items:center;gap:6px;min-width:0"><select id="provider" aria-label="模型" style="max-width:140px"></select></div></div><div id="messages" aria-live="polite"></div><div class="composer"><div id="status" role="status"></div><section id="followup-queue" hidden aria-label="追问队列"></section><div id="share-toolbar" hidden><span id="share-count">已选 0 条</span><button id="share-export" type="button">分享所选</button><button id="share-cancel" type="button">取消</button></div><div id="reply-draft" hidden><span id="reply-text"></span><button id="reply-cancel" type="button">×</button></div><label id="web-consent" hidden style="display:none;max-width:820px;margin:0 auto 5px;font-size:12px;color:var(--muted)"><input type="checkbox" id="web-allowed"> 本会话允许联网，关闭前持续有效（必要搜索词将发送至外部服务，请勿含私人信息）</label><form id="form"><textarea id="text" rows="3" aria-label="消息" placeholder="说点什么…" maxlength="8000"></textarea><div class="composer-tools"><span class="composer-hint" id="composer-hint">Enter 发送 · Shift + Enter 换行</span><span id="draft-count" aria-label="字数"></span><button id="send" class="primary" type="submit" disabled>发送</button></div></form></div></main></div>
 <dialog id="invite-dialog"><h2>用户管理</h2><small>管理员身份固定；邀请用户仅能使用自己的聊天空间。撤销不删除聊天记录。</small><form id="invite-form"><label for="invite-email">朋友的邮箱</label><input id="invite-email" type="email" maxlength="254" autocomplete="off" required placeholder="name@example.com"><footer><button type="submit" class="primary">添加白名单</button></footer></form><div id="invite-list"></div><p id="invite-sync-state"></p><details><summary>Cloudflare 自动同步设置</summary><p><small>只需配置一次限定本应用 Access 策略编辑权限的 API Token。未配置时，需另外在 Cloudflare 的邮箱名单中添加朋友。</small></p><form id="invite-token-form"><label for="invite-token">Cloudflare API Token（不回显）</label><input id="invite-token" type="password" autocomplete="new-password" maxlength="512" required placeholder="一次性配置专用令牌"><footer><button type="submit">保存并同步</button></footer></form><button id="invite-sync" type="button">重新同步</button></details><p id="invite-status" role="status"></p><footer><button id="invite-close">关闭</button></footer></dialog>
 <dialog id="config"><h2>模型设置</h2><small>连接你的模型服务。密钥仅在保存时提交，不会回显。</small><form id="config-form"><label for="config-provider">供应商</label><select id="config-provider"><option>DeepSeek</option></select><label><input type="checkbox" id="config-enabled" checked> 启用</label><label for="config-model">模型 ID</label><input id="config-model" maxlength="128" autocomplete="off" placeholder="供应商实际模型 ID"><div id="config-custom-endpoint"><label for="config-endpoint">自定义 Chat Completions 地址</label><input id="config-endpoint" type="url" autocomplete="off" maxlength="300" placeholder="https://.../compatible-mode/v1/chat/completions"></div><label for="config-key">API 密钥</label><input id="config-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="首次配置请填写"><p id="config-status" role="status"></p><footer><button type="button" id="config-close">关闭</button><button class="primary" type="submit">保存</button></footer></form></dialog>
 <dialog id="cognition-dialog"><h2>认知管理</h2><small>手动认知与自动认知并存，历史证据不改写。保存后用于后续交流，不额外调用模型。</small><div id="cognition-tabs" class="cognition-tabs"></div><div id="cognition-body"></div><p id="cognition-status" role="status"></p><footer><button id="cognition-close">关闭</button></footer></dialog>
@@ -216,6 +218,26 @@ body[data-view="admin"] .composer{padding-top:0}
 <dialog id="export-dialog"><h2 id="export-heading">保存到本地</h2><small id="export-description">默认仅包含聊天正文。</small><label>格式 <select id="export-format"><option value="md">Markdown (.md)</option><option value="txt">纯文本 (.txt)</option><option value="json">JSON (.json)</option></select></label><label class="admin-only"><input id="export-details" type="checkbox">包含运行详情和认知记录（私人资料）</label><textarea id="export-preview" readonly aria-label="导出预览"></textarea><p id="export-status" role="status"></p><footer><button id="export-cancel">关闭</button><button id="export-save" class="primary">下载</button></footer></dialog>
 <script>
 const $=id=>document.getElementById(id);let current=null, busy=false, sessions=[], lastDone=null;
+const QUEUE_LIMIT=8;
+let followups=[],queuePaused=false,recovery=null;
+const webPrefs=new Map();
+function composerLocked(){return busy||followups.length>0||recovery!==null;}
+function webPermission(){return !$('web-consent').hidden&&$('web-allowed').checked;}
+function rememberWeb(session,enabled){
+ if(!session)return;
+ webPrefs.set(session,enabled);
+ try{sessionStorage.setItem('synora:web:'+session,enabled?'1':'0');}catch{}
+}
+function restoreWeb(session){
+ let enabled=webPrefs.get(session);
+ if(enabled===undefined){try{enabled=sessionStorage.getItem('synora:web:'+session)==='1';}catch{enabled=false;}}
+ $('web-allowed').checked=!!session&&!$('web-consent').hidden&&enabled===true;
+}
+$('web-allowed').onchange=()=>{
+ const enabled=webPermission();rememberWeb(current,enabled);
+ if(!enabled)for(const item of followups)item.web_allowed=false;
+ renderQueue();
+};
 const canManage=document.body.dataset.admin==='true',adminView=canManage&&document.body.dataset.view==='admin';
 $('admin-entry').textContent=adminView?'返回聊天':'后台';
 $('admin-entry').onclick=()=>{location.href=adminView?'/':'/admin';};
@@ -248,7 +270,12 @@ $('invite-dialog').addEventListener('close',()=>{$('invite-token').value='';});
 async function api(path,body){const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const data=await r.json();if(!r.ok)throw Error(data.error||'请求失败');return data;}
 function status(text){$('status').textContent=text;}
 function emptyState(){const box=document.createElement("div");box.className="empty";const title=document.createElement("strong");title.textContent=current?"开始聊天":"欢迎来到 Synora";const p=document.createElement("p");p.textContent=adminView?"选择已有会话查看运行记录。":$("provider").value?(current?"发送第一条消息吧。":"创建一个对话，开始聊天。"):"暂时没有可用模型，请联系管理员。";box.append(title,p);if(adminView){$("messages").append(box);return;}const b=document.createElement("button");b.className="primary";b.textContent=$("provider").value?"新对话":"连接模型";b.onclick=()=>{if($("provider").value)$("new").click();else if(canManage)location.href="/admin";};if((!current&&$("provider").value)||(!$("provider").value&&canManage))box.append(b);$("messages").append(box);}
-function controls(){$('send').disabled=busy||!current||!$('provider').value||!$('text').value.trim();$('new').disabled=busy;$('feedback').disabled=busy;}
+function controls(){
+ $('send').disabled=adminView||!current||!$('provider').value||!$('text').value.trim()||followups.length>=QUEUE_LIMIT;
+ $('send').textContent=busy||queuePaused||followups.length?'排队':'发送';
+ $('new').disabled=composerLocked();$('feedback').disabled=composerLocked();
+ $('web-allowed').disabled=!current;
+}
 
 const input=$('text');
 function resizeInput(){
@@ -265,8 +292,7 @@ function resizeInput(){
  if(atBottom)messages.scrollTop=messages.scrollHeight;
  controls();
 }
-let draftRevision=0;
-input.addEventListener('input',()=>{draftRevision++;resizeInput();});
+input.addEventListener('input',resizeInput);
 input.addEventListener('keydown',e=>{
  if(e.isComposing||e.keyCode===229)return;
  if(e.key==='Enter'&&!e.shiftKey&&(e.ctrlKey||e.metaKey||(!matchMedia('(pointer:coarse)').matches&&!e.altKey))){
@@ -376,7 +402,7 @@ async function history(){
  $('messages').replaceChildren();visibleMessages=[];if(!rows.length)emptyState();
  for(const r of rows){bubble('我',r.prompt,'user',{turn:r.id,role:'user',created:r.created,quote:r.quote});
  const b=r.state==='done'?bubble(r.provider,r.answer,'ai',{turn:r.id,role:'ai',observe:r.id}):bubble('状态',r.state==='pending'?'处理中或待核实':'未确认结果；未自动重发','ai',{observe:r.id});b.dataset.turn=r.id;if(openTurns.has(r.id)&&b.querySelector('details'))b.querySelector('details').open=true;}
- shareCount();$('messages').scrollTop=$('messages').scrollHeight;
+ shareCount();$('messages').scrollTop=$('messages').scrollHeight;return rows;
 }
 async function liveObservation(session,turn,panel,bubbleNode,epoch,onConfirmed){
  while(epoch===liveEpoch&&current===session){
@@ -403,7 +429,7 @@ function sessionIcon(name){
 }
 function closeSessionMenu(){$('session-menu').hidden=true;menuSession=null;}
 async function updateSession(s,action,value){
- if(busy)return;
+ if(composerLocked())return;
  try{
   const x=await api('/api/sessions/update',{session:s.id,action,value});
   sessions=x.sessions;deletedSessions=x.deleted_sessions||[];
@@ -413,7 +439,7 @@ async function updateSession(s,action,value){
  }catch(e){status(e.message);}
 }
 function showSessionMenu(s,anchor){
- if(busy)return;
+ if(composerLocked())return;
  if(menuSession===s.id&&!$('session-menu').hidden){closeSessionMenu();return;}
  const menu=$('session-menu');menu.replaceChildren();menuSession=s.id;
  const item=(icon,label,fn,danger=false)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{closeSessionMenu();fn();};b.prepend(sessionIcon(icon));b.setAttribute('role','menuitem');if(danger)b.classList.add('danger');menu.append(b);};
@@ -466,7 +492,7 @@ function draw(){
  closeSessionMenu();$('sessions').replaceChildren();
  for(const s of sessions){
   const row=document.createElement('div');row.className='session-row'+(s.id===current?' active':'');
-  const b=smallButton(s.title,()=>{if(!busy)selectSession(s.id).catch(e=>status(e.message));});b.className='session-title';b.title=s.title;
+  const b=smallButton(s.title,()=>{if(!composerLocked())selectSession(s.id).catch(e=>status(e.message));});b.className='session-title';b.title=s.title;
   if(s.pinned_at){const pin=document.createElement('span');pin.className='session-pin';pin.title='已置顶';pin.append(sessionIcon('pin'));row.append(pin);}
   const more=smallButton('···',()=>showSessionMenu(s,more));more.className='session-menu-button';more.title='更多';more.setAttribute('aria-label',s.title+' 的更多操作');more.setAttribute('aria-haspopup','menu');
   row.append(b,more);$('sessions').append(row);
@@ -474,30 +500,82 @@ function draw(){
  $('deleted-list').hidden=!deletedSessions.length;$('deleted-items').replaceChildren();
  for(const s of deletedSessions){const row=document.createElement('div');row.className='deleted-row';const name=document.createElement('span');name.textContent=s.title;name.title=s.title;row.append(name,smallButton('恢复',()=>updateSession(s,'restore',true)));$('deleted-items').append(row);}
 }
-async function selectSession(id){clearQuote();clearShare();current=id;lastDone=null;$('title').textContent=sessions.find(s=>s.id===id)?.title||'新对话';$('sidebar').classList.remove('open');draw();controls();await history();}
-async function load(){const x=await api('/api/sessions');$('web-consent').hidden=!x.web_available;$('web-consent').style.display=x.web_available?'block':'none';if(!x.web_available)$('web-allowed').checked=false;sessions=x.sessions;deletedSessions=x.deleted_sessions||[];let prev=$('provider').value;$('provider').replaceChildren();for(const name of x.providers){let o=document.createElement('option');o.value=name;o.textContent=name;$('provider').append(o);}if(x.providers.includes(prev))$('provider').value=prev;draw();controls();if(!current&&sessions.length)await selectSession(sessions[0].id);else if(!current){$('messages').replaceChildren();emptyState();}}
+async function selectSession(id){if(composerLocked())return;clearQuote();clearShare();current=id;restoreWeb(id);lastDone=null;$('title').textContent=sessions.find(s=>s.id===id)?.title||'新对话';$('sidebar').classList.remove('open');draw();controls();await history();}
+async function load(){const x=await api('/api/sessions');$('web-consent').hidden=!x.web_available;$('web-consent').style.display=x.web_available?'block':'none';if(!x.web_available){$('web-allowed').checked=false;for(const item of followups)item.web_allowed=false;}else restoreWeb(current);sessions=x.sessions;deletedSessions=x.deleted_sessions||[];let prev=$('provider').value;$('provider').replaceChildren();for(const name of x.providers){let o=document.createElement('option');o.value=name;o.textContent=name;$('provider').append(o);}if(x.providers.includes(prev))$('provider').value=prev;draw();controls();if(!current&&sessions.length)await selectSession(sessions[0].id);else if(!current){$('messages').replaceChildren();emptyState();}}
 $('toggle').onclick=()=>$('sidebar').classList.toggle('open');
 $('provider').onchange=controls;
-$('new').onclick=async()=>{if(busy)return;try{let x=await api('/api/sessions',{title:'新对话'});await load();await selectSession(x.id);}catch(e){status(e.message);}};
-$('form').onsubmit=async e=>{
- e.preventDefault();if(adminView||busy||!current||!$('text').value.trim())return;
- busy=true;controls();const text=$('text').value;const id=crypto.randomUUID().replaceAll('-','');const session=current,provider=$('provider').value,reply_to=quoteDraft,submittedRevision=draftRevision;
- let confirmed=false;
- function clearSentDraft(){if(confirmed)return;confirmed=true;if(current===session&&draftRevision===submittedRevision&&input.value===text){input.value='';resizeInput();}}
- const q=reply_to?visibleMessages.find(m=>messageKey(m)===reply_to.turn+':'+reply_to.role):null;
+$('new').onclick=async()=>{if(composerLocked())return;try{let x=await api('/api/sessions',{title:'新对话'});await load();await selectSession(x.id);}catch(e){status(e.message);}};
+// Page-local FIFO. Only one POST may be in flight. The server's existing
+// session lock and idempotent request IDs remain the final authority.
+function restoreQueuedDraft(item){
+ if(input.value.trim()){status('请先处理输入框中的草稿，再取回消息。');return false;}
+ input.value=item.text;quoteDraft=item.reply_to;
+ if(quoteDraft){$('reply-text').textContent=item.quoteLabel||'回复已选消息';$('reply-draft').hidden=false;}
+ else clearQuote();
+ resizeInput();input.focus();return true;
+}
+function renderQueue(){
+ const host=$('followup-queue');host.replaceChildren();host.hidden=!followups.length&&!recovery;
+ if(host.hidden){if(!busy)queuePaused=false;controls();return;}
+ const head=document.createElement('div');head.className='queue-row';
+ const title=document.createElement('span');title.className='queue-heading';
+ title.textContent=(queuePaused?'队列已暂停':'追问队列')+' · '+followups.length+' 条待发送';head.append(title);
+ if(queuePaused&&!recovery&&!busy)head.append(smallButton('继续',()=>{queuePaused=false;renderQueue();drainQueue();}));
+ host.append(head);
+ function row(item,label,restore,remove){
+  const line=document.createElement('div');line.className='queue-row';const span=document.createElement('span');
+  span.textContent=label+' '+item.text;span.title=item.text;
+  line.append(span,smallButton('取回',restore),smallButton('移除',remove));host.append(line);
+ }
+ if(recovery){
+  const item=recovery;
+  row(item,'未确认：',()=>{if(restoreQueuedDraft(item)){recovery=null;renderQueue();status('原文已取回，请核对历史后再决定是否重发。');}},()=>{recovery=null;renderQueue();status('已移除本地未确认项，不影响服务器历史。');});
+ }
+ followups.forEach((item,i)=>row(item,(i+1)+'.'+(item.web_allowed?' 联网':''),
+  ()=>{if(restoreQueuedDraft(item)){followups=followups.filter(x=>x!==item);renderQueue();}},
+  ()=>{followups=followups.filter(x=>x!==item);renderQueue();}));
+ controls();
+}
+window.addEventListener('beforeunload',e=>{if(followups.length||recovery){e.preventDefault();e.returnValue='';}});
+async function drainQueue(){
+ if(busy||queuePaused||recovery||!followups.length)return;
+ const item=followups.shift();
+ if(item.session!==current){followups.unshift(item);queuePaused=true;renderQueue();status('请回到原会话再继续。');return;}
+ busy=true;renderQueue();
+ const {text,id,session,provider,reply_to,quote}=item;
+ const web_allowed=item.web_allowed&&webPermission();
  $('messages').querySelector('.empty')?.remove();
- bubble('我',text,'user',{turn:id,role:'user',created:Date.now()/1000,quote:q?{author:q.author,body:q.body}:null});
+ bubble('我',text,'user',{turn:id,role:'user',created:Date.now()/1000,quote});
  const pending=bubble(provider,'生成中…','ai pending',{observe:id});pending.dataset.turn=id;
  const panel=pending.querySelector('details');if(panel)panel.querySelector('summary').textContent=canManage?'运行详情 · 准备中':'处理过程 · 准备中';
  $('messages').scrollTop=$('messages').scrollHeight;
  status('发送中');const epoch=++liveEpoch;
- const web_allowed=$('web-allowed').checked&&!$('web-consent').hidden;
- $('web-allowed').checked=false;
+ let confirmed=false;
  const request=api('/api/send',{session,id,provider,text,reply_to,web_allowed});
- if(panel)liveObservation(session,id,panel,pending,epoch,clearSentDraft);
- try{const r=await request;if(r.state==='done')clearSentDraft();if(quoteDraft===reply_to)clearQuote();status(r.state==='done'?'':'结果未确认，不会自动重发');}
- catch{status('请求未确认；请查看历史后再决定是否发送。');}
- finally{++liveEpoch;try{await history();}catch{}busy=false;resizeInput();}
+ if(panel)liveObservation(session,id,panel,pending,epoch,()=>{confirmed=true;});
+ try{const r=await request;if(r.state==='done')confirmed=true;}
+ catch{/* An HTTP failure may still have committed; check existing history. */}
+ finally{
+  ++liveEpoch;
+  try{const rows=await history();if(rows?.some(r=>r.id===id&&r.state==='done'))confirmed=true;}catch{}
+  busy=false;
+  if(!confirmed){
+   queuePaused=true;
+   recovery=item;
+   // Never automatically resend an uncertain request or overwrite a newer draft.
+   if(!input.value.trim()&&restoreQueuedDraft(item))recovery=null;
+   status('结果未确认，队列已暂停；请核对历史后再继续。');
+  }else status('');
+  renderQueue();resizeInput();
+  if(confirmed)drainQueue();
+ }
+}
+$('form').onsubmit=e=>{
+ e.preventDefault();if(adminView||!current||!$('provider').value||!input.value.trim()||followups.length>=QUEUE_LIMIT)return;
+ const text=input.value,id=crypto.randomUUID().replaceAll('-',''),session=current,provider=$('provider').value,reply_to=quoteDraft;
+ const q=reply_to?visibleMessages.find(m=>messageKey(m)===reply_to.turn+':'+reply_to.role):null;
+ followups.push({text,id,session,provider,reply_to,quote:q?{author:q.author,body:q.body}:null,quoteLabel:$('reply-text').textContent,web_allowed:webPermission()});
+ input.value='';clearQuote();resizeInput();renderQueue();drainQueue();
 };
 let cognitionData=null,cognitionTab="base_l0",cognitionDraft=null,cognitionView=null;
 const cognitionNames={base_l0:'L0 基础认知',L0:'L0 补充认知',L1:'L1 长期认知',L2:'L2 参考记忆',L3:'L3 对话上下文',L4:'L4 历史记忆',temporary:'临时认知',needs:'信息需求',automatic:'自动认知',prompts:'认知提示词',ace:'自适应认知编排（ACO）'};
