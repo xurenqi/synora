@@ -39,7 +39,9 @@ async function main(){
       return route.fulfill({status:200,contentType:type==="document"?"text/html; charset=utf-8":"application/javascript; charset=utf-8",body:type==="document"?html:js,
         headers:{"cache-control":"no-store"}});
     });
-    server=await createConnection({browser:{isolated:true},imageResponses:"omit",noWebmcp:true},async()=>ctx);
+    // This context is already isolated by browser.newContext(). The embedded
+    // SimpleBrowser uses contexts()[0] and does not support creating another.
+    server=await createConnection({browser:{isolated:false},imageResponses:"omit",noWebmcp:true},async()=>ctx);
     // MCP SDK-compatible in-process transport. Never exposes arbitrary tool calls.
     const pending=new Map();
     transport={
