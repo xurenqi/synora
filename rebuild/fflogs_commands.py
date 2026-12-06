@@ -251,8 +251,8 @@ def _catalog(zones,mode):
         if ("savage" in diffs and re.search(r"\b(?:aac|arcadion|pand[aæ]monium|eden|omega|alexander|raid)\b",name,re.I)
             and not re.search(r"criterion|dungeon|forked|tower|alliance",name,re.I)):
             entries.append(("零式",z["id"],name,diffs["savage"],encs))
-        elif "extreme" in diffs and re.search(r"trials",name,re.I) and not re.search(r"unreal|legacy",name,re.I):
-            entries.append(("极神",z["id"],name,diffs["extreme"],encs))
+        elif re.search(r"trials",name,re.I) and ("extreme" in name.lower() or any("extreme" in d for d in diffs)) and not re.search(r"unreal|legacy",name,re.I):
+            entries.append(("极神",z["id"],name,next((v for k,v in diffs.items() if "extreme" in k),None),encs))
         elif "ultimate" in diffs or "ultimate" in name.lower() or name in BOSSES:
             entries.append(("绝本",z["id"],name,diffs.get("ultimate"),encs))
     result=[]
@@ -263,7 +263,7 @@ def _catalog(zones,mode):
         else:group=sorted(group,key=lambda e:e[1],reverse=True)
         seen=set()
         for _,zone,name,diff,encs in group:
-            if kind=="极神":encs=encs[-1:]
+            if kind=="极神":encs=[max(encs,key=lambda e:e["id"])]
             for e in encs:
                 if e["id"] in seen:continue
                 seen.add(e["id"])
@@ -276,7 +276,9 @@ def _fight_rows(block,entry,now):
     base={**entry,"job":"","percent":None,"rdps":None,"kills":None,"state":"unknown"}
     if not isinstance(block,dict) or not isinstance(block.get("ranks"),list):return base
     ranks=block["ranks"]
-    if not ranks:return {**base,"state":"empty","kills":0}
+    if not ranks:
+        partial=type(block.get("totalKills")) is int and block["totalKills"]>0
+        return {**base,"state":"unknown" if partial else "empty","kills":None if partial else 0}
     cutoff=_two_years(now)
     found={};unverified=False
     for r in ranks:
@@ -285,22 +287,22 @@ def _fight_rows(block,entry,now):
         report=report if isinstance(report,dict) else {}
         code=report.get("code")
         fight=report.get("fightID",r.get("fightID"))
-        ts=report.get("startTime")
-        # In the public ranking JSON report.startTime is a report timestamp;
-        # use a real absolute fight timestamp when exposed. Near the cutoff,
-        # report-start alone is insufficient: exclude the ambiguous day.
-        absolute=r.get("fightStartTime")
-        if _number(absolute,now*1000) is not None and absolute>=1e12:ts=absolute
+        if r.get("banned") or r.get("exploit"):continue
+        report_start=report.get("startTime")
+        fight_start=r.get("startTime")
+        ts=None
+        if _number(fight_start,now*1000) is not None:
+            if fight_start>=1e12:ts=fight_start
+            elif fight_start<=7*86400000 and _number(report_start,now*1000) is not None and report_start>=1e12:
+                ts=report_start+fight_start
         if entry["kind"]=="绝本":
             if _number(ts,now*1000) is None or ts<1e12:
                 unverified=True;continue
-            if ts<cutoff:
-                if ts>=cutoff-86400000:unverified=True
-                continue
+            if ts<cutoff:continue
         if not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9]{16}",code) or type(fight) is not int:
             unverified=True;continue
         p=_number(r.get("rankPercent"),100)
-        d=_number(r.get("amount",r.get("rdps")),1e9)
+        d=_number(r.get("rDPS",r.get("amount")),1e9)
         job=_string(r.get("spec") or r.get("bestSpec"),24)
         if p is None or d is None:
             unverified=True;continue
@@ -324,7 +326,7 @@ def _profile_fetch(request,command,now):
     entries=_catalog(zones,command["mode"])
     if not entries:return {"status":"invalid_response"}
     variables={"name":command["name"],"server":command["server"],"region":command["region"].lower()}
-    rows=[];missing=[];name=""
+    grouped={};missing=[];name=""
     # Small batches bound the response size. Limit explicit request count.
     for start in range(0,len(entries),5):
         batch=entries[start:start+5]
@@ -332,15 +334,39 @@ def _profile_fetch(request,command,now):
         doc="query PublicCharacter($name:String!,$server:String!,$region:String!){characterData{character(name:$name,serverSlug:$server,serverRegion:$region){name hidden "+fields+"}}}"
         data=request(doc,variables)
         if data.get("errors"):
-            missing.extend(e["id"] for e in batch);continue
+            missing.extend(e["id"] for e in batch)
+            for e in batch:
+                k=(e["kind"],e["encounter"].casefold()) if e["kind"]=="绝本" else (e["kind"],e["id"])
+                grouped.setdefault(k,{"entry":e,"blocks":[],"incomplete":False})["incomplete"]=True
+            continue
         c=((data.get("data") or {}).get("characterData") or {}).get("character")
         if c is None:return {"status":"not_found"}
         if not isinstance(c,dict) or type(c.get("hidden")) is not bool:return {"status":"invalid_response"}
         if c["hidden"]:return {"status":"hidden"}
         name=_string(c.get("name"),48)
-        rows.extend(_fight_rows(c.get("e"+str(i)),e,now) for i,e in enumerate(batch))
-    if not rows:return {"status":"api_error"}
-    return {"status":"selected","profile":True,"name":name,"rows":rows,"total_rows":len(rows),"missing_zones":missing,"cutoff":_two_years(now),"generated":now}
+        for i,e in enumerate(batch):
+            k=(e["kind"],e["encounter"].casefold()) if e["kind"]=="绝本" else (e["kind"],e["id"])
+            g=grouped.setdefault(k,{"entry":e,"blocks":[],"incomplete":False})
+            block=c.get("e"+str(i))
+            if isinstance(block,dict) and isinstance(block.get("ranks"),list):
+                g["blocks"].append(block)
+            else:g["incomplete"]=True
+    rows=[]
+    for g in grouped.values():
+        ranks=[];incomplete=g["incomplete"];blocks=g["blocks"]
+        for block in blocks:
+            chunk=block["ranks"];ranks.extend(chunk)
+            n=block.get("totalKills",block.get("kills"))
+            incomplete=incomplete or (type(n) is int and n>len(chunk))
+        row=_fight_rows({"ranks":ranks},g["entry"],now)
+        if incomplete or not blocks:
+            if row["state"]=="ranked":row["partial"]=True
+            else:row.update(state="unknown",kills=None)
+        rows.append(row)
+    if not rows or not name:return {"status":"api_error"}
+    expected=("零式","绝本","极神") if command["mode"]=="高难" else (command["mode"],)
+    missing_sections=[k for k in expected if not any(r["kind"]==k for r in rows)]
+    return {"status":"selected","profile":True,"name":name,"rows":rows,"total_rows":len(rows),"missing_zones":missing,"missing_sections":missing_sections,"cutoff":_two_years(now),"generated":now}
 
 def _profile_svg(command,result):
     from datetime import datetime,timezone
@@ -365,14 +391,14 @@ def _profile_svg(command,result):
         out.append(f'<rect x="18" y="{y}" width="644" height="{h}" rx="16" fill="#ffffff"/>')
         label={"零式":"零式 · "+rs[0]["tier"],"绝本":"绝境战 · 最近两年","极神":"极神 · 最新目录副本"}[kind]
         out.append(text(36,y+25,label[:34],18,"#1e293b","bold"))
-        for x,v in ((36,"副本"),(260,"职业"),(430,"rDPS"),(544,"Parse"),(640,"记录")):out.append(text(x,y+48,v,12,"#8290a4","normal","end" if x>=430 else "start"))
+        for x,v in ((36,"副本"),(260,"职业"),(430,"rDPS"),(544,"Parse"),(640,"击杀记录")):out.append(text(x,y+48,v,12,"#8290a4","normal","end" if x>=430 else "start"))
         for i,r in enumerate(rs):
             yy=y+67+i*44
             if i%2==0:out.append(f'<rect x="28" y="{yy-13}" width="624" height="40" rx="7" fill="#f7f9fc"/>')
             label=BOSSES.get(r["encounter"],r["encounter"])
             if kind=="零式" and "heavyweight" in r["tier"].lower():
                 label={"Vamp Fatale":"M9S","Red Hot and Deep Blue":"M10S","The Tyrant":"M11S","Lindwurm":"M12S P1","Lindwurm II":"M12S P2"}.get(label,label)
-            out.extend([text(36,yy+11,label[:20],15,"#26364c","bold"),text(260,yy+11,JOBS.get(r["job"],r["job"]) or "—",14),
+            out.extend([text(36,yy+11,label[:18],15,"#26364c","bold"),text(260,yy+11,JOBS.get(r["job"],r["job"]) or "—",14),
                 text(430,yy+11,_fmt(r["rdps"],0),15,"#26364c","normal","end")])
             if r["state"]=="ranked":
                 out.append(text(544,yy+11,_fmt(r["percent"]),21,_color(r["percent"]),"bold","end"))
@@ -390,6 +416,7 @@ def _profile_answer(command,result):
     url="https://cn.fflogs.com/character/"+command["region"]+"/"+quote(command["server"],safe="")+"/"+quote(command["name"],safe="")
     out="FF Logs · "+name+" · "+command["server"]+"（0 次模型调用）\n"
     out+="绝本仅计可核实的近两年公开排名记录；零式/极神按 FF Logs 当前目录选择，国服实际开放时间仍需核对。\n"
-    if result["missing_zones"] or any(r["state"]=="unknown" or r.get("partial") for r in rows):out+="部分排名或日期未核实；≥ 为已取得的记录下限，不等同于所有实际击杀。\n"
+    if result["missing_zones"] or result.get("missing_sections") or any(r["state"]=="unknown" or r.get("partial") for r in rows):out+="部分排名、目录或日期未核实；≥ 为已取得的记录下限，不等同于所有实际击杀。\n"
+    if result.get("missing_sections"):out+="未取得目录："+"、".join(result["missing_sections"])+"。\n"
     out+="原始角色页："+url+"\n\n"+_profile_svg(command,result)
     return out
