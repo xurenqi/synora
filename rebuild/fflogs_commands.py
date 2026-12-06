@@ -553,9 +553,11 @@ def _profile_answer(command,result):
     if result.get("missing_sections"):out+="未取得目录："+"、".join(result["missing_sections"])+"。\n"
     if not rows:out+="未取得符合当前高难筛选的公开通关排名。\n"
     out+="原始角色页："+url
-    for start in range(0,len(rows),8):
-        chunk=rows[start:start+8]
-        if start<24:out+="\n\n"+_profile_svg(command,{**result,"rows":chunk})
+    # Group before pagination so an absolute encounter never jumps behind a raid tier.
+    ordered=[r for kind in ("绝本","零式","极神") for r in rows if r["kind"]==kind]
+    for start in range(0,len(ordered),16):
+        chunk=ordered[start:start+16]
+        if start<48:out+="\n\n"+_profile_svg(command,{**result,"rows":chunk})
         else:
             for r in chunk:out+="\n"+r["kind"]+" · "+_display_encounter(r["encounter"])+" · "+(_fmt(r["percent"]) if r["state"]=="ranked" else "未核实" if r["state"]=="unknown" else "暂无记录")
     return out
