@@ -216,7 +216,13 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
         data["context_pool"]=teaching_window[-1].get("_context_pool",{})
         data["ace_routes"]={k:{"name":v["name"],"steps":v["steps"]} for k,v in route_options.items()}
         selection_prompt+=ace.TEACHING_PROTOCOL
+    # Stable background precedes changing observations; field meaning and
+    # existing parser/receipt structure stay unchanged.
+    order=("identity_background","owner_notes","owner_supplement","existing_long_term","ace_routes")
+    ordered={k:data[k] for k in order if k in data}
+    ordered.update((k,v) for k,v in data.items() if k not in ordered and k!="observation")
+    ordered["observation"]=data["observation"]
     return [
         {"role":"system","content":cp.text(prompts,"feedback")+selection_prompt},
-        {"role": "user", "content": json.dumps(data, ensure_ascii=False, separators=(",", ":"))}
+        {"role": "user", "content": json.dumps(ordered, ensure_ascii=False, separators=(",", ":"))}
     ]
