@@ -9,6 +9,7 @@ import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
 from rebuild.host import AccessAuth
 from rebuild.chat import Chat,make_app
+from rebuild.observe import public_projection
 from rebuild.test_chat import Capture
 
 class AdminBoundaryTests(unittest.TestCase):
@@ -86,5 +87,59 @@ class AdminBoundaryTests(unittest.TestCase):
         self.assertFalse(json.loads(data)["includes_details"])
         self.assertNotIn(b"private example",data)
         self.assertEqual(self.request("/api/sessions/export","friend","POST",{"session":owner,"include_details":False})[0],404)
+
+    def test_guest_public_progress_only(self):
+        private=self.chat.create("owner-subject","private")
+        pturn=uuid.uuid4().hex
+        self.chat.send("owner-subject",private,pturn,"DeepSeek","private text")
+        sid=self.chat.create("friend-subject","friend")
+        turn=uuid.uuid4().hex
+        path="/api/progress/"+sid+"/"+turn
+        self.assertEqual(self.request(path)[0],401)
+        status,data=self.request(path,"friend")
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(data),{"state":"not_started","answer":None,"elapsed":None,"steps":[]})
+        self.chat.send("friend-subject",sid,turn,"DeepSeek","hello")
+        status,data=self.request(path,"friend")
+        self.assertEqual(status,200)
+        info=json.loads(data)
+        self.assertEqual(set(info),{"state","answer","elapsed","steps"})
+        self.assertEqual(info["state"],"done")
+        self.assertIsInstance(info["answer"],str)
+        self.assertIn({"label":"生成回复","status":"已完成"},info["steps"])
+        self.assertEqual(self.request("/api/observe/"+sid+"/"+turn,"friend")[0],403)
+        self.assertEqual(self.request("/api/progress/"+private+"/"+pturn,"friend")[0],404)
+        self.assertEqual(self.request(path,"owner")[0],404)
+        self.assertEqual(self.request("/api/progress/"+sid+"/bad","friend")[0],400)
+        self.assertEqual(self.request(path,"friend","POST",{})[0],403)
+
+    def test_public_projection_uses_only_fixed_labels(self):
+        sample = {"state":"done","answer":"hello","elapsed":3.2,
+            "ace_dispatch":{"route":"B"},"selected_context":"PRIVATE",
+            "stages":[
+                {"kind":"model","label":"前置认知","provider":"Qwen","status":"done","cognition_prompt":{"instruction":"PRIVATE"},"usage":{"total_tokens":999}},
+                {"kind":"event","label":"开始查询","detail":"session_history"},
+                {"kind":"event","label":"取得查询结果","detail":"session_history"},
+                {"kind":"event","label":"查询整理结果","detail":"PRIVATE"},
+                {"kind":"model","label":"最终表达","provider":"DeepSeek","status":"done"},
+                {"kind":"model","label":"认知更新","provider":"Qwen","status":"done"},
+                {"kind":"event","label":"ACE 降级","detail":"PRIVATE"}]}
+        projected=public_projection(sample)
+        self.assertEqual(projected,{"state":"done","answer":"hello","elapsed":3.2,
+            "steps":[{"label":"分析问题","status":"已完成"},
+                {"label":"查找相关对话","status":"已完成"},
+                {"label":"生成回复","status":"已完成"}]})
+        sample["stages"]=[{"kind":"model","label":"后置判决","provider":"Qwen","status":"pending"},
+            {"kind":"event","label":"开始查询","detail":"current_time"},
+            {"kind":"event","label":"开始查询","detail":"PRIVATE"}]
+        sample["state"]="pending"
+        self.assertEqual(public_projection(sample),{"state":"pending","answer":None,"elapsed":None,
+            "steps":[{"label":"检查回答","status":"进行中"},
+                {"label":"获取当前时间","status":"进行中"},
+                {"label":"查询相关信息","status":"进行中"}]})
+        status,html=self.request("/","friend")
+        self.assertEqual(status,200)
+        self.assertNotIn(b"qwen",html.lower())
+        self.assertNotIn("千问".encode(),html)
 
 if __name__=="__main__": unittest.main()

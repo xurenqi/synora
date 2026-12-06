@@ -111,3 +111,42 @@ def snapshot(chat,owner,session,turn):
             "provider":row["provider"],"requested":requested,"assembled":row["assembled_at"],
             "finished":finished,"elapsed":max(0,finished-requested) if finished is not None else None,
             "stages":stages,"call_count":len(usages),"usage":totals,"selected_context":context}
+
+# Public activity is a strict projection of recorded events, not model reasoning.
+_PUBLIC_MODEL_LABELS = {
+    "初次生成": "生成回复",
+    "前置认知": "分析问题",
+    "后置判决": "检查回答",
+    "语义识别": "分析问题",
+    "需求判断": "分析问题",
+    "结果整理": "整理相关信息",
+    "历史追查 1": "分析查询结果",
+    "历史追查 2": "分析查询结果",
+    "最终表达": "生成回复",
+    "表达识别": "检查回答",
+}
+_PUBLIC_TOOLS = {"session_history": "查找相关对话", "current_time": "获取当前时间"}
+_PUBLIC_STATUS = {"pending": "进行中", "done": "已完成", "uncertain": "未确认"}
+
+def public_projection(full):
+    steps = []
+    for stage in full.get("stages", []):
+        kind, label = stage.get("kind"), stage.get("label")
+        if kind == "model" and label in _PUBLIC_MODEL_LABELS:
+            status = _PUBLIC_STATUS.get(stage.get("status"), "状态未知")
+            steps.append({"label": _PUBLIC_MODEL_LABELS[label], "status": status})
+        elif kind == "event" and label in ("开始查询", "取得查询结果"):
+            # Only recognized tool names influence fixed public labels.
+            tool = _PUBLIC_TOOLS.get(stage.get("detail"), "查询相关信息")
+            status = "进行中" if label == "开始查询" else "已完成"
+            if label == "取得查询结果":
+                previous = next((s for s in reversed(steps)
+                    if s["label"] == tool and s["status"] == "进行中"), None)
+                if previous is not None:
+                    previous["status"] = status
+                    continue
+            steps.append({"label": tool, "status": status})
+    state = full["state"]
+    return {"state": state, "answer": full.get("answer") if state == "done" else None,
+            "elapsed": full.get("elapsed") if state == "done" else None,
+            "steps": steps}
