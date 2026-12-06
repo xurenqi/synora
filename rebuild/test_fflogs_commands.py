@@ -197,6 +197,31 @@ class FFLogsCommandTests(unittest.TestCase):
         self.assertEqual(r["missing_zones"],[3])
         self.assertTrue(all(v.get("star_points") is None for v in r["rows"]))
 
+    def test_embedded_icon_limits_and_fallback(self):
+        import tempfile
+        import base64
+        from pathlib import Path
+        from unittest.mock import patch
+        from xml.etree import ElementTree as ET
+        # A real 1x1 PNG fixture, small enough for the same preview limits.
+        png=base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aBf0AAAAASUVORK5CYII=")
+        row={"kind":"零式","zone":73,"id":101,"encounter":"Vamp Fatale","job":"Scholar","percent":80,"rdps":12345,"kills":1,"state":"ranked"}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ff,"ICON_CACHE",Path(tmp)):
+            p=Path(tmp)
+            (p/"boss-101.png").write_bytes(png)
+            (p/"job-Scholar.png").write_bytes(png)
+            self.assertEqual(ff._cached_icon("boss",101),"data:image/png;base64,"+base64.b64encode(png).decode())
+            self.assertEqual(ff._cached_icon("boss","../101"),"")
+            self.assertEqual(ff._cached_icon("job","../Scholar"),"")
+            svg=ff._profile_svg(ff.parse("#fflogs 白银乡 测试角色"),{"rows":[row]})
+            self.assertEqual(len(ET.fromstring(svg).findall("{http://www.w3.org/2000/svg}image")),2)
+            (p/"boss-101.png").write_bytes(png+b"x"*1200)
+            self.assertEqual(ff._cached_icon("boss",101),"")
+            (p/"boss-101.png").write_bytes(png[:16]+bytes((0,0,0,49))+png[20:])
+            self.assertEqual(ff._cached_icon("boss",101),"")
+            (p/"job-Scholar.png").unlink()
+            self.assertNotIn("<image",ff._profile_svg(ff.parse("#fflogs 白银乡 测试角色"),{"rows":[row]}))
+
     def test_dark_board_all_stars_and_low_ultimate_filter(self):
         zones=[{"id":59,"frozen":True,"name":"Ultimates (Legacy)","difficulties":[],
                 "encounters":[{"id":1,"name":"The Weapon's Refrain"},{"id":2,"name":"The Epic of Alexander"}]}]
