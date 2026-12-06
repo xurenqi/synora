@@ -388,24 +388,85 @@ function observation(turn,session){const el=document.createElement('details');el
 // SVG preview: static drawing only. Never insert model markup into the chat DOM.
 // BEGIN STATIC SVG PREVIEW
 const SVG_NS='http://www.w3.org/2000/svg';
-const svgTags=new Set('svg g defs title desc path rect circle ellipse line polyline polygon text tspan linearGradient radialGradient stop clipPath'.split(' '));
-const svgAttrs=new Set('id viewBox width height x y x1 y1 x2 y2 cx cy r rx ry d points transform fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset opacity font-size font-family font-weight font-style text-anchor dominant-baseline dx dy rotate textLength lengthAdjust gradientUnits gradientTransform fx fy fr offset stop-color stop-opacity clip-path clip-rule clipPathUnits preserveAspectRatio'.split(' '));
+const svgTags=new Set('svg g defs title desc path rect circle ellipse line polyline polygon text tspan linearGradient radialGradient stop clipPath symbol use marker pattern mask filter feGaussianBlur feOffset feFlood feMerge feMergeNode feComposite feBlend feColorMatrix style'.split(' '));
+const svgAttrs=new Set('id class viewBox width height x y x1 y1 x2 y2 cx cy r rx ry d points transform fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset opacity font-size font-family font-weight font-style text-anchor dominant-baseline alignment-baseline dx dy rotate textLength lengthAdjust gradientUnits gradientTransform fx fy fr offset stop-color stop-opacity clip-path clip-rule clipPathUnits preserveAspectRatio marker-start marker-mid marker-end markerWidth markerHeight markerUnits refX refY orient patternUnits patternContentUnits patternTransform mask maskUnits maskContentUnits filter filterUnits primitiveUnits stdDeviation in in2 result flood-color flood-opacity operator mode type values color color-interpolation-filters visibility display paint-order vector-effect'.split(' '));
+const svgCSS=new Set('fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset opacity font-size font-family font-weight font-style text-anchor dominant-baseline alignment-baseline stop-color stop-opacity clip-path clip-rule marker-start marker-mid marker-end mask filter flood-color flood-opacity color color-interpolation-filters visibility display paint-order vector-effect'.split(' '));
+const svgRefs=new Set('fill stroke clip-path marker-start marker-mid marker-end mask filter'.split(' '));
+const localRef=/^#[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
+function safeSvgValue(name,value){
+ const v=value.trim();
+ if(v.length>12000||/[\\<>\x00-\x1f;@]/.test(v)||/\/\*/.test(v))throw Error('unsupported SVG value');
+ if(/url\s*\(/i.test(v)){
+  const m=v.match(/^url\(\s*(['"]?)(#[A-Za-z_][A-Za-z0-9_.-]{0,63})\1\s*\)$/i);
+  if(!m||!svgRefs.has(name))throw Error('external SVG reference');
+  return 'url('+m[2]+')';
+ }
+ if(name==='id'&&!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(v))throw Error('invalid SVG id');
+ return v;
+}
+function svgDeclarations(source){
+ if(source.length>4000||/[\\<>@{}]/.test(source)||/\/\*/.test(source))throw Error('unsupported SVG style');
+ const out=[];
+ for(const part of source.split(';')){
+  if(!part.trim())continue;
+  const i=part.indexOf(':');if(i<1)throw Error('invalid SVG style');
+  const name=part.slice(0,i).trim().toLowerCase();
+  if(!svgCSS.has(name))throw Error('unsupported SVG style property');
+  out.push(name+':'+safeSvgValue(name,part.slice(i+1)));
+ }
+ return out.join(';');
+}
+function svgStylesheet(source){
+ if(source.length>8000||/[\\<>@]/.test(source)||/\/\*/.test(source))throw Error('unsupported SVG stylesheet');
+ const out=[];let rest=source.trim(),n=0;
+ while(rest){
+  const m=rest.match(/^([^{}]+)\{([^{}]*)\}/);
+  if(!m||++n>64)throw Error('unsupported SVG stylesheet');
+  const selectors=m[1].trim().split(',').map(x=>x.trim());
+  if(selectors.length>16||selectors.some(x=>!/^(?:[a-zA-Z][a-zA-Z0-9-]*)?(?:[.#][A-Za-z_][A-Za-z0-9_-]{0,63})*$/.test(x)||!x))throw Error('unsupported SVG selector');
+  out.push(selectors.join(',')+'{'+svgDeclarations(m[2])+'}');
+  rest=rest.slice(m[0].length).trim();
+ }
+ return out.join('\n');
+}
 function sanitizeSvg(source){
- if(typeof source!=='string'||source.length>30000||/<!|<\?|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(source))return null;
+ if(typeof source!=='string'||source.length>30000)return null;
+ // Accept the usual inert XML declaration; reject other processing instructions and DTDs.
+ source=source.trim().replace(/^<\?xml\s+version\s*=\s*(['"])1\.[01]\1(?:\s+encoding\s*=\s*(['"])UTF-8\2)?(?:\s+standalone\s*=\s*(['"])(?:yes|no)\3)?\s*\?>\s*/i,'');
+ if(/<!DOCTYPE|<!ENTITY|<\?|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/i.test(source))return null;
  try{
   const parsed=new DOMParser().parseFromString(source,'image/svg+xml'),root=parsed.documentElement;
   if(root.localName!=='svg'||![SVG_NS,null].includes(root.namespaceURI)||parsed.querySelector('parsererror'))return null;
   const safe=document.implementation.createDocument(SVG_NS,'svg',null);
-  let nodes=0,textSize=0;
+  let nodes=0,textSize=0,filters=0,uses=0;
+  const ids=new Set(),refs=[];
   function copy(input,output,depth){
-   if(depth>24||++nodes>500||!svgTags.has(input.localName)||![SVG_NS,null].includes(input.namespaceURI)||(depth>0&&input.localName==='svg'))throw Error('unsupported SVG element');
+   const tag=input.localName;
+   if(depth>24||++nodes>500||!svgTags.has(tag)||![SVG_NS,null].includes(input.namespaceURI))throw Error('unsupported SVG element');
+   if(tag==='filter'||tag.startsWith('fe')){if(++filters>24)throw Error('filter limit');}
+   if(tag==='use'&&++uses>32)throw Error('use limit');
    for(const a of input.attributes){
-    if(a.name==='xmlns'&&depth===0&&a.value===SVG_NS)continue;
-    const v=a.value.trim();
-    if(a.namespaceURI||!svgAttrs.has(a.name)||v.length>12000||/[\\<>\x00-\x1f;@]/.test(v)||/\/\*/.test(v))throw Error('unsupported SVG attribute');
-    if(/url\s*\(/i.test(v)&&!(/^url\(#[A-Za-z_][A-Za-z0-9_.-]{0,63}\)$/.test(v)&&['fill','stroke','clip-path'].includes(a.name)))throw Error('external SVG reference');
-    if(a.name==='id'&&!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(v))throw Error('invalid SVG id');
+    if(a.name==='xmlns'&&a.value===SVG_NS)continue;
+    if(a.name==='xmlns:xlink'&&a.value==='http://www.w3.org/1999/xlink')continue;
+    if(a.localName==='href'&&(!a.namespaceURI||a.namespaceURI==='http://www.w3.org/1999/xlink')){
+     if(!['use','linearGradient','radialGradient','pattern'].includes(tag)||!localRef.test(a.value))throw Error('external SVG reference');
+     // Restrict recursive resource chains: use targets must be plain geometry
+     // or a non-referencing symbol/group, validated below.
+     refs.push([tag,a.value.slice(1)]);output.setAttribute('href',a.value);continue;
+    }
+    if(a.namespaceURI)throw Error('unsupported SVG namespace');
+    if(a.name==='style'){output.setAttribute('style',svgDeclarations(a.value));continue;}
+    if(!svgAttrs.has(a.name))throw Error('unsupported SVG attribute');
+    const v=safeSvgValue(a.name,a.value);
+    if(a.name==='id'){if(ids.has(v))throw Error('duplicate SVG id');ids.add(v);}
+    if(a.name==='stdDeviation'&&!/^(?:\d+(?:\.\d+)?|\.\d+)(?:[ ,]+(?:\d+(?:\.\d+)?|\.\d+))?$/.test(v))throw Error('invalid blur');
+    if(a.name==='stdDeviation'&&v.split(/[ ,]+/).some(x=>Number(x)>12))throw Error('blur limit');
+    if(tag==='filter'&&['width','height','x','y'].includes(a.name)&&(!/^-?\d+(?:\.\d+)?%?$/.test(v)||Math.abs(parseFloat(v))>400))throw Error('filter region limit');
     output.setAttribute(a.name,v);
+   }
+   if(tag==='style'){
+    if(Array.from(input.childNodes).some(n=>![3,4,8].includes(n.nodeType)))throw Error('invalid style');
+    output.textContent=svgStylesheet(input.textContent);return;
    }
    for(const child of input.childNodes){
     if(child.nodeType===1){const next=safe.createElementNS(SVG_NS,child.localName);copy(child,next,depth+1);output.append(next);}
@@ -417,10 +478,16 @@ function sanitizeSvg(source){
   }
   copy(root,safe.documentElement,0);
   const out=safe.documentElement;
+  for(const [tag,id] of refs){
+   const target=Array.from(out.querySelectorAll('[id]')).find(n=>n.getAttribute('id')===id);
+   if(!target||target.hasAttribute('href')||target.querySelector('[href]'))throw Error('recursive or missing SVG reference');
+   if(tag==='use'&&!['g','symbol','path','rect','circle','ellipse','line','polyline','polygon','text'].includes(target.localName))throw Error('unsupported use target');
+   if(tag!=='use'&&target.localName!==tag)throw Error('unsupported resource reference');
+  }
   let box=out.getAttribute('viewBox');
   if(!box){
-   const dim=(name,fallback)=>{const v=out.getAttribute(name);return v===null?fallback:/^\d+(?:\.\d+)?(?:px)?$/.test(v)?parseFloat(v):NaN;};
-   const w=dim('width',640),h=dim('height',400);box='0 0 '+w+' '+h;
+   const dim=(name,fallback)=>{const v=out.getAttribute(name);return v===null||/^\d+(?:\.\d+)?%$/.test(v)?fallback:/^\d+(?:\.\d+)?(?:px)?$/.test(v)?parseFloat(v):NaN;};
+   box='0 0 '+dim('width',640)+' '+dim('height',400);
   }
   const bounds=box.trim().split(/[\s,]+/).map(Number);
   if(bounds.length!==4||bounds.some(x=>!Number.isFinite(x)||Math.abs(x)>100000)||bounds[2]<=0||bounds[3]<=0||bounds[2]/bounds[3]>100||bounds[3]/bounds[2]>100)return null;
@@ -431,24 +498,56 @@ function sanitizeSvg(source){
   return new XMLSerializer().serializeToString(out);
  }catch{return null;}
 }
+// Locate complete SVGs without interpreting other Markdown/HTML as live markup.
+function svgCandidates(value){
+ const out=[];
+ const fence=/^ {0,3}(\x60{3,}|~{3,})[ \t]*([^\r\n]*)\r?\n([\s\S]*?)^ {0,3}\1[ \t]*(?=\r?$)/gm;
+ function raw(start,end){
+  const text=value.slice(start,end);
+  const tags=/<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\/?svg\b(?:[^<>"']|"[^"]*"|'[^']*')*>/gi;
+  let m,depth=0,begin=0;
+  while((m=tags.exec(text))&&out.length<12){
+   if(m[0].startsWith('<!'))continue;
+   const close=/^<\//.test(m[0]),single=/\/\s*>$/.test(m[0]);
+   if(close){if(!depth)continue;depth--;}
+   else{if(!depth)begin=m.index;if(!single)depth++;}
+   if(!depth&&!close&&!single)continue;
+   if(!depth){
+    const a=start+begin,b=start+tags.lastIndex;
+    // Do not treat inline code examples as standalone graphics.
+    if(value[a-1]==='\x60'||value[b]==='\x60')continue;
+    out.push({start:a,end:b,source:value.slice(a,b)});
+   }
+  }
+ }
+ let m,last=0;
+ while((m=fence.exec(value))&&out.length<12){
+  raw(last,m.index);
+  const lang=m[2].trim().toLowerCase(),source=m[3].trim();
+  if(['','svg','xml','html'].includes(lang)&&/^(?:<\?xml[^?]*\?>\s*)?<svg\b/i.test(source))out.push({start:m.index,end:fence.lastIndex,source});
+  last=fence.lastIndex;
+ }
+ raw(last,value.length);
+ return out.sort((a,b)=>a.start-b.start);
+}
 function renderMessage(body,content,assistant){
  const value=typeof content==='string'?content:'';
  body.textContent=value;
- if(!assistant||!value.includes('\x60\x60\x60'))return;
- const blocks=/^ {0,3}\x60{3}svg[ \t]*\r?\n([\s\S]*?)^ {0,3}\x60{3}[ \t]*(?=\r?$)/gim;
- const parts=[];let last=0,count=0,m;
- while(count<3&&(m=blocks.exec(value))){
-  const cleaned=sanitizeSvg(m[1].trim());
+ if(!assistant||!/<svg\b/i.test(value))return;
+ const parts=[];let last=0,count=0;
+ for(const item of svgCandidates(value)){
+  if(count>=3||item.start<last)break;
+  const cleaned=sanitizeSvg(item.source);
   if(!cleaned)continue;
-  parts.push(document.createTextNode(value.slice(last,m.index)));
+  parts.push(document.createTextNode(value.slice(last,item.start)));
   const panel=document.createElement('div');panel.className='svg-preview';
   const img=document.createElement('img');img.alt='AI 生成的 SVG 矢量图';img.decoding='async';
   img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(cleaned);
   const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');
-  summary.textContent='查看 SVG 源码';pre.textContent=m[1].trim();
+  summary.textContent='查看 SVG 源码';pre.textContent=item.source;
   details.append(summary,pre);panel.append(img,details);
   img.addEventListener('error',()=>{img.hidden=true;summary.textContent='图像无法显示 · 查看源码';details.open=true;},{once:true});
-  parts.push(panel);last=blocks.lastIndex;count++;
+  parts.push(panel);last=item.end;count++;
  }
  if(count){parts.push(document.createTextNode(value.slice(last)));body.replaceChildren(...parts);}
 }
