@@ -363,6 +363,22 @@ def _fight_rows(block,entry):
     best["partial"]=unverified or (type(total) is int and total>len(ranks))
     return best
 
+def _ultimate_cutoff(now):
+    from datetime import datetime,timezone
+    dt=datetime.fromtimestamp(now,timezone.utc)
+    try: cutoff=dt.replace(year=dt.year-3)
+    except ValueError: cutoff=dt.replace(year=dt.year-3,day=28)
+    return cutoff.timestamp()*1000
+
+def _recent_rank(rank,cutoff,now):
+    if not isinstance(rank,dict):return False
+    report=rank.get("report")
+    for v in (rank.get("startTime"),report.get("startTime") if isinstance(report,dict) else None):
+        if type(v) in (int,float) and math.isfinite(v):
+            if 1e9<=v<1e11:v*=1000
+            if 1e12<=v<=now*1000+86400000:return cutoff<=v
+    return False
+
 def _profile_fetch(request,command,now):
     meta=request("query RaidCatalog { worldData { zones { id name frozen encounters { id name } difficulties { id name } } } }")
     zones=((meta.get("data") or {}).get("worldData") or {}).get("zones")
@@ -421,6 +437,9 @@ def _profile_fetch(request,command,now):
             chunk=block["ranks"];ranks.extend({**v,"_source_zone":e["zone"],"_source_id":e["id"]} if isinstance(v,dict) else v for v in chunk)
             n=block.get("totalKills",block.get("kills"))
             incomplete=incomplete or (type(n) is int and n>len(chunk))
+        if g["entry"]["kind"]=="绝本":
+            cutoff=_ultimate_cutoff(now)
+            ranks=[r for r in ranks if _recent_rank(r,cutoff,now)]
         row=_fight_rows({"ranks":ranks},g["entry"])
         if incomplete or not blocks:
             if row["state"]=="ranked":row["partial"]=True
@@ -442,7 +461,6 @@ def _profile_fetch(request,command,now):
     ult=[r for r in rows if r["kind"]=="绝本"]
     if len(ult)>1:
         keep=[r for r in ult if r["percent"]>=25]
-        if not keep:keep=[max(ult,key=lambda r:(r["percent"],r["rdps"]))]
         rows=[r for r in rows if r["kind"]!="绝本" or r in keep]
     return {"status":"selected","profile":True,"name":name,"rows":rows,"total_rows":len(rows),"missing_zones":missing,"missing_sections":missing_sections,"incomplete":incomplete,"generated":now}
 
@@ -484,7 +502,7 @@ def _profile_svg(command,result):
                 text(1000,yy+33,time_label(r.get("fastest")),17,"#c5d0f5","bold","end")])
         y+=58*len(rs)
     out.append(text(22,y+23,"公开排名 · Best 与 rDPS 同场 · 全明星为对应历史区域与职业",13,"#8491aa"))
-    out.append(text(22,y+43,"最新零式 / 极神 · 灰色绝本过滤（至少保留一项） · 0 模型 Token",12,"#8491aa"))
+    out.append(text(22,y+43,"最新零式 / 极神 · 近3年绝本 · 多项时隐藏灰色 · 0 模型 Token",12,"#8491aa"))
     out.append("</svg>")
     return "\n".join(out)
 
@@ -493,7 +511,7 @@ def _profile_answer(command,result):
     name=result.get("name") or command["name"]
     url="https://cn.fflogs.com/character/"+command["region"]+"/"+quote(command["server"],safe="")+"/"+quote(command["name"],safe="")
     out="FF Logs · "+name+" · "+command["server"]+"（0 次模型调用）\n"
-    out+="最新零式、最新极神和历史绝本；隐藏灰色绝本（至少保留一项）。全明星数据缺失时显示 —。\n"
+    out+="最新零式、最新极神和近3年公开通关绝本；仅有一个符合时间条件的绝本时不限制 Parse，否则隐藏灰色绝本。全明星数据缺失时显示 —。\n"
     if result["missing_zones"] or result.get("missing_sections") or result.get("incomplete") or any(r.get("partial") for r in rows):out+="部分排名或目录未核实；≥ 为已取得的记录下限，不等同于所有实际击杀。\n"
     if result.get("missing_sections"):out+="未取得目录："+"、".join(result["missing_sections"])+"。\n"
     if not rows:out+="未取得符合当前高难筛选的公开通关排名。\n"
