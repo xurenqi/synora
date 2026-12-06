@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from synora.runtime import CompatibleProvider, Runtime
 from . import cognition_format as fmt, cognitive_prompts as cp, ace
 from .history_search import history_query, session_history, HISTORY_DESCRIPTION
-from . import web_lookup as web
+from . import web_lookup as web, direct_web
 
 FAIL = "我暂时没有获得可靠的信息。"
 
@@ -207,6 +207,17 @@ async def public_web_lookup(runtime,owner,event,tools,args,*,prompt=None):
         _diagnostic(runtime.store,owner,event,"rebuild.cognition.result",{"status":"unavailable","context":"公开网络查询不可用。"})
         return FAIL
 
+async def direct_web_lookup(runtime,owner,event,tools,name,args):
+    if name not in direct_web.NAMES or name not in tools or direct_web.clean(args) is None:return FAIL
+    try:
+        _event(runtime.store,owner,event,"rebuild.cognition.lookup",{"tool":name})
+        result=await asyncio.wait_for(tools[name][1](args),timeout=12)
+        if not isinstance(result,dict) or result.get("status")!="selected":return FAIL
+        _event(runtime.store,owner,event,"rebuild.cognition.observed",{"tool":name,"result":result})
+        return result
+    except Exception:
+        return FAIL
+
 async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selector=cp.DEFAULT_PROVIDER, prompts=None):
     """L-layer demand -> relevance check -> read-only lookup -> evidence selection.
 
@@ -237,6 +248,10 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
             return outcome
         if name==web.TOOL:
             outcome=await public_web_lookup(runtime,owner,event,tools,args,prompt=prompt)
+            status="selected" if outcome!=FAIL else "unavailable"
+            return outcome
+        if name in direct_web.NAMES:
+            outcome=await direct_web_lookup(runtime,owner,event,tools,name,args)
             status="selected" if outcome!=FAIL else "unavailable"
             return outcome
         if name=="current_time":
@@ -350,8 +365,14 @@ def preflight_packet(obj):
     query=history_query(obj.get("history_lookup"))
     clock=time_query(obj.get("time_lookup"))
     requested_web=obj.get("web_lookup")
+    requested_tool=obj.get("tool_lookup")
+    approved_tool=None
+    if isinstance(requested_tool,dict) and set(requested_tool)=={"allow","tool","args"} and requested_tool.get("allow") is True:
+        name=requested_tool.get("tool")
+        if isinstance(name,str) and name in direct_web.NAMES and direct_web.clean(requested_tool.get("args")) is not None:
+            approved_tool={"tool":name,"args":requested_tool["args"]}
     approved_web=web.clean_query({k:v for k,v in requested_web.items() if k!="allow"}) if isinstance(requested_web,dict) and requested_web.get("allow") is True else None
-    if not isinstance(context,str) and not isinstance(need,str) and query is None and clock is None and requested_web is None:
+    if not isinstance(context,str) and not isinstance(need,str) and query is None and clock is None and requested_web is None and requested_tool is None:
         return None
     result={"context":context.strip()[:1000] if isinstance(context,str) else "",
             "need":need.strip()[:600] if isinstance(need,str) else ""}
@@ -367,9 +388,12 @@ def preflight_packet(obj):
     # Other combinations remain ambiguous and are rejected as before.
     if approved_web is not None and approved_web["source"]=="weather" and clock is not None and query is None:
         clock=None
-    if sum(x is not None for x in (clock,query,requested_web))>1:
+    if sum(x is not None for x in (clock,query,requested_web,requested_tool))>1:
         # Preserve the single lookup budget; ambiguous selections are not executed.
         result["lookup_unavailable"]=True
+    elif requested_tool is not None:
+        if approved_tool is None:result["lookup_unavailable"]=True
+        else:result["tool_lookup"]=approved_tool
     elif requested_web is not None:
         if approved_web is None: result["lookup_unavailable"]=True
         else: result["web_lookup"]=approved_web
@@ -546,6 +570,9 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
             if web.TOOL in tools:
                 instruction+=f"\n当前检索日期（UTC+8）：{web.search_convergence.calendar_date().isoformat()}。最新、最近、今天等问题使用 auto，并填写合适 recency_days；历史查询不要附近期限制。\n"
                 instruction+="\n公开联网已获本轮用户许可。仅在确需公开资料且查询合适时输出 web_lookup：{\"allow\":true,\"query\":\"最少搜索关键词\",\"source\":\"从当前允许来源选择一个\",\"read_article\":false}。天气查询的 query 只写城市名（如 上海 或 Shanghai,CN），日期和天气需求保留在原问题中；天气结果自带当地日期和时区，不再同时填写 time_lookup。其他未选工具字段省略。不合适时省略，不联网，不以 need 重新申请同一禁止查询。"+tools[web.TOOL][0]
+            direct_specs={name:tools[name][0] for name in sorted(direct_web.NAMES) if name in tools}
+            if direct_specs:
+                instruction+="\n还可自主选择一个直接网页读取工具："+json.dumps(direct_specs,ensure_ascii=False)+"。已知准确公开URL且适合本轮查询时，输出 tool_lookup："+json.dumps({"allow":True,"tool":"browser_navigate","args":{"url":"https://example.org/page"}},ensure_ascii=False)+"（tool 必须是实际列出的工具名）。不得同时选择其他查询，不猜测私有URL或登录地址，不将聊天历史、身份、凭据放入URL。无需先用Exa。"
             p=preflight_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,_messages(
                 instruction,{"user_message":prompt,"recent_context":messages[:-1],
                     "known_context":known_context or {}}),event_seq=event,slot="rebuild-cognition-preflight")).text))
@@ -557,8 +584,11 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         history=p.get("history_lookup")
         clock=p.get("time_lookup")
         public_web=p.get("web_lookup")
+        direct=p.get("tool_lookup")
         try:
-            if public_web is not None:
+            if direct is not None:
+                lookup=await direct_web_lookup(runtime,owner,event,tools,direct["tool"],direct["args"])
+            elif public_web is not None:
                 lookup=await public_web_lookup(runtime,owner,event,tools,public_web,prompt=prompt)
             elif clock is not None:
                 lookup=local_time_lookup(runtime.store,owner,event,clock)
@@ -581,7 +611,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         first=await runtime.respond(provider,_context_messages(messages,combined,final=True,preflight=True),event_seq=event,slot="rebuild-chat")
         # Ordinary preflight stays at two model calls; optional bounded
         # history exploration preserves all evidence and generates only once.
-        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or history is not None or clock is not None or public_web is not None)
+        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or history is not None or clock is not None or public_web is not None or direct is not None)
     if kind=="postjudge":
         first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
         try:
