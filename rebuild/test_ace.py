@@ -8,6 +8,53 @@ from rebuild.test_cognition import Sequence
 from synora.store import Conflict
 
 class AceTests(unittest.TestCase):
+    def test_shared_policy_preserves_account_private_sources(self):
+        from rebuild import shared_policy, cognitive_prompts as cp
+        with tempfile.TemporaryDirectory() as root:
+            ds=Sequence("DeepSeek","owner reply","guest reply")
+            chat=Chat(root,[ds])
+            owner,guest="admin","friend"
+            sid=chat.create(owner); gid=chat.create(guest)
+            t1,t2=uuid.uuid4().hex,uuid.uuid4().hex
+            chat.send(owner,sid,t1,"DeepSeek","owner private phrase")
+            chat.send(guest,gid,t2,"DeepSeek","guest private phrase")
+            ace.correct(chat.store,owner,t1,"A",0)
+            ace.correct(chat.store,guest,t2,"B",0)
+            weights={k:[0.0]*(ace.DIM+1) for k in ("A","B","C")}
+            weights["B"][-1]=1.0
+            result=ace.import_policy(chat.store,owner,{"schema":"synora.aco.policy.v1","feature_id":ace.FEATURE_ID,"dimension":ace.DIM,"parameters":weights,"routes":{k:{"revision":0,"steps":v["steps"]} for k,v in ace.ROUTES.items()}})
+            ace.activate(chat.store,owner,result["version"])
+            with chat.store.transaction() as db:
+                shared_policy.bind(db,owner)
+            cp.write(chat.store,owner,"preflight","system instruction",0)
+            cp.set_role(chat.store,owner,"DeepSeek",["DeepSeek"])
+            ace.save_settings(chat.store,owner,"auto",None,True)
+            with chat.store.transaction() as db:
+                p=ace.predict(db,guest,uuid.uuid4().hex,"guest question")
+                self.assertEqual(p["version"],1)
+                self.assertEqual(ace.choose_dispatch(db,guest,uuid.uuid4().hex,p,cognition_available=True)["route"],"B")
+                self.assertEqual(cp.role(db,guest),"DeepSeek")
+                self.assertEqual(cp.read(db,guest,"preflight")["body"],"system instruction")
+                self.assertEqual(ace.settings(db,guest),ace.settings(db,owner))
+            result=ace.maybe_train(chat.store,guest)
+            self.assertEqual(result["updates"],2)
+            self.assertEqual(result["version"],2)
+            with chat.store.transaction() as db:
+                self.assertEqual(db.execute("SELECT count(*) FROM rebuild_ace_models WHERE owner=?",(guest,)).fetchone()[0],0)
+                self.assertEqual(ace.predict(db,guest,uuid.uuid4().hex,"next")["version"],2)
+            admin_view=ace.view(chat.store,owner)
+            self.assertEqual(admin_view["sample_count"],2)
+            self.assertEqual(admin_view["private_sample_count"],1)
+            self.assertNotIn("guest private phrase",json.dumps(admin_view))
+            self.assertNotIn("owner private phrase",json.dumps(ace.view(chat.store,guest)))
+            with self.assertRaises(KeyError):
+                chat.history(owner,gid)
+            with self.assertRaises(KeyError):
+                ace.correct(chat.store,owner,t2,"A",1)
+            with self.assertRaises(Conflict):
+                with chat.store.transaction() as db:
+                    shared_policy.bind(db,guest)
+
     def test_close_ab_prefers_available_preflight_only(self):
         with tempfile.TemporaryDirectory() as root:
             chat=Chat(root,[Sequence("DeepSeek")])
