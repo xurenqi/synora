@@ -6,6 +6,7 @@ Attribution: Bangumi contributors, CC BY-SA (https://bangumi.tv/about/copyright)
 The database is a derived catalogue; preserve attribution/share-alike on redistribution.
 """
 import argparse
+from contextlib import closing
 import hashlib
 import json
 import math
@@ -102,7 +103,7 @@ def connect(path):
 def ready(path):
     if not path:return False
     try:
-        with connect(path) as db:
+        with closing(connect(path)) as db:
             if db.execute("PRAGMA user_version").fetchone()[0]!=SCHEMA:return False
             row=db.execute("SELECT snapshot FROM metadata").fetchone()
             return bool(row and date_value(row["snapshot"]))
@@ -115,12 +116,12 @@ def search(path,q,item):
     with closing(connect(path)) as db:
         meta=db.execute("SELECT snapshot FROM metadata").fetchone()
         if not meta:return []
-        order=" ORDER BY CASE WHEN norm_cn=? OR norm_name=? THEN 0 ELSE 1 END, CASE WHEN rank IS NULL THEN 1 ELSE 0 END,rank,id LIMIT 4"
+        order=" ORDER BY CASE WHEN s.norm_cn=? OR s.norm_name=? THEN 0 ELSE 1 END, CASE WHEN s.rank IS NULL THEN 1 ELSE 0 END,s.rank,s.id LIMIT 4"
         if len(q)>=3:
             literal='"'+q.replace('"','""')+'"'
             rows=db.execute("SELECT s.* FROM titles JOIN subject s ON s.id=titles.rowid WHERE titles MATCH ?"+order,(literal,q,q)).fetchall()
         else:
-            rows=db.execute("SELECT * FROM subject WHERE instr(norm_cn,?)>0 OR instr(norm_name,?)>0"+order,(q,q,q,q)).fetchall()
+            rows=db.execute("SELECT s.* FROM subject s WHERE instr(s.norm_cn,?)>0 OR instr(s.norm_name,?)>0"+order,(q,q,q,q)).fetchall()
         result=[]
         for r in rows:
             details=f"Bangumi Archive 离线快照 {meta['snapshot']}（非实时）；来源：Bangumi 贡献者，CC BY-SA；原名：{r['name']}；播出日期：{r['airdate'] or '未知'}；评分：{r['score'] if r['score'] is not None else '未知'}；排名：{r['rank'] or '未知'}；"
