@@ -187,7 +187,7 @@ class FFLogsCommandTests(unittest.TestCase):
             if ids==[1]:
                 character["e0"]={"ranks":[{"report":{"code":"a"*16,"fightID":1},"rankPercent":90,"rDPS":11000,"spec":"Scholar"}]}
             elif ids==[2]:
-                character["e0"]={"ranks":[{"report":{"code":"b"*16,"fightID":1},"rankPercent":86,"rDPS":12000,"spec":"Scholar"}]}
+                character["e0"]={"ranks":[{"report":{"code":"b"*16,"fightID":1},"rankPercent":86,"rDPS":12000,"spec":"Scholar","startTime":1796499000000}]}
             return {"data":{"characterData":{"character":character}}}
         r=ff._profile_fetch(request,ff.parse("#fflogs 白银乡 测试角色"),1796500000)
         self.assertEqual(queried,[1,3,2])
@@ -198,19 +198,21 @@ class FFLogsCommandTests(unittest.TestCase):
     def test_dark_board_all_stars_and_low_ultimate_filter(self):
         zones=[{"id":59,"frozen":True,"name":"Ultimates (Legacy)","difficulties":[],
                 "encounters":[{"id":1,"name":"The Weapon's Refrain"},{"id":2,"name":"The Epic of Alexander"}]}]
-        def run(p1,p2):
-            def rank(code,p):
-                return {"report":{"code":code,"fightID":1},"rankPercent":p,"rDPS":12000,"spec":"Scholar","duration":513457}
+        def run(p1,p2,t1=1796499000000,t2=1796499000000):
+            def rank(code,p,t):
+                return {"report":{"code":code,"fightID":1},"rankPercent":p,"rDPS":12000,"spec":"Scholar","duration":513457,"startTime":t}
             def request(doc,variables=None):
                 if "RaidCatalog" in doc:return {"data":{"worldData":{"zones":zones}}}
                 self.assertIn("zoneRankings(zoneID:59",doc)
-                c={"name":"测试角色","hidden":False,"e0":{"ranks":[rank("a"*16,p1)]},"e1":{"ranks":[rank("b"*16,p2)] if p2 is not None else []},
+                c={"name":"测试角色","hidden":False,"e0":{"ranks":[rank("a"*16,p1,t1)]},"e1":{"ranks":[rank("b"*16,p2,t2)] if p2 is not None else []},
                    "s59":{"rankings":[{"encounter":{"id":1},"bestSpec":"Scholar","allStars":{"points":83.69,"rank":2596,"rankPercent":57.94}},
                                       {"encounter":{"id":2},"bestSpec":"Scholar","allStars":{"points":95.12,"rank":1234,"rankPercent":80}}]}}
                 return {"data":{"characterData":{"character":c}}}
             return ff._profile_fetch(request,ff.parse("#fflogs 白银乡 测试角色 绝本"),1796500000)
         self.assertEqual([r["id"] for r in run(1,80)["rows"]],[2])
-        self.assertEqual([r["id"] for r in run(1,10)["rows"]],[2])
+        self.assertEqual(run(1,10)["rows"],[])
+        self.assertEqual([r["id"] for r in run(1,80,t2=1500000000000)["rows"]],[1])
+        self.assertEqual(run(80,None,t1=1500000000000)["rows"],[])
         r=run(1,None)
         self.assertEqual([x["id"] for x in r["rows"]],[1])
         row=r["rows"][0]
@@ -225,7 +227,7 @@ class FFLogsCommandTests(unittest.TestCase):
             {"id":43,"frozen":True,"name":"Ultimates (Legacy)","difficulties":[],"encounters":[{"id":1062,"name":"The Epic of Alexander"}]},
         ]
         def rank(code,p,d):
-            return {"report":{"code":code,"fightID":1},"rankPercent":p,"rDPS":d,"spec":"Scholar"}
+            return {"report":{"code":code,"fightID":1},"rankPercent":p,"rDPS":d,"spec":"Scholar","startTime":1796499000000}
         def request(doc,variables=None):
             if "RaidCatalog" in doc:return {"data":{"worldData":{"zones":zones}}}
             return {"data":{"characterData":{"character":{"name":"测试角色","hidden":False,
