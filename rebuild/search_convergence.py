@@ -123,17 +123,20 @@ def extract(raw):
     title=" ".join(p.title).casefold()
     if re.search(r"captcha|access denied|verify (?:you|human)|just a moment|访问受限|安全验证|人机验证",title):return None
     body=" ".join(p.blocks).strip()
+    if re.search(r"verify (?:that )?you are human|complete the security check|请完成安全验证|请进行人机验证|访问被拒绝",body[:400],re.I):return None
     return body[:600] if len(body)>=80 else None
 
 def read_page(item,deadline,gate,https,url_parser):
     p=url_parser(item["url"])
-    if not p or p.query or not p.path or p.path=="/" or "%" in p.path:return None
+    if not p or p.query or not p.path or p.path=="/" or "%" in p.path or any(x in (".","..") for x in p.path.split("/")):return None
     if re.search(r"/(?:login|logout|signout|signin|delete|remove|edit|admin|account|subscribe|vote|like|comment)(?:/|$)",p.path,re.I):return None
     host=p.hostname
     if not gate.reserve(host,10):return None
     try:
         robots,kind=https("https://"+host+"/robots.txt",48_000,deadline,"text/plain")
-        if kind!="text/plain" or not robots_allowed(robots,item["url"]):return None
+        if kind!="text/plain" or not robots_allowed(robots,item["url"]):
+            gate.pause(host,86400)
+            return None
         if time.monotonic()>=deadline-1:return None
         raw,kind=https(item["url"],384_000,deadline,"text/html")
         if kind!="text/html":return None
@@ -142,13 +145,13 @@ def read_page(item,deadline,gate,https,url_parser):
         return body
     except Exception as e:
         code=getattr(e,"status",getattr(e,"code",0))
-        gate.pause(host,3600 if code in (401,403,429) else 120)
+        gate.pause(host,max(getattr(e,"retry_after",0),3600 if code in (401,403,429) else 120))
         return None
 
 def execute(query,read_article,deadline,gate,discover,https,url_parser):
     # An identical concurrent request shares its result. No completed-result
     # cache or background fetch is retained.
-    k=(query,read_article)
+    k=(str(gate.path),query,read_article)
     with _guard:
         task=_active.get(k)
         leader=task is None
@@ -162,7 +165,7 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser):
             raw=discover()
         except Exception as e:
             code=getattr(e,"status",getattr(e,"code",0))
-            gate.pause("mcp.exa.ai",3600 if code in (401,403,429) else 60)
+            gate.pause("mcp.exa.ai",max(getattr(e,"retry_after",0),3600 if code in (401,403,429) else 60))
             raise
         items,count=rank(query,raw,url_parser)
         if read_article and time.monotonic()<deadline-2:
