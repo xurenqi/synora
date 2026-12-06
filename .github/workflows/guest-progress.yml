@@ -1,0 +1,22 @@
+name: Guest progress regression
+on:
+  pull_request:
+    branches: [development/rebuild-v1]
+    paths:
+      - 'rebuild/**'
+      - '.github/workflows/guest-progress.yml'
+permissions:
+  contents: read
+jobs:
+  guest-progress:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Install test dependencies
+        run: python3 -m pip install 'PyJWT[crypto]==2.10.1'
+      - name: Guest authorization and public projection
+        run: python3 -m unittest -v rebuild.test_admin_boundary
+      - name: Browser script syntax
+        run: |
+          python3 -c 'from pathlib import Path; s=Path("rebuild/index.html").read_text(); Path("/tmp/synora-guest.js").write_text(s.split("<script>",1)[1].split("</script>",1)[0])'
+          node --check /tmp/synora-guest.js
