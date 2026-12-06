@@ -79,7 +79,7 @@ class EnvironmentTests(unittest.TestCase):
             with patch("rebuild.chat.time.time",return_value=t+12*3600):
                 self.assertNotEqual(chat.live_state(owner)["blocks"],live["blocks"])
                 chat.reflect(owner,sid,rid,"Qwen")
-            self.assertIn("第一人称认知记录",b.requests[-1][0]["content"])
+            self.assertIn("认知变化记录",b.requests[-1][0]["content"])
             observed=json.loads(b.requests[-1][-1]["content"])["configured_state_at_observation"]
             self.assertEqual(observed,live["blocks"])
             self.assertEqual(chat.states.read(owner)["blocks"],old)
