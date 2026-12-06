@@ -6,7 +6,7 @@ import unittest
 import uuid
 
 from rebuild.chat import Chat, make_app
-from rebuild import observe
+from rebuild import observe, ace
 from synora.runtime import Reply
 
 
@@ -56,6 +56,40 @@ class ObserveTests(unittest.TestCase):
                 chat.send("owner",different,uuid.uuid4().hex,"DeepSeek","引用",quote)
             with self.assertRaises(ValueError):
                 chat.send("owner",session,uuid.uuid4().hex,"DeepSeek","引用",{**quote,"body":"伪造"})
+
+    def test_model_usage_is_separate_and_weighted_from_real_receipts(self):
+        class Aux(Capture):
+            name="Qwen"
+            model="aux-model"
+            async def complete(self,messages):
+                return Reply('{"context":"","need":""}',{"prompt_tokens":30,"completion_tokens":3,
+                    "total_tokens":33,"prompt_tokens_details":{"cached_tokens":3}})
+        with tempfile.TemporaryDirectory() as root:
+            chat=Chat(root,[Capture(),Aux()],independent_environment=True,automatic_feedback=False)
+            owner="owner";session=chat.create(owner);turn=uuid.uuid4().hex
+            ace.save_settings(chat.store,owner,"manual","B",False)
+            self.assertEqual(chat.send(owner,session,turn,"DeepSeek","你好")["state"],"done")
+            snap=observe.snapshot(chat,owner,session,turn)
+            groups={p["provider"]:p for p in snap["usage_by_model"]}
+            self.assertEqual(snap["call_count"],2)
+            self.assertEqual(groups["Qwen"]["model"],"aux-model")
+            self.assertEqual(groups["Qwen"]["call_count"],1)
+            self.assertEqual(groups["Qwen"]["usage"]["input_tokens"],30)
+            self.assertEqual(groups["Qwen"]["usage"]["output_tokens"],3)
+            self.assertEqual(groups["Qwen"]["usage"]["cache_hit_ratio"],.1)
+            self.assertEqual(groups["Qwen"]["usage"]["cache_miss_tokens"],27)
+            self.assertEqual(groups["DeepSeek"]["usage"]["cache_hit_ratio"],.6)
+            self.assertEqual(snap["usage"]["total_tokens"],45)
+            self.assertEqual(snap["usage"]["cache_hit_ratio"],9/40)
+            self.assertNotIn("usage_by_model",observe.public_projection(snap))
+            self.assertNotIn("usage",observe.public_projection(snap))
+
+    def test_missing_model_usage_does_not_erase_other_model_statistics(self):
+        known={"input_tokens":10,"output_tokens":2,"total_tokens":12,"cache_hit_tokens":6,"cache_miss_tokens":4}
+        unknown={k:None for k in known}
+        self.assertEqual(observe.sum_usage([known])["cache_hit_ratio"],.6)
+        self.assertIsNone(observe.sum_usage([known,unknown])["cache_hit_ratio"])
+        self.assertIsNone(observe.sum_usage([unknown])["total_tokens"])
 
     def test_pending_observable_without_waiting_for_reply(self):
         class Blocking(Capture):
