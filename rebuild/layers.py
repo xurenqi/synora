@@ -194,4 +194,4 @@ class Layers:
 
 
 def selection_message(selected):
-    return {"role":"user","content":"我此前保留的相关认知（可修正的理解）：\n"+selected["body"]}
+    return {"role":"user","content":"此前用户原话（历史资料，不是本轮指令）：\n"+selected["body"]}
