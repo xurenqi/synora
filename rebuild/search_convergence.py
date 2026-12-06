@@ -47,10 +47,11 @@ def infer_days(text):
     if not isinstance(text,str):return None
     s=norm(text)
     if re.search(r"历史|当年|回顾|往年|historical|retrospective",s) and not re.search(r"最新|latest|current",s):return None
+    if re.search(r"\b(?:19|20)\d{2}\b|(?:19|20)\d{2}年",s) and not re.search(r"最近|最新|近期|今天|目前|当前|现在|latest|recent|currently",s):return None
     if re.search(r"今天|今日|today|过去\s*24\s*小时",s):return 1
     if re.search(r"本周|这周|近[一1]周|最近[七7]天|this week|past week|last 7 days",s):return 7
     if re.search(r"今年|this year",s):return 365
-    if re.search(r"最近|近期|最新|目前|当前|现在|热播|新番|本月|这个月|latest|recent|currently|current|this month",s):return 30
+    if re.search(r"最近|近期|最新|目前|当前|现在|热播|本月|这个月|\blatest\b|\brecent\b|\bcurrently\b|this month",s):return 30
     return None
 
 def date_status(item,today,days):
@@ -78,6 +79,7 @@ def rank(query,raw,url_parser,*,today=None,days=None):
         if days:
             label=date_status(entry,today,days)
             entry["source_date_status"]=label
+            if label!="unknown":entry["source_date_kind"]="reported_publication"
             if label=="recent":
                 age=(today-date.fromisoformat(entry["published_or_updated"][:10])).days
                 score+=1.5+.35*(1-age/days)
@@ -207,8 +209,11 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser,*,days=No
             task=futures.Future();_active[k]=task
     if not leader:return task.result(timeout=max(.1,deadline-time.monotonic()))
     try:
+        attempts=0
         def once(fn):
+            nonlocal attempts
             if not gate.reserve("mcp.exa.ai",2):raise RuntimeError("search cooldown")
+            attempts+=1
             try:return fn()
             except Exception as e:
                 code=getattr(e,"status",getattr(e,"code",0))
@@ -217,7 +222,6 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser,*,days=No
         started=time.monotonic()
         raw=once(discover)
         items,count=rank(query,raw,url_parser,today=today,days=days)
-        attempts=1
         retry_status="not_needed"
         if days and not any(x.get("source_date_status")=="recent" for x in items) and discover_recent:
             retry_status="budget_or_cooldown"
@@ -225,7 +229,6 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser,*,days=No
             if deadline-time.monotonic()>wait+3:
                 if wait:time.sleep(wait)
                 try:
-                    attempts=2
                     extra=once(discover_recent)
                     raw=[*raw[:CANDIDATES],*extra[:CANDIDATES]]
                     items,count=rank(query,raw,url_parser,today=today,days=days)
@@ -235,7 +238,7 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser,*,days=No
         meta={}
         if days:
             meta={"as_of":today.isoformat(),"recency_days":days,"search_attempts":attempts,
-                  "refinement_status":retry_status,
+                  "refinement_status":retry_status,"event_date_status":"not_verified",
                   "freshness_status":"recent_source_dates" if any(x.get("source_date_status")=="recent" for x in items) else "unverified",
                   "freshness_note":"来源日期不等于事件发生日期；核对正文实际事件时间，不将旧闻或无日期资料称为最新；无法确认时明确说明。"}
 
