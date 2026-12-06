@@ -10,7 +10,7 @@ class ExtendedPublicDataTests(unittest.TestCase):
         description,invoke=web.configured_tools(env)[web.TOOL]
         self.assertIn("source=github/weather/wikipedia",description)
         with patch.object(web,"search") as search:
-            for source,q in [("auto","hello"),("news","news"),("fflogs","Abcdef1234567890"),("stocks","AAPL")]:
+            for source,q in [("auto","hello"),("news","news"),("fflogs","Ab12cd34ef56gh78"),("stocks","AAPL")]:
                 self.assertEqual(asyncio.run(invoke({"source":source,"query":q}))["status"],"not_configured")
             search.assert_not_called()
         for args in [{"source":"fflogs","query":"public reports"},
@@ -57,7 +57,7 @@ class ExtendedPublicDataTests(unittest.TestCase):
 
     def test_fflogs_only_public(self):
         providers={"fflogs_id":"client","fflogs_secret":"secret"}
-        args={"source":"fflogs","query":"Abcdef1234567890"}
+        args={"source":"fflogs","query":"Ab12cd34ef56gh78"}
         def report(visibility,**extra):
             return {"data":{"reportData":{"report":{"visibility":visibility,**extra}}}}
         for visibility in ("private","unlisted"):
