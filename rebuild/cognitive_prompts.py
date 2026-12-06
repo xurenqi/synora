@@ -6,6 +6,7 @@ validation remain in code. No hidden provider reasoning is collected.
 from __future__ import annotations
 import time
 from synora.store import Conflict
+from . import shared_policy
 
 DEFAULTS = {
     "preflight": (
@@ -83,6 +84,7 @@ DEFAULT_PROVIDER = "Qwen"
 LIMIT = 6000
 
 def init(store):
+    shared_policy.init(store)
     with store.transaction() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_cognition_prompts(
             owner TEXT NOT NULL, name TEXT NOT NULL, revision INTEGER NOT NULL,
@@ -91,24 +93,28 @@ def init(store):
             owner TEXT PRIMARY KEY, provider TEXT NOT NULL)""")
 
 def read(db,owner,name):
+    owner=shared_policy.owner(db,owner)
     if name not in DEFAULTS: raise ValueError("unknown prompt")
     row=db.execute("""SELECT body,revision,created FROM rebuild_cognition_prompts
         WHERE owner=? AND name=? ORDER BY revision DESC LIMIT 1""",(owner,name)).fetchone()
     return dict(row) if row else {"body":DEFAULTS[name],"revision":0,"created":None}
 
 def role(db,owner):
+    owner=shared_policy.owner(db,owner)
     row=db.execute("SELECT provider FROM rebuild_cognition_role WHERE owner=?",(owner,)).fetchone()
     return row["provider"] if row else DEFAULT_PROVIDER
 
 def set_role(store,owner,provider,available):
     if provider not in available: raise ValueError("provider not configured")
     with store.transaction() as db:
+        owner=shared_policy.owner(db,owner)
         db.execute("INSERT INTO rebuild_cognition_role VALUES(?,?) ON CONFLICT(owner) DO UPDATE SET provider=excluded.provider",(owner,provider))
         store._event(db,"rebuild.cognition.role.changed",{"provider":provider},owner)
     return provider
 
 def managed(store,owner):
     with store.transaction(write=False) as db:
+        owner=shared_policy.owner(db,owner)
         out={}
         for name,default in DEFAULTS.items():
             item=read(db,owner,name)
@@ -121,6 +127,7 @@ def write(store,owner,name,body,revision):
     if name not in DEFAULTS or not isinstance(body,str) or len(body)>LIMIT or type(revision) is not int or revision<0:
         raise ValueError("invalid prompt")
     with store.transaction() as db:
+        owner=shared_policy.owner(db,owner)
         old=read(db,owner,name)
         if old["revision"]!=revision: raise Conflict("stale prompt revision")
         if old["body"]==body: return old
