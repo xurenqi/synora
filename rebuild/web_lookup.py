@@ -25,7 +25,7 @@ TOOL = "public_web_search"
 DESCRIPTION = (
     "查询公开网页或官方公共数据，只读；选择本轮必要的最少关键词。"
     "参数 query（1至160字符），source 选择当前允许的来源，read_article=true/false。"
-    "auto 通用搜索；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query为城市名，可加英文逗号及两位国家代码，如 Singapore,SG）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）。"
+    "auto 通用搜索；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query为城市名，可加英文逗号及两位国家代码，如 Singapore,SG）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）；bangumi 动漫及作品（仅作品名）；xivapi FF14国际服道具、装备、技能（仅已知英文或日文名称，勿编造翻译）；musicbrainz 歌曲录音、艺人及发行（仅曲名）。"
     "禁止查询私人联系方式、账号凭据、违法危险操作、规避封禁或访问控制、未公开数据。"
     "不要发送账号身份、完整聊天或长期记忆，不要从历史猜测或复制隐私。"
 )
@@ -41,7 +41,7 @@ def clean_query(args):
     q=args.get("query")
     source=args.get("source","auto")
     read=args.get("read_article",False)
-    if not isinstance(q,str) or source not in ("auto","github","wikipedia","news","weather","fflogs","stocks") or type(read) is not bool:
+    if not isinstance(q,str) or source not in ("auto","github","wikipedia","news","weather","fflogs","stocks","bangumi","xivapi","musicbrainz") or type(read) is not bool:
         return None
     q=" ".join(q.split())
     if not 1<=len(q)<=160 or re.search(r"https?://|[^\s@]+@[^\s@]+\.[^\s@]+|(?:\d[\s-]?){10,}|(?:^|\s)!|(?:api[_ -]?key|password|bearer|密码|密钥|验证码)\s*[:=：]|(?:sk|ghp|gho|github_pat)-?[A-Za-z0-9_]{18,}",q,re.I):
@@ -185,6 +185,9 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     elif source=="wikipedia":
         raw=adapters.wikipedia(q,deadline,_api,_item)
     elif source=="weather": raw=adapters.weather(q,deadline,_api,_item)
+    elif source=="bangumi": raw=adapters.bangumi(q,deadline,_api,_item)
+    elif source=="xivapi": raw=adapters.xivapi(q,deadline,_api,_item)
+    elif source=="musicbrainz" and providers.get("musicbrainz_rate_dir"): raw=adapters.musicbrainz(q,deadline,_api,_item,providers)
     elif source=="fflogs" and providers.get("fflogs_id") and providers.get("fflogs_secret"):
         raw=adapters.fflogs(q,deadline,_api,_item,providers)
     elif source=="stocks" and providers.get("stocks_key"):
@@ -235,9 +238,11 @@ def configured_tools(env):
         "brave_key":"SYNORA_BRAVE_API_KEY","fflogs_id":"SYNORA_FFLOGS_CLIENT_ID",
         "fflogs_secret":"SYNORA_FFLOGS_CLIENT_SECRET","stocks_key":"SYNORA_ALPHA_VANTAGE_KEY"
     }.items()}
+    if env.get("SYNORA_DATA_DIR"): providers["musicbrainz_rate_dir"]=env["SYNORA_DATA_DIR"]
     requested=frozenset(x.strip() for x in env.get("SYNORA_WEB_SOURCES","github").split(","))
-    if requested-{"github","wikipedia","auto","news","weather","fflogs","stocks"}: return {}
-    available={"github","wikipedia","weather"}
+    if requested-{"github","wikipedia","auto","news","weather","fflogs","stocks","bangumi","xivapi","musicbrainz"}: return {}
+    available={"github","wikipedia","weather","bangumi","xivapi"}
+    if providers.get("musicbrainz_rate_dir"): available.add("musicbrainz")
     if port is not None or providers["brave_key"]: available.add("auto")
     if providers["brave_key"]: available.add("news")
     if providers["fflogs_id"] and providers["fflogs_secret"]: available.add("fflogs")
