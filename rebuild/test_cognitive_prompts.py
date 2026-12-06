@@ -30,7 +30,7 @@ class PromptTests(unittest.TestCase):
             self.assertEqual(len(q.requests),1)
             self.assertEqual(len(ds.requests),1)
             instruction=ds.requests[0][0]["content"]
-            self.assertEqual(instruction,"自定义认知形成正文。"+cp.DEFAULTS["selection"]+"自定义长期晋升正文。"+ace.TEACHING_PROTOCOL)
+            self.assertEqual(instruction,cp.TASK_PROTOCOL+"\n\n"+"自定义认知形成正文。"+cp.DEFAULTS["selection"]+"自定义长期晋升正文。"+cp.REVISIONS+ace.TEACHING_PROTOCOL)
             snap=observe.snapshot(chat,owner,s,tid)
             stage=next(x for x in snap["stages"] if x["label"]=="认知更新")
             self.assertEqual(stage["provider"],"DeepSeek")
@@ -51,8 +51,8 @@ class PromptTests(unittest.TestCase):
             ds=Sequence("DeepSeek","我想查一下天气。","明天有雨。")
             q=Sequence("Qwen",'{"thought":"","need":"查天气","reply":""}',
                 '{"allow":true,"tool":"weather","args":{}}',
-                '{"usable":true,"context":"我查到有雨。"}')
-            async def weather(args): return {"raw_private":"do-not-project"}
+                '{"usable":true,"fields":[["forecast"]]}')
+            async def weather(args): return {"forecast":"rain","raw_private":"do-not-project"}
             chat=Chat(root,[ds,q],independent_environment=True,
                       cognitive_tools={"weather":("查询天气",weather)})
             # Legacy query classifier is exercised explicitly in shadow mode.
@@ -63,12 +63,14 @@ class PromptTests(unittest.TestCase):
             self.assertEqual(chat.send("a",s,tid,"DeepSeek","明天天气")["answer"],"明天有雨。")
             with chat.store.transaction(write=False) as db:
                 suffix=ace.call_teaching_prompt(ace.routes(db,"a"))
-            self.assertEqual([x[0]["content"] for x in q.requests],[x+suffix for x in ("custom-classify","custom-plan","custom-review")])
+            self.assertEqual([x[0]["content"] for x in q.requests],[cp.TASK_PROTOCOL+"\n\n"+x+suffix for x in ("custom-classify","custom-plan","custom-review")])
             snap=observe.snapshot(chat,"a",s,tid)
             records=[x["cognition_prompt"] for x in snap["stages"] if x.get("cognition_prompt")]
             self.assertEqual(len(records),3)
             raw=json.dumps(records)
             self.assertNotIn("do-not-project",raw)
+            self.assertIn("rain",ds.requests[-1][-2]["content"])
+            self.assertNotIn("do-not-project",ds.requests[-1][-2]["content"])
             self.assertIn("my_draft",records[0]["context"]["omitted_fields"])
             self.assertIn("observed_data",records[-1]["context"]["omitted_fields"])
             with self.assertRaises(KeyError): observe.snapshot(chat,"other",s,tid)
