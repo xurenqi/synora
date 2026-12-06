@@ -340,11 +340,18 @@ function updateObserve(panel,x){
  }
  body.append(smallButton('复制运行详情',()=>copyText(observeText(x))));
 }
-function observation(turn,session){const el=document.createElement('details');el.className='observe-card';const summary=document.createElement('summary');summary.textContent='运行详情';const body=document.createElement('div');body.className='observe-body';body.textContent='展开后读取实际记录';el.append(summary,body);el.addEventListener('toggle',async()=>{if(!el.open)return;try{updateObserve(el,await api('/api/observe/'+session+'/'+turn));}catch{body.textContent='运行详情暂不可用';}});return el;}
+function updatePublicProgress(panel,x){
+ const labels={not_started:'等待处理',pending:'正在处理消息',done:'回复已完成',uncertain:'结果未确认'};
+ panel.querySelector('summary').textContent=x.state==='done'&&typeof x.elapsed==='number'?'处理过程（用时 '+seconds(x.elapsed)+'）':'处理过程 · '+(labels[x.state]||'状态未知');
+ panel.querySelector('.observe-body').textContent=labels[x.state]||'状态未知';
+}
+function observationPath(session,turn){return (canManage?'/api/observe/':'/api/progress/')+session+'/'+turn;}
+function renderObservation(panel,x){if(canManage)updateObserve(panel,x);else updatePublicProgress(panel,x);}
+function observation(turn,session){const el=document.createElement('details');el.className='observe-card';const summary=document.createElement('summary');summary.textContent=canManage?'运行详情':'处理过程';const body=document.createElement('div');body.className='observe-body';body.textContent='展开后读取实际记录';el.append(summary,body);el.addEventListener('toggle',async()=>{if(!el.open)return;try{renderObservation(el,await api(observationPath(session,turn)));}catch{body.textContent='处理记录暂不可用';}});return el;}
 function bubble(who,content,cls,meta={}){
  const d=document.createElement('div');d.className='bubble '+cls;const s=document.createElement('small');s.textContent=who+(meta.created?' · '+shortStamp(meta.created):'');d.append(s);
  if(meta.quote)d.append(quoteBox(meta.quote));
- if(meta.observe&&canManage)d.append(observation(meta.observe,current));
+ if(meta.observe)d.append(observation(meta.observe,current));
  const body=document.createElement('div');body.className='message-body';body.textContent=content??'';d.append(body);
  if(meta.turn&&meta.role){const m={turn:meta.turn,role:meta.role,author:who,body:content??''};visibleMessages.push(m);
  const actions=document.createElement('div');actions.className='message-actions';
@@ -363,8 +370,8 @@ async function history(){
 }
 async function liveObservation(session,turn,panel,bubbleNode,epoch,onConfirmed){
  while(epoch===liveEpoch&&current===session){
-  try{const x=await api('/api/observe/'+session+'/'+turn);if(epoch!==liveEpoch||current!==session)return;
-   updateObserve(panel,x);
+  try{const x=await api(observationPath(session,turn));if(epoch!==liveEpoch||current!==session)return;
+   renderObservation(panel,x);
    if(x.state==='done'&&typeof x.answer==='string'){bubbleNode.querySelector('.message-body').textContent=x.answer;bubbleNode.classList.remove('pending');onConfirmed();}
    else if(x.state==='uncertain')bubbleNode.querySelector('.message-body').textContent='结果未确认，不会自动重发';
   }catch{/* Observation is independent of the chat request. */}
@@ -471,7 +478,7 @@ $('form').onsubmit=async e=>{
  $('messages').querySelector('.empty')?.remove();
  bubble('我',text,'user',{turn:id,role:'user',created:Date.now()/1000,quote:q?{author:q.author,body:q.body}:null});
  const pending=bubble(provider,'生成中…','ai pending',{observe:id});pending.dataset.turn=id;
- const panel=pending.querySelector('details');if(panel)panel.querySelector('summary').textContent='运行详情 · 准备中';
+ const panel=pending.querySelector('details');if(panel)panel.querySelector('summary').textContent=canManage?'运行详情 · 准备中':'处理过程 · 准备中';
  $('messages').scrollTop=$('messages').scrollHeight;
  status('发送中');const epoch=++liveEpoch;
  const request=api('/api/send',{session,id,provider,text,reply_to});
