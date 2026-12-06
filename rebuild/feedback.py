@@ -132,7 +132,7 @@ def selected_context(db, owner, now, selector=SELECTOR):
     Missing/invalid/empty selection or an unconfirmed latest attempt means
     no extra context. Legacy notes are never automatically forwarded.
     """
-    row = db.execute("""SELECT c.provider,c.status,c.result,c.created,t.id AS turn
+    row = db.execute("""SELECT c.provider,c.status,c.result,c.created,t.id AS turn,t.prompt
         FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
         JOIN rebuild_sessions s ON s.id=t.session
         WHERE s.owner=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so WHERE so.session=s.id AND so.deleted_at IS NOT NULL) AND c.slot=? AND c.provider=? AND t.state='done'
@@ -141,6 +141,9 @@ def selected_context(db, owner, now, selector=SELECTOR):
         return None
     note = _note(row)
     if not note or not note.get("chat_context"):
+        return None
+    # A retained quote must be actual user text, never a generated self-claim.
+    if note["chat_context"] not in row["prompt"]:
         return None
     return {"body":note["chat_context"],"turn":note["turn"],"provider":selector}
 
