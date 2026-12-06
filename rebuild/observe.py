@@ -132,7 +132,7 @@ _PUBLIC_MODEL_LABELS = {
     "最终表达": "生成回复",
     "表达识别": "检查回答",
 }
-_PUBLIC_TOOLS = {"session_history": "查找相关对话", "current_time": "获取当前时间"}
+_PUBLIC_TOOLS = {"session_history": "查找相关对话", "current_time": "获取当前时间","public_web_search":"搜索公开网络"}
 _PUBLIC_STATUS = {"pending": "进行中", "done": "已完成", "uncertain": "未确认"}
 
 def public_projection(full):
