@@ -18,7 +18,7 @@ import time
 from datetime import datetime, timezone
 from html import unescape
 from . import public_data_adapters as adapters
-from . import exa_public
+from . import exa_public, search_convergence
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.robotparser import RobotFileParser
 
@@ -26,7 +26,7 @@ TOOL = "public_web_search"
 DESCRIPTION = (
     "查询公开网页或官方公共数据，只读；选择本轮必要的最少关键词。"
     "参数 query（1至160字符），source 选择当前允许的来源，read_article=true/false。"
-    "auto 通用网页搜索（普通公开问题、新闻、动漫、游戏、视频等优先使用；read_article=true 时按需读取一条公开搜索结果的正文）；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query为城市名，可加英文逗号及两位国家代码，如 Singapore,SG）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）；bangumi 动漫及作品（仅作品名）；xivapi FF14国际服道具、装备、技能（仅已知英文或日文名称，勿编造翻译）；musicbrainz 歌曲录音、艺人及发行（仅曲名）。"
+    "auto 通用网页搜索（普通公开问题、新闻、动漫、游戏、视频等优先使用；read_article=true 时按需读取相关公开搜索结果的正文）；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query为城市名，可加英文逗号及两位国家代码，如 Singapore,SG）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）；bangumi 动漫及作品（仅作品名）；xivapi FF14国际服道具、装备、技能（仅已知英文或日文名称，勿编造翻译）；musicbrainz 歌曲录音、艺人及发行（仅曲名）。"
     "禁止查询私人联系方式、账号凭据、违法危险操作、规避封禁或访问控制、未公开数据。"
     "不要发送账号身份、完整聊天或长期记忆，不要从历史猜测或复制隐私。"
 )
@@ -79,12 +79,17 @@ def _url(value):
     except ValueError:
         return None
 
+class PublicSourceError(RuntimeError):
+    def __init__(self,status):
+        super().__init__("public source unavailable")
+        self.status=status
+
 def _read_response(conn, path, limit, *, deadline, accept, headers=None, method="GET", body=None):
     try:
         conn.request(method,path,body=body,headers={"User-Agent":AGENT,"Accept":accept,"Accept-Encoding":"identity",**(headers or {})})
         r=conn.getresponse()
         if r.status!=200:
-            raise RuntimeError("public source unavailable")
+            raise PublicSourceError(r.status)
         content_type=r.getheader("Content-Type","").split(";",1)[0].lower()
         if r.getheader("Content-Encoding","identity").lower() not in ("","identity"):
             raise ValueError("unsupported encoding")
@@ -182,6 +187,7 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     if request is None: raise ValueError("invalid public query")
     deadline=time.monotonic()+8
     q=request["query"]; source=request["source"]; providers=providers or {}
+    candidate_count=None
     if source=="github": raw=_github(q,deadline)
     elif source=="wikipedia":
         raw=adapters.wikipedia(q,deadline,_api,_item)
@@ -199,7 +205,13 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     elif source=="auto" and providers.get("brave_key"):
         raw=adapters.brave(q,deadline,_api,_item,providers)
     elif source=="auto" and providers.get("exa_mcp"):
-        raw=exa_public.search(q,deadline,_item,_url,_text,read_article=request["read_article"])
+        if providers.get("local_search_rate_dir"):
+            gate=search_convergence.Gate(providers["local_search_rate_dir"])
+            raw,candidate_count=search_convergence.execute(q,request["read_article"],deadline,gate,
+                lambda:exa_public.search(q,deadline,_item,_url,_text,candidate_limit=12),_https,_url)
+            raw=[dict(item) for item in raw]
+        else:
+            raw=exa_public.search(q,deadline,_item,_url,_text,read_article=request["read_article"])
     else: return {"source":"public_web","status":"not_configured","results":[]}
     seen=set();items=[]
     for item in raw:
@@ -215,6 +227,7 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
                 break
     # Strict character budget, not a claim about tokenizer-specific token counts.
     result={"source":source if source!="auto" else ("searxng" if port is not None else "exa" if exa_used else "brave"),"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
+    if candidate_count is not None: result["unique_candidates"]=candidate_count
     for item in items:
         trial={**result,"results":[*result["results"],item]}
         if len(json.dumps(trial,ensure_ascii=False))<=MAX_EVIDENCE: result=trial
@@ -244,6 +257,8 @@ def configured_tools(env):
     }.items()}
     if env.get("SYNORA_DATA_DIR"): providers["musicbrainz_rate_dir"]=env["SYNORA_DATA_DIR"]
     if env.get("SYNORA_EXA_MCP_ENABLED")=="1": providers["exa_mcp"]=True
+    if env.get("SYNORA_LOCAL_SEARCH_ENABLED")=="1" and env.get("SYNORA_DATA_DIR"):
+        providers["local_search_rate_dir"]=env["SYNORA_DATA_DIR"]
     requested=frozenset(x.strip() for x in env.get("SYNORA_WEB_SOURCES","github").split(","))
     if requested-{"github","wikipedia","auto","news","weather","fflogs","stocks","bangumi","xivapi","musicbrainz"}: return {}
     available={"github","wikipedia","weather","bangumi","xivapi"}
