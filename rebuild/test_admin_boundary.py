@@ -87,4 +87,28 @@ class AdminBoundaryTests(unittest.TestCase):
         self.assertNotIn(b"private example",data)
         self.assertEqual(self.request("/api/sessions/export","friend","POST",{"session":owner,"include_details":False})[0],404)
 
+    def test_guest_public_progress_only(self):
+        private=self.chat.create("owner-subject","private")
+        pturn=uuid.uuid4().hex
+        self.chat.send("owner-subject",private,pturn,"DeepSeek","private text")
+        sid=self.chat.create("friend-subject","friend")
+        turn=uuid.uuid4().hex
+        path="/api/progress/"+sid+"/"+turn
+        self.assertEqual(self.request(path)[0],401)
+        status,data=self.request(path,"friend")
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(data),{"state":"not_started","answer":None,"elapsed":None})
+        self.chat.send("friend-subject",sid,turn,"DeepSeek","hello")
+        status,data=self.request(path,"friend")
+        self.assertEqual(status,200)
+        info=json.loads(data)
+        self.assertEqual(set(info),{"state","answer","elapsed"})
+        self.assertEqual(info["state"],"done")
+        self.assertIsInstance(info["answer"],str)
+        self.assertEqual(self.request("/api/observe/"+sid+"/"+turn,"friend")[0],403)
+        self.assertEqual(self.request("/api/progress/"+private+"/"+pturn,"friend")[0],404)
+        self.assertEqual(self.request(path,"owner")[0],404)
+        self.assertEqual(self.request("/api/progress/"+sid+"/bad","friend")[0],400)
+        self.assertEqual(self.request(path,"friend","POST",{})[0],403)
+
 if __name__=="__main__": unittest.main()
