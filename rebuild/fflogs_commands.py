@@ -386,7 +386,7 @@ def _profile_fetch(request,command,now):
     entries=_catalog(zones,command["mode"])
     if not entries:return {"status":"invalid_response"}
     variables={"name":command["name"],"server":command["server"],"region":command["region"].lower()}
-    grouped={};missing=[];name="";zone_stats={};asked_zones=set()
+    grouped={};missing=[];name=""
     # Keep categories in independent bounded batches so a trial/raid request does
     # not obscure another category; never treat missing response fields as empty.
     batches=[]
@@ -395,9 +395,7 @@ def _profile_fetch(request,command,now):
         batches.extend(group[i:i+5] for i in range(0,len(group),5))
     for batch_index,batch in enumerate(batches):
         fields=" ".join("e"+str(i)+":encounterRankings(encounterID:"+str(e["id"])+",metric:rdps,partition:-1,includePrivateLogs:false,includeOtherPlayers:false,includeCombatantInfo:false"+(",difficulty:"+str(e["difficulty"]) if e["difficulty"] is not None else "")+")" for i,e in enumerate(batch))
-        zone_ids=sorted({e["zone"] for e in batch}-asked_zones)
-        zfields=" ".join("s"+str(z)+":zoneRankings(zoneID:"+str(z)+",metric:rdps,partition:-1,includePrivateLogs:false)" for z in zone_ids)
-        doc="query PublicCharacter($name:String!,$server:String!,$region:String!){characterData{character(name:$name,serverSlug:$server,serverRegion:$region){name hidden "+fields+" "+zfields+"}}}"
+        doc="query PublicCharacter($name:String!,$server:String!,$region:String!){characterData{character(name:$name,serverSlug:$server,serverRegion:$region){name hidden "+fields+"}}}"
         try:
             data=request(doc,variables) if batch_index<24 else {"errors":[{}]}
         except TimeoutError:
@@ -413,14 +411,6 @@ def _profile_fetch(request,command,now):
         if not isinstance(c,dict) or type(c.get("hidden")) is not bool:return {"status":"invalid_response"}
         if c["hidden"]:return {"status":"hidden"}
         name=_string(c.get("name"),48)
-        for z in zone_ids:
-            summary=c.get("s"+str(z))
-            if isinstance(summary,dict) and isinstance(summary.get("rankings"),list):
-                asked_zones.add(z)
-                for stat in summary["rankings"]:
-                    if not isinstance(stat,dict) or not isinstance(stat.get("encounter"),dict):continue
-                    eid=stat["encounter"].get("id")
-                    if type(eid) is int:zone_stats[z,eid]=stat
         for i,e in enumerate(batch):
             k=(e["kind"],e["encounter"].casefold()) if e["kind"]=="绝本" else (e["kind"],e["id"])
             g=grouped.setdefault(k,{"entry":e,"blocks":[],"incomplete":False})
@@ -446,14 +436,6 @@ def _profile_fetch(request,command,now):
         if incomplete or not blocks:
             if row["state"]=="ranked":row["partial"]=True
             else:row.update(state="unknown",kills=None)
-        if row["state"]=="ranked":
-            stat=zone_stats.get((row.get("source_zone"),row.get("source_id")),{})
-            star=stat.get("allStars")
-            job=_string(stat.get("bestSpec") or stat.get("spec"),24)
-            if isinstance(star,dict) and job==row["job"]:
-                row["star_points"]=_number(star.get("points"),10000)
-                row["star_rank"]=_number(star.get("rank"),100000000)
-                row["star_percent"]=_number(star.get("rankPercent"),100)
         rows.append(row)
     if not rows or not name:return {"status":"api_error"}
     expected=("零式","绝本","极神") if command["mode"]=="高难" else (command["mode"],)
@@ -464,6 +446,32 @@ def _profile_fetch(request,command,now):
     if len(ult)>1:
         keep=[r for r in ult if not (r["percent"]<25 and r.get("old_only") and not r.get("partial"))]
         rows=[r for r in rows if r["kind"]!="绝本" or r in keep]
+    # Optional zone summaries are deliberately independent of the core clear data.
+    # Limit enrichment to displayed rows and preserve them on API errors/timeouts.
+    zone_stats={}
+    for z in sorted({r["source_zone"] for r in rows},reverse=True)[:8]:
+        doc="query PublicCharacter($name:String!,$server:String!,$region:String!){characterData{character(name:$name,serverSlug:$server,serverRegion:$region){hidden s:zoneRankings(zoneID:"+str(z)+",metric:rdps,partition:-1,includePrivateLogs:false)}}}"
+        try:
+            data=request(doc,variables)
+        except (TimeoutError,web.PublicSourceError):
+            break
+        if data.get("errors"):continue
+        char=((data.get("data") or {}).get("characterData") or {}).get("character")
+        if not isinstance(char,dict) or char.get("hidden") is not False:continue
+        summary=char.get("s")
+        if not isinstance(summary,dict) or not isinstance(summary.get("rankings"),list):continue
+        for stat in summary["rankings"]:
+            if not isinstance(stat,dict) or not isinstance(stat.get("encounter"),dict):continue
+            eid=stat["encounter"].get("id")
+            if type(eid) is int:zone_stats[z,eid]=stat
+    for row in rows:
+        stat=zone_stats.get((row["source_zone"],row["source_id"]),{})
+        star=stat.get("allStars")
+        job=_string(stat.get("bestSpec") or stat.get("spec"),24)
+        if isinstance(star,dict) and job==row["job"]:
+            row["star_points"]=_number(star.get("points"),10000)
+            row["star_rank"]=_number(star.get("rank"),100000000)
+            row["star_percent"]=_number(star.get("rankPercent"),100)
     return {"status":"selected","profile":True,"name":name,"rows":rows,"total_rows":len(rows),"missing_zones":missing,"missing_sections":missing_sections,"incomplete":incomplete,"generated":now}
 
 def _profile_svg(command,result):
