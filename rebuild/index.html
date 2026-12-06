@@ -155,6 +155,7 @@ aside h2{font-size:11px;font-weight:600;letter-spacing:.06em;margin:25px 10px 9p
 .bubble.ai{width:100%;max-width:100%;min-width:0;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;align-self:stretch;font-size:16px;line-height:1.8;color:#262531}
 .bubble.ai>small{font-size:11px;font-weight:500;color:#8a8492;margin:0 0 6px;line-height:1.4}
 .bubble.ai .message-body{font-size:inherit;line-height:inherit;min-width:0}
+.svg-preview{margin:12px 0;border:1px solid #dde2ec;border-radius:12px;overflow:hidden;background:#fff;max-width:100%;white-space:normal}.svg-preview img{display:block;width:100%;height:auto;max-height:480px;object-fit:contain;padding:10px;box-sizing:border-box}.svg-preview img[hidden]{display:none}.svg-preview details{border-top:1px solid #e5e7eb;padding:8px 12px;font-size:12px;color:#536075}.svg-preview summary{cursor:pointer}.svg-preview pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:8px 0}
 .bubble.ai .observe-card{margin:0 0 12px;padding:0;border:0;font-size:13px;color:#77727f;min-width:0;width:100%}
 .bubble.ai .observe-card>summary{display:flex;align-items:center;gap:9px;width:fit-content;max-width:100%;list-style:none;min-height:30px;line-height:1.5;overflow-wrap:anywhere}
 .bubble.ai .observe-card>summary::-webkit-details-marker{display:none}
@@ -384,11 +385,79 @@ function updatePublicProgress(panel,x){
 function observationPath(session,turn){return (canManage?'/api/observe/':'/api/progress/')+session+'/'+turn;}
 function renderObservation(panel,x){if(canManage)updateObserve(panel,x);else updatePublicProgress(panel,x);}
 function observation(turn,session){const el=document.createElement('details');el.className='observe-card';const summary=document.createElement('summary');summary.textContent=canManage?'运行详情':'处理过程';const body=document.createElement('div');body.className='observe-body';body.textContent='展开后读取实际记录';el.append(summary,body);el.addEventListener('toggle',async()=>{if(!el.open)return;try{renderObservation(el,await api(observationPath(session,turn)));}catch{body.textContent='处理记录暂不可用';}});return el;}
+// SVG preview: static drawing only. Never insert model markup into the chat DOM.
+// BEGIN STATIC SVG PREVIEW
+const SVG_NS='http://www.w3.org/2000/svg';
+const svgTags=new Set('svg g defs title desc path rect circle ellipse line polyline polygon text tspan linearGradient radialGradient stop clipPath'.split(' '));
+const svgAttrs=new Set('id viewBox width height x y x1 y1 x2 y2 cx cy r rx ry d points transform fill fill-opacity fill-rule stroke stroke-width stroke-opacity stroke-linecap stroke-linejoin stroke-dasharray stroke-dashoffset opacity font-size font-family font-weight font-style text-anchor dominant-baseline dx dy rotate textLength lengthAdjust gradientUnits gradientTransform fx fy fr offset stop-color stop-opacity clip-path clip-rule clipPathUnits preserveAspectRatio'.split(' '));
+function sanitizeSvg(source){
+ if(typeof source!=='string'||source.length>30000||/<!|<\?|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/.test(source))return null;
+ try{
+  const parsed=new DOMParser().parseFromString(source,'image/svg+xml'),root=parsed.documentElement;
+  if(root.localName!=='svg'||![SVG_NS,null].includes(root.namespaceURI)||parsed.querySelector('parsererror'))return null;
+  const safe=document.implementation.createDocument(SVG_NS,'svg',null);
+  let nodes=0,textSize=0;
+  function copy(input,output,depth){
+   if(depth>24||++nodes>500||!svgTags.has(input.localName)||![SVG_NS,null].includes(input.namespaceURI)||(depth>0&&input.localName==='svg'))throw Error('unsupported SVG element');
+   for(const a of input.attributes){
+    if(a.name==='xmlns'&&depth===0&&a.value===SVG_NS)continue;
+    const v=a.value.trim();
+    if(a.namespaceURI||!svgAttrs.has(a.name)||v.length>12000||/[\\<>\x00-\x1f;@]/.test(v)||/\/\*/.test(v))throw Error('unsupported SVG attribute');
+    if(/url\s*\(/i.test(v)&&!(/^url\(#[A-Za-z_][A-Za-z0-9_.-]{0,63}\)$/.test(v)&&['fill','stroke','clip-path'].includes(a.name)))throw Error('external SVG reference');
+    if(a.name==='id'&&!/^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/.test(v))throw Error('invalid SVG id');
+    output.setAttribute(a.name,v);
+   }
+   for(const child of input.childNodes){
+    if(child.nodeType===1){const next=safe.createElementNS(SVG_NS,child.localName);copy(child,next,depth+1);output.append(next);}
+    else if(child.nodeType===3||child.nodeType===4){
+     textSize+=child.nodeValue.length;if(textSize>8000)throw Error('SVG text limit');
+     output.append(safe.createTextNode(child.nodeValue));
+    }else if(child.nodeType!==8)throw Error('unsupported SVG content');
+   }
+  }
+  copy(root,safe.documentElement,0);
+  const out=safe.documentElement;
+  let box=out.getAttribute('viewBox');
+  if(!box){
+   const dim=(name,fallback)=>{const v=out.getAttribute(name);return v===null?fallback:/^\d+(?:\.\d+)?(?:px)?$/.test(v)?parseFloat(v):NaN;};
+   const w=dim('width',640),h=dim('height',400);box='0 0 '+w+' '+h;
+  }
+  const bounds=box.trim().split(/[\s,]+/).map(Number);
+  if(bounds.length!==4||bounds.some(x=>!Number.isFinite(x)||Math.abs(x)>100000)||bounds[2]<=0||bounds[3]<=0||bounds[2]/bounds[3]>100||bounds[3]/bounds[2]>100)return null;
+  out.setAttribute('viewBox',bounds.join(' '));
+  const scale=Math.min(1,1600/Math.max(bounds[2],bounds[3]));
+  out.setAttribute('width',String(Math.max(1,Math.round(bounds[2]*scale))));
+  out.setAttribute('height',String(Math.max(1,Math.round(bounds[3]*scale))));
+  return new XMLSerializer().serializeToString(out);
+ }catch{return null;}
+}
+function renderMessage(body,content,assistant){
+ const value=typeof content==='string'?content:'';
+ body.textContent=value;
+ if(!assistant||!value.includes('\x60\x60\x60'))return;
+ const blocks=/^ {0,3}\x60{3}svg[ \t]*\r?\n([\s\S]*?)^ {0,3}\x60{3}[ \t]*(?=\r?$)/gim;
+ const parts=[];let last=0,count=0,m;
+ while(count<3&&(m=blocks.exec(value))){
+  const cleaned=sanitizeSvg(m[1].trim());
+  if(!cleaned)continue;
+  parts.push(document.createTextNode(value.slice(last,m.index)));
+  const panel=document.createElement('div');panel.className='svg-preview';
+  const img=document.createElement('img');img.alt='AI 生成的 SVG 矢量图';img.decoding='async';
+  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(cleaned);
+  const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');
+  summary.textContent='查看 SVG 源码';pre.textContent=m[1].trim();
+  details.append(summary,pre);panel.append(img,details);
+  img.addEventListener('error',()=>{img.hidden=true;summary.textContent='图像无法显示 · 查看源码';details.open=true;},{once:true});
+  parts.push(panel);last=blocks.lastIndex;count++;
+ }
+ if(count){parts.push(document.createTextNode(value.slice(last)));body.replaceChildren(...parts);}
+}
+// END STATIC SVG PREVIEW
 function bubble(who,content,cls,meta={}){
  const d=document.createElement('div');d.className='bubble '+cls;const s=document.createElement('small');s.textContent=who+(meta.created?' · '+shortStamp(meta.created):'');d.append(s);
  if(meta.quote)d.append(quoteBox(meta.quote));
  if(meta.observe)d.append(observation(meta.observe,current));
- const body=document.createElement('div');body.className='message-body';body.textContent=content??'';d.append(body);
+ const body=document.createElement('div');body.className='message-body';renderMessage(body,content,meta.role==='ai');d.append(body);
  if(meta.turn&&meta.role){const m={turn:meta.turn,role:meta.role,author:who,body:content??''};visibleMessages.push(m);
  const actions=document.createElement('div');actions.className='message-actions';
  const check=document.createElement('input');check.type='checkbox';check.className='message-select';check.setAttribute('aria-label','选择分享消息');check.dataset.key=messageKey(m);check.hidden=!sharing;check.checked=chosen.has(messageKey(m));check.onchange=()=>selectShare(m,check.checked);
@@ -408,7 +477,7 @@ async function liveObservation(session,turn,panel,bubbleNode,epoch,onConfirmed){
  while(epoch===liveEpoch&&current===session){
   try{const x=await api(observationPath(session,turn));if(epoch!==liveEpoch||current!==session)return;
    renderObservation(panel,x);
-   if(x.state==='done'&&typeof x.answer==='string'){bubbleNode.querySelector('.message-body').textContent=x.answer;bubbleNode.classList.remove('pending');onConfirmed();}
+   if(x.state==='done'&&typeof x.answer==='string'){renderMessage(bubbleNode.querySelector('.message-body'),x.answer,true);bubbleNode.classList.remove('pending');onConfirmed();}
    else if(x.state==='uncertain')bubbleNode.querySelector('.message-body').textContent='结果未确认，不会自动重发';
   }catch{/* Observation is independent of the chat request. */}
   await new Promise(resolve=>setTimeout(resolve,800));
