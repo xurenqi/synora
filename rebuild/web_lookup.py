@@ -26,7 +26,7 @@ TOOL = "public_web_search"
 DESCRIPTION = (
     "查询公开网页或官方公共数据，只读；选择本轮必要的最少关键词。"
     "参数 query（1至160字符），source 选择当前允许的来源，read_article=true/false；仅 auto 可选 recency_days=1/7/30/90/365，按用户明确的时间范围填写，历史或普通知识不填。"
-    "auto 通用网页搜索（普通公开问题、新闻、动漫、游戏、视频等优先使用；read_article=true 时按需读取相关公开搜索结果的正文）；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query为城市名，可加英文逗号及两位国家代码，如 Singapore,SG）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）；bangumi 动漫及作品（仅作品名）；xivapi FF14国际服道具、装备、技能（仅已知英文或日文名称，勿编造翻译）；musicbrainz 歌曲录音、艺人及发行（仅曲名）。"
+    "auto 通用网页搜索（普通公开问题、新闻、动漫、游戏、视频等优先使用；read_article=true 时按需读取相关公开搜索结果的正文）；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query为城市名，可加英文逗号及两位国家代码，如 Singapore,SG）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）；bangumi 动漫及作品（仅作品名）；xivapi FF14国际服道具、装备、技能（仅已知英文或日文名称，勿编造翻译）；musicbrainz 歌曲录音、艺人及发行（仅曲名）；bilibili B站公开视频索引（只传准确BV号或必要搜索词；链接先提取BV号，不传跟踪参数；仅索引标题和摘要，不代表字幕或视频内容；不访问受限视频源）。"
     "禁止查询私人联系方式、账号凭据、违法危险操作、规避封禁或访问控制、未公开数据。"
     "不要发送账号身份、完整聊天或长期记忆，不要从历史猜测或复制隐私。"
 )
@@ -42,11 +42,15 @@ def clean_query(args):
     q=args.get("query")
     source=args.get("source","auto")
     read=args.get("read_article",False)
-    if not isinstance(q,str) or source not in ("auto","github","wikipedia","news","weather","fflogs","stocks","bangumi","xivapi","musicbrainz") or type(read) is not bool:
+    if not isinstance(q,str) or source not in ("auto","github","wikipedia","news","weather","fflogs","stocks","bangumi","xivapi","musicbrainz","bilibili") or type(read) is not bool:
         return None
     q=" ".join(q.split())
     if not 1<=len(q)<=160 or re.search(r"https?://|[^\s@]+@[^\s@]+\.[^\s@]+|(?:\d[\s-]?){10,}|(?:^|\s)!|(?:api[_ -]?key|password|bearer|密码|密钥|验证码)\s*[:=：]|(?:sk|ghp|gho|github_pat)-?[A-Za-z0-9_]{18,}",q,re.I):
         return None
+    if source=="bilibili":
+        if re.fullmatch(r"BV[A-Za-z0-9]{10}",q): pass
+        elif re.search(r"(?i)\bBV[A-Za-z0-9]+\b|\bsite:|\b(?:inurl|intitle):",q): return None
+        read=False
     if source=="weather":
         # Tolerate common weather/date suffixes in a city query. The original
         # text has already passed the privacy filter; never infer a location.
@@ -201,6 +205,33 @@ def _read_article(item,hosts,deadline):
     except Exception:
         return None
 
+def _bilibili_index(q,deadline,port,providers):
+    # Query the existing independent search index only. Bilibili's direct
+    # origin returned 412; do not proxy, fetch, retry or route around denial.
+    query="site:bilibili.com/video/ "+q
+    exact=q if re.fullmatch(r"BV[A-Za-z0-9]{10}",q) else None
+    if port is not None: raw=_searxng(port,query,deadline)
+    elif providers.get("brave_key"): raw=adapters.brave(query,deadline,_api,_item,providers)
+    elif providers.get("exa_mcp"):
+        root=providers.get("local_search_rate_dir")
+        if root and not search_convergence.Gate(root).reserve("mcp.exa.ai",2):
+            return []
+        raw=exa_public.search(query,deadline,_item,_url,_text,read_article=False,candidate_limit=12,
+            objective="Search existing public Bilibili video index entries only. Return titles and indexed descriptions, not live page reads or transcripts.")
+    else: return []
+    out=[]
+    for entry in raw:
+        if not entry or not isinstance(entry,dict):continue
+        p=_url(entry.get("url"))
+        if not p or p.hostname not in ("www.bilibili.com","bilibili.com") or p.netloc!=p.hostname:continue
+        m=re.fullmatch(r"/video/(BV[A-Za-z0-9]{10})/?",p.path)
+        if not m or (exact and m.group(1)!=exact):continue
+        row=_item(entry.get("title"),"https://www.bilibili.com/video/"+m.group(1)+"/",
+                  entry.get("excerpt"),entry.get("published_or_updated"))
+        if row and row["title"]:out.append(row)
+        if exact and out:break
+    return out[:MAX_RESULTS]
+
 def search(args,*,port=None,hosts=frozenset(),providers=None):
     request=clean_query(args)
     if request is None: raise ValueError("invalid public query")
@@ -209,7 +240,8 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     candidate_count=None
     freshness={}
     days=request.get("recency_days") or (search_convergence.infer_days(q) if source=="auto" else None)
-    if source=="github": raw=_github(q,deadline)
+    if source=="bilibili": raw=_bilibili_index(q,deadline,port,providers)
+    elif source=="github": raw=_github(q,deadline)
     elif source=="wikipedia":
         raw=adapters.wikipedia(q,deadline,_api,_item)
     elif source=="weather": raw=adapters.weather(q,deadline,_api,_item)
@@ -267,6 +299,9 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     result={"source":source if source!="auto" else ("searxng" if port is not None else "exa" if exa_used else "brave"),"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
     if candidate_count is not None: result["unique_candidates"]=candidate_count
     result.update(freshness)
+    if source=="bilibili":
+        result.update(evidence_kind="search_index_only",video_content_read=False,subtitle_read=False,
+            evidence_note="仅公开搜索索引资料，非B站实时API、非字幕或视频内容；不得声称看过视频，不保证统计数字实时。")
     for item in items:
         trial={**result,"results":[*result["results"],item]}
         if len(json.dumps(trial,ensure_ascii=False))<=MAX_EVIDENCE: result=trial
@@ -299,13 +334,17 @@ def configured_tools(env):
     if env.get("SYNORA_LOCAL_SEARCH_ENABLED")=="1" and env.get("SYNORA_DATA_DIR"):
         providers["local_search_rate_dir"]=env["SYNORA_DATA_DIR"]
     requested=frozenset(x.strip() for x in env.get("SYNORA_WEB_SOURCES","github").split(","))
-    if requested-{"github","wikipedia","auto","news","weather","fflogs","stocks","bangumi","xivapi","musicbrainz"}: return {}
+    if requested-{"github","wikipedia","auto","news","weather","fflogs","stocks","bangumi","xivapi","musicbrainz","bilibili"}: return {}
     available={"github","wikipedia","weather","bangumi","xivapi"}
     if providers.get("musicbrainz_rate_dir"): available.add("musicbrainz")
     if port is not None or providers["brave_key"] or providers.get("exa_mcp"): available.add("auto")
     if providers["brave_key"]: available.add("news")
     if providers["fflogs_id"] and providers["fflogs_secret"]: available.add("fflogs")
     if providers["stocks_key"]: available.add("stocks")
+    # Bilibili index search inherits the existing explicitly enabled auto search.
+    if "auto" in available and ("auto" in requested or "bilibili" in requested):
+        available.add("bilibili")
+        requested=requested|{"bilibili"}
     sources=requested & available
     if not sources: return {}
     modes="；当前仅允许 source="+"/".join(sorted(sources))+"；其他来源禁止选择。retrieved_at 是实际查询时刻，published_or_updated 是来源日期，不等于当前时刻。"
