@@ -180,6 +180,7 @@ class FFLogsCommandTests(unittest.TestCase):
         queried=[]
         def request(doc,variables=None):
             if "RaidCatalog" in doc:return {"data":{"worldData":{"zones":zones}}}
+            if "zoneRankings" in doc:return {"errors":[{"message":"optional summary unavailable"}]}
             ids=[i for i in (1,2,3) if ("encounterID:"+str(i)+",") in doc]
             self.assertEqual(len(ids),1)
             queried.extend(ids)
@@ -194,6 +195,7 @@ class FFLogsCommandTests(unittest.TestCase):
         self.assertEqual([v["kind"] for v in r["rows"]],["零式","绝本"])
         self.assertTrue(r["incomplete"])
         self.assertEqual(r["missing_zones"],[3])
+        self.assertTrue(all(v.get("star_points") is None for v in r["rows"]))
 
     def test_dark_board_all_stars_and_low_ultimate_filter(self):
         zones=[{"id":59,"frozen":True,"name":"Ultimates (Legacy)","difficulties":[],
@@ -203,9 +205,8 @@ class FFLogsCommandTests(unittest.TestCase):
                 return {"report":{"code":code,"fightID":1},"rankPercent":p,"rDPS":12000,"spec":"Scholar","duration":513457,"startTime":t}
             def request(doc,variables=None):
                 if "RaidCatalog" in doc:return {"data":{"worldData":{"zones":zones}}}
-                self.assertIn("zoneRankings(zoneID:59",doc)
                 c={"name":"测试角色","hidden":False,"e0":{"ranks":[rank("a"*16,p1,t1)]},"e1":{"ranks":[rank("b"*16,p2,t2)] if p2 is not None else []},
-                   "s59":{"rankings":[{"encounter":{"id":1},"bestSpec":"Scholar","allStars":{"points":83.69,"rank":2596,"rankPercent":57.94}},
+                   "s":{"rankings":[{"encounter":{"id":1},"bestSpec":"Scholar","allStars":{"points":83.69,"rank":2596,"rankPercent":57.94}},
                                       {"encounter":{"id":2},"bestSpec":"Scholar","allStars":{"points":95.12,"rank":1234,"rankPercent":80}}]}}
                 return {"data":{"characterData":{"character":c}}}
             return ff._profile_fetch(request,ff.parse("#fflogs 白银乡 测试角色 绝本"),1796500000)
