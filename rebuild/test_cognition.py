@@ -63,7 +63,9 @@ class CognitionTests(unittest.TestCase):
             with chat.store.transaction(write=False) as db:
                 receipt=json.loads(db.execute("SELECT payload FROM events WHERE topic='rebuild.chat.requested' ORDER BY seq DESC LIMIT 1").fetchone()["payload"])
                 self.assertEqual(receipt["quote"]["author"],"DeepSeek")
-                self.assertEqual(receipt["selected_context_snapshot"]["provider"],"Qwen")
+                self.assertNotIn("selected_context_snapshot",receipt)
+                # The original user quote remains present in history, not duplicated.
+                self.assertEqual(sum(m["content"].count("我喜欢红茶") for m in ds.requests[-1]),1)
                 # Teaching projection uses conversational roles while audit records stay intact.
                 event=db.execute("SELECT max(event) FROM rebuild_turns").fetchone()[0]
                 window=ace.teaching_window(db,owner,sid,event,"Qwen")
