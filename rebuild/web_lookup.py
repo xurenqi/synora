@@ -80,16 +80,17 @@ def _url(value):
         return None
 
 class PublicSourceError(RuntimeError):
-    def __init__(self,status):
+    def __init__(self,status,retry_after=None):
         super().__init__("public source unavailable")
         self.status=status
+        self.headers={"Retry-After":retry_after}
 
 def _read_response(conn, path, limit, *, deadline, accept, headers=None, method="GET", body=None):
     try:
         conn.request(method,path,body=body,headers={"User-Agent":AGENT,"Accept":accept,"Accept-Encoding":"identity",**(headers or {})})
         r=conn.getresponse()
         if r.status!=200:
-            raise PublicSourceError(r.status)
+            raise PublicSourceError(r.status,r.getheader("Retry-After"))
         content_type=r.getheader("Content-Type","").split(";",1)[0].lower()
         if r.getheader("Content-Encoding","identity").lower() not in ("","identity"):
             raise ValueError("unsupported encoding")
