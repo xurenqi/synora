@@ -155,7 +155,7 @@ aside h2{font-size:11px;font-weight:600;letter-spacing:.06em;margin:25px 10px 9p
 .bubble.ai{width:100%;max-width:100%;min-width:0;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;align-self:stretch;font-size:16px;line-height:1.8;color:#262531}
 .bubble.ai>small{font-size:11px;font-weight:500;color:#8a8492;margin:0 0 6px;line-height:1.4}
 .bubble.ai .message-body{font-size:inherit;line-height:inherit;min-width:0}
-.svg-preview{margin:12px 0;border:1px solid #dde2ec;border-radius:12px;overflow:hidden;background:#fff;max-width:100%;white-space:normal}.svg-preview img{display:block;width:100%;height:auto;max-height:480px;object-fit:contain;padding:10px;box-sizing:border-box}.svg-preview img[hidden]{display:none}.svg-preview details{border-top:1px solid #e5e7eb;padding:8px 12px;font-size:12px;color:#536075}.svg-preview summary{cursor:pointer}.svg-preview pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:8px 0}
+.svg-preview{margin:12px 0;border:1px solid #dde2ec;border-radius:12px;overflow:hidden;background:#fff;max-width:100%;white-space:normal}.svg-preview img{display:block;width:100%;height:auto;max-height:480px;object-fit:contain;padding:10px;box-sizing:border-box}.svg-preview.svg-preview-raster img{max-height:none}.svg-preview img[hidden]{display:none}.svg-preview details{border-top:1px solid #e5e7eb;padding:8px 12px;font-size:12px;color:#536075}.svg-preview summary{cursor:pointer}.svg-preview pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:8px 0}
 .bubble.ai .observe-card{margin:0 0 12px;padding:0;border:0;font-size:13px;color:#77727f;min-width:0;width:100%}
 .bubble.ai .observe-card>summary{display:flex;align-items:center;gap:9px;width:fit-content;max-width:100%;list-style:none;min-height:30px;line-height:1.5;overflow-wrap:anywhere}
 .bubble.ai .observe-card>summary::-webkit-details-marker{display:none}
@@ -445,7 +445,7 @@ function svgStylesheet(source){
  return out.join('\n');
 }
 function sanitizeSvg(source){
- if(typeof source!=='string'||source.length>30000)return null;
+ if(typeof source!=='string'||source.length>60000)return null;
  // Accept the usual inert XML declaration; reject other processing instructions and DTDs.
  source=source.trim().replace(/^<\?xml\s+version\s*=\s*(['"])1\.[01]\1(?:\s+encoding\s*=\s*(['"])UTF-8\2)?(?:\s+standalone\s*=\s*(['"])(?:yes|no)\3)?\s*\?>\s*/i,'');
  if(/<!DOCTYPE|<!ENTITY|<\?|[\u0000-\u0008\u000b\u000c\u000e-\u001f]/i.test(source))return null;
@@ -453,7 +453,7 @@ function sanitizeSvg(source){
   const parsed=new DOMParser().parseFromString(source,'image/svg+xml'),root=parsed.documentElement;
   if(root.localName!=='svg'||![SVG_NS,null].includes(root.namespaceURI)||parsed.querySelector('parsererror'))return null;
   const safe=document.implementation.createDocument(SVG_NS,'svg',null);
-  let nodes=0,textSize=0,filters=0,uses=0,images=0;
+  let nodes=0,textSize=0,filters=0,uses=0,images=0,rasterChars=0;
   const ids=new Set(),refs=[];
   function copy(input,output,depth){
    const tag=input.localName;
@@ -467,11 +467,11 @@ function sanitizeSvg(source){
      if(tag==='image'){
       // Only small embedded PNG thumbnails; no external URLs or other MIME types.
       const m=/^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/.exec(a.value);
-      if(!m||m[1].length>1600||++images>16)throw Error('unsupported raster image');
+      if(!m||m[1].length>1600||++images>32)throw Error('unsupported raster image');
       const raw=atob(m[1]);if(raw.length<33||raw.length>1200||raw.slice(0,8)!=='\x89PNG\r\n\x1a\n'||raw.slice(12,16)!=='IHDR')throw Error('invalid PNG');
       const size=i=>((raw.charCodeAt(i)*16777216)+(raw.charCodeAt(i+1)<<16)+(raw.charCodeAt(i+2)<<8)+raw.charCodeAt(i+3));
       if(size(16)<1||size(16)>48||size(20)<1||size(20)>48)throw Error('PNG dimensions');
-      output.setAttribute('href',a.value);continue;
+      rasterChars+=a.value.length;output.setAttribute('href',a.value);continue;
      }
      if(!['use','linearGradient','radialGradient','pattern'].includes(tag)||!localRef.test(a.value))throw Error('external SVG reference');
      // Restrict recursive resource chains: use targets must be plain geometry
@@ -501,6 +501,7 @@ function sanitizeSvg(source){
    }
   }
   copy(root,safe.documentElement,0);
+  if(source.length-rasterChars>30000)return null;
   const out=safe.documentElement;
   for(const [tag,id] of refs){
    const target=Array.from(out.querySelectorAll('[id]')).find(n=>n.getAttribute('id')===id);
@@ -564,7 +565,7 @@ function renderMessage(body,content,assistant){
   const cleaned=sanitizeSvg(item.source);
   if(!cleaned)continue;
   parts.push(document.createTextNode(value.slice(last,item.start)));
-  const panel=document.createElement('div');panel.className='svg-preview';
+  const panel=document.createElement('div');panel.className='svg-preview';if(/<image\b/.test(cleaned))panel.classList.add('svg-preview-raster');
   const img=document.createElement('img');img.alt='AI 生成的 SVG 矢量图';img.decoding='async';
   img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(cleaned);
   const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');
