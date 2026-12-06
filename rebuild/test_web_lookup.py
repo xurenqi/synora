@@ -117,3 +117,58 @@ class PublicWebTests(unittest.TestCase):
                     self.assertIn("https://open-meteo.com/",str(ds.requests))
                 else:
                     self.assertNotIn("https://open-meteo.com/",str(ds.requests))
+
+
+    def test_web_consent_overrides_auto_route_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            chat=Chat(root,[],independent_environment=True)
+            owner="a"
+            def choose(scores,consent=True,available=True):
+                with chat.store.transaction() as db:
+                    return ace.choose_dispatch(db,owner,tid(),{"version":1,"scores":scores,"metrics":{}},cognition_available=available,web_allowed=consent)
+            for scores in ({"A":.95,"B":.03,"C":.02},{"C":.95,"A":.03,"B":.02},{},{"B":.95,"A":.03,"C":.02}):
+                result=choose(scores)
+                self.assertEqual((result["route"],result["reason"]),("B","web_consent_preflight"))
+                self.assertEqual(result["scores"],scores)
+            self.assertEqual(choose({"A":.95,"B":.03,"C":.02},False)["route"],"A")
+            self.assertEqual(choose({"A":.95,"B":.03,"C":.02},True,False)["route"],"A")
+            ace.save_settings(chat.store,owner,"manual","A",False)
+            self.assertEqual(choose({"B":.99})["route"],"A")
+            ace.save_settings(chat.store,owner,"shadow",None,False)
+            self.assertEqual(choose({"B":.99})["kind"],"legacy")
+
+    def test_web_consent_auto_chat_and_no_automatic_label(self):
+        for consent,configured,search_needed in ((True,True,True),(True,True,False),(False,True,False),(True,False,False)):
+            with self.subTest(consent=consent,configured=configured,search_needed=search_needed),tempfile.TemporaryDirectory() as root:
+                log=[];calls=[]
+                async def search(args):
+                    calls.append(args)
+                    return {"source":"weather","status":"selected","results":[{"url":"https://open-meteo.com/","title":"上海天气","excerpt":"公开预报"}]}
+                ds=Recorder("DeepSeek",["正常回复"],log)
+                packet={"context":"","need":"","ace_route":"B"}
+                if search_needed:
+                    packet["web_lookup"]={"allow":True,"source":"weather","query":"上海"}
+                q=Recorder("Qwen",[json.dumps(packet,ensure_ascii=False)],log)
+                chat=Chat(root,[ds,q],independent_environment=True,cognitive_tools={web.TOOL:(web.DESCRIPTION,search)} if configured else {})
+                owner="a";session=chat.create(owner)
+                ace.save_settings(chat.store,owner,"auto",None,False)
+                package={"schema":"synora.aco.policy.v1","feature_id":ace.FEATURE_ID,"dimension":ace.DIM,
+                    "routes":{k:{"revision":0,"steps":v["steps"]} for k,v in ace.ROUTES.items()},
+                    "parameters":{k:[0.0]*ace.DIM+[6.0 if k=="A" else 0.0] for k in ace.ROUTES}}
+                model=ace.import_policy(chat.store,owner,package)
+                ace.activate(chat.store,owner,model["version"])
+                turn=tid()
+                out=chat.send(owner,session,turn,"DeepSeek","明天上海会下雨吗？",web_allowed=consent)
+                self.assertEqual(out["state"],"done")
+                overridden=consent and configured
+                self.assertEqual(log,["Qwen","DeepSeek"] if overridden else ["DeepSeek"])
+                self.assertEqual(len(calls),int(search_needed))
+                d=observe.snapshot(chat,owner,session,turn)["ace_dispatch"]
+                self.assertEqual(d["route"],"B" if overridden else "A")
+                self.assertEqual(d["reason"],"web_consent_preflight" if overridden else "learned")
+                if overridden:
+                    with chat.store.transaction() as db:
+                        row=db.execute("SELECT event FROM rebuild_turns WHERE id=?",(turn,)).fetchone()
+                        ace.teach(db,owner,row["event"],[{"ref":"1","turn":turn,"visible_context":{"complete":True}}],[{"ref":"1","route":"B"}],ace.routes(db,owner))
+                        self.assertEqual(db.execute("SELECT count(*) FROM rebuild_ace_labels WHERE owner=? AND turn=?",(owner,turn)).fetchone()[0],0)
+                    self.assertEqual(ace.correct(chat.store,owner,turn,"B",0)["route"],"B")
