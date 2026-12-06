@@ -10,6 +10,7 @@ import logging
 import json
 import re
 import time
+import threading
 import uuid
 from pathlib import Path
 from filelock import FileLock, Timeout
@@ -25,7 +26,7 @@ ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 class Chat:
-    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None):
+    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.lock_dir = root / "session-locks"
@@ -38,6 +39,8 @@ class Chat:
         self.states = StateSpace(self.store)
         self.independent_environment = independent_environment
         self.automatic_feedback = automatic_feedback
+        self.defer_maintenance = defer_maintenance
+        self._maintenance_slot = threading.BoundedSemaphore(1)
         self.cognitive_tools = dict(cognitive_tools or {})
         self.runtime = Runtime(self.store)
         for provider in providers:
@@ -275,7 +278,8 @@ class Chat:
                 observed=None
             teaching_window=ace.teaching_window(db,owner,session,event,selector) if self.independent_environment else []
             route_options=ace.routes(db,owner) if teaching_window else {}
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=longterm.selected(db,owner),prompts=prompts,teaching_window=teaching_window,route_options=route_options)
+            visible_memory=longterm.selected(db,owner)
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=visible_memory,prompts=prompts,teaching_window=teaching_window,route_options=route_options)
         try:
             cp.record(self.store,owner,event,feedback.SLOT,provider,messages[0]["content"],context=cp.context_view(messages,feedback.SLOT))
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
@@ -296,7 +300,10 @@ class Chat:
                     tid=next((r["turn"] for r in teaching_window if r["ref"]==ref),None)
                     source=db.execute("SELECT * FROM rebuild_turns WHERE id=? AND session=? AND state='done'",(tid,session)).fetchone()
                     proposal={k:v for k,v in proposal.items() if k!="ref"}
-                if source is not None:
+                revision=result["note"].get("memory_revision")
+                if revision is not None:
+                    longterm.revise(db,self.store,owner,turn,revision,visible_memory)
+                elif source is not None:
                     longterm.promote(db,self.store,owner,source,proposal)
                 ace.teach(db,owner,event,teaching_window,result["note"].get("ace_routes"),route_options)
             return result
@@ -429,14 +436,34 @@ class Chat:
                 ace.finish_advice(db,owner,event,request_id)
             except Exception as exc:
                 logging.getLogger(__name__).warning("ACE teaching receipt skipped: %s",type(exc).__name__)
-        if self.automatic_feedback and not had_demand:
-            self._automatic_feedback(owner,session,request_id,provider,prompt,event,evidence,runtime,selector,prompts)
-        if self.independent_environment:
-            try:
-                ace.maybe_train(self.store,owner)
-            except Exception as exc:
-                logging.getLogger(__name__).warning("ACE auto training skipped: %s",type(exc).__name__)
+        self._schedule_maintenance(owner,session,request_id,provider,prompt,event,evidence,runtime,selector,prompts,had_demand)
         return {"state":"done","answer":answer}
+
+    def _schedule_maintenance(self,owner,session,turn,provider,prompt,event,evidence,runtime,selector,prompts,had_demand):
+        def work():
+            if self.automatic_feedback and not had_demand:
+                self._automatic_feedback(owner,session,turn,provider,prompt,event,evidence,runtime,selector,prompts)
+            if self.independent_environment:
+                try:
+                    ace.maybe_train(self.store,owner)
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("ACE auto training skipped: %s",type(exc).__name__)
+        if not self.defer_maintenance:
+            work()
+            return
+        # Optional, bounded best-effort work. No queue or extra inference loop.
+        if not self._maintenance_slot.acquire(blocking=False):
+            return
+        def run():
+            try:
+                work()
+            finally:
+                self._maintenance_slot.release()
+        try:
+            threading.Thread(target=run,name="synora-maintenance",daemon=True).start()
+        except Exception as exc:
+            self._maintenance_slot.release()
+            logging.getLogger(__name__).warning("maintenance skipped: %s",type(exc).__name__)
 
     def _completion(self,db,owner,event,state):
         try:
