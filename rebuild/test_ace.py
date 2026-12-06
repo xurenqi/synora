@@ -8,6 +8,41 @@ from rebuild.test_cognition import Sequence
 from synora.store import Conflict
 
 class AceTests(unittest.TestCase):
+    def test_close_ab_prefers_available_preflight_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            chat=Chat(root,[Sequence("DeepSeek")])
+            owner="a"
+            cases=[
+                ({"A":.5044171160214667,"B":.4835368502259775,"C":.012046033752555948},True,"B","close_ab_prefer_b"),
+                ({"A":.55,"B":.45,"C":0},True,"A","learned"),
+                ({"A":.6,"B":.5},True,"A","learned"),
+                ({"A":.56,"B":.44},True,"A","learned"),
+                ({"A":.49,"B":.49,"C":.02},True,"B","close_ab_prefer_b"),
+                ({"A":.45,"B":.50,"C":.05},True,"B","learned"),
+                ({"A":.35,"B":.30,"C":.35+0.01},True,"C","learned"),
+                ({"A":.51,"B":.49},False,"A","learned"),
+                ({"A":.51,"C":.49},True,"A","learned"),
+                ({},True,"A","cold_start"),
+            ]
+            for scores,available,route,reason in cases:
+                with self.subTest(scores=scores,available=available),chat.store.transaction() as db:
+                    got=ace.choose_dispatch(db,owner,uuid.uuid4().hex,{"version":10,"scores":scores},cognition_available=available)
+                    self.assertEqual((got["route"],got["reason"]),(route,reason))
+                    self.assertEqual(got["scores"],scores)
+            ace.save_settings(chat.store,owner,"manual","A",False)
+            with chat.store.transaction() as db:
+                got=ace.choose_dispatch(db,owner,uuid.uuid4().hex,{"version":10,"scores":{"A":.51,"B":.49}},cognition_available=True)
+                self.assertEqual((got["route"],got["reason"]),("A","manual"))
+            ace.save_settings(chat.store,owner,"shadow",None,False)
+            with chat.store.transaction() as db:
+                got=ace.choose_dispatch(db,owner,uuid.uuid4().hex,{"version":10,"scores":{"A":.51,"B":.49}},cognition_available=True)
+                self.assertEqual(got["reason"],"shadow")
+            ace.save_settings(chat.store,owner,"auto",None,False)
+            ace.save_route(chat.store,owner,"B","未接入的组合",["memory_search","dialogue"],0)
+            with chat.store.transaction() as db:
+                got=ace.choose_dispatch(db,owner,uuid.uuid4().hex,{"version":10,"scores":{"A":.51,"B":.49}},cognition_available=True)
+                self.assertEqual((got["route"],got["reason"]),("A","learned"))
+
     def test_batch_teaches_and_promotes_older_source_without_extra_calls(self):
         with tempfile.TemporaryDirectory() as root:
             ds=Sequence("DeepSeek","好。","明白。","当然。")
