@@ -12,6 +12,7 @@ from synora.runtime import CompatibleProvider
 from .chat import Chat, make_app
 from .model_config import ModelConfig
 from .mcp_lookup import configured_tools
+from .web_lookup import configured_tools as configured_web
 from .invites import InviteList
 
 
@@ -91,4 +92,4 @@ def create_app():
     invites=InviteList(env["SYNORA_DATA_DIR"],env["SYNORA_OWNER_EMAIL"],env.get("SYNORA_GUEST_EMAILS","").split(","))
     identity=AccessAuth(env["SYNORA_ACCESS_ISSUER"],env["SYNORA_ACCESS_AUDIENCE"],env["SYNORA_OWNER_EMAIL"],invites=invites)
     settings=ModelConfig(env["SYNORA_DATA_DIR"],configured_providers(env),qwen_endpoint)
-    return make_app(Chat(env["SYNORA_DATA_DIR"],settings.providers(),independent_environment=True,automatic_feedback=True,cognitive_tools=configured_tools(env),defer_maintenance=True),identity,origin,settings,verified_principal=identity.authenticate,invites=invites)
+    return make_app(Chat(env["SYNORA_DATA_DIR"],settings.providers(),independent_environment=True,automatic_feedback=True,cognitive_tools={**configured_tools(env),**configured_web(env)},defer_maintenance=True),identity,origin,settings,verified_principal=identity.authenticate,invites=invites)
