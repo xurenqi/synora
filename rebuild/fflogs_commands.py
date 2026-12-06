@@ -291,8 +291,8 @@ def _display_job(name):
 
 PROFILE_MODES={"高难","零式","绝本","极神"}
 def _catalog(zones,mode):
-    """Current ranking catalog: all API-declared unfrozen high-difficulty zones.
-    FF Logs does not expose the in-game region-specific Duty Finder list."""
+    """Approximate current high-end content from FF Logs, not game unlock flags.
+    Latest raid tier and latest extreme encounter; ultimates have no date cutoff."""
     result=[];seen=set()
     for z in zones:
         if not isinstance(z,dict) or type(z.get("id")) is not int or z.get("frozen") is not False:continue
@@ -302,7 +302,7 @@ def _catalog(zones,mode):
         if not isinstance(encs,list):continue
         if "ultimate" in diffs or "ultimate" in name.lower() or name in BOSSES:
             kind="绝本";diff=diffs.get("ultimate")
-        elif "savage" in diffs and not re.search(r"criterion|dungeon|forked|tower|alliance",name,re.I):
+        elif "savage" in diffs and not re.search(r"criterion|dungeon|forked|tower|alliance|delubrum|chaotic|field operation",name,re.I):
             kind="零式";diff=diffs["savage"]
         elif "extreme" in name.lower() or any("extreme" in k for k in diffs):
             if re.search(r"unreal",name,re.I):continue
@@ -315,6 +315,13 @@ def _catalog(zones,mode):
             if key in seen:continue
             seen.add(key)
             result.append({"kind":kind,"zone":z["id"],"tier":name,"difficulty":diff,"id":e["id"],"encounter":_string(e["name"])})
+    # Choose current tiers before reading character results: do not fall back
+    # to older tiers simply because a character has not cleared the new one.
+    latest_savage=max((e["zone"] for e in result if e["kind"]=="零式"),default=None)
+    latest_extreme=max(((e["zone"],e["id"]) for e in result if e["kind"]=="极神"),default=None)
+    result=[e for e in result if e["kind"]=="绝本" or
+            (e["kind"]=="零式" and e["zone"]==latest_savage) or
+            (e["kind"]=="极神" and (e["zone"],e["id"])==latest_extreme)]
     return sorted(result,key=lambda e:(("零式","绝本","极神").index(e["kind"]),-e["zone"],e["id"]))
 
 def _fight_rows(block,entry):
@@ -403,7 +410,9 @@ def _profile_fetch(request,command,now):
     if not rows or not name:return {"status":"api_error"}
     expected=("零式","绝本","极神") if command["mode"]=="高难" else (command["mode"],)
     missing_sections=[k for k in expected if not any(r["kind"]==k for r in rows)]
-    return {"status":"selected","profile":True,"name":name,"rows":rows,"total_rows":len(rows),"missing_zones":missing,"missing_sections":missing_sections,"generated":now}
+    incomplete=any(r["state"]=="unknown" or r.get("partial") for r in rows)
+    rows=[r for r in rows if r["state"]=="ranked" and (r.get("kills") or 0)>0]
+    return {"status":"selected","profile":True,"name":name,"rows":rows,"total_rows":len(rows),"missing_zones":missing,"missing_sections":missing_sections,"incomplete":incomplete,"generated":now}
 
 def _profile_svg(command,result):
     from datetime import datetime,timezone
@@ -441,7 +450,7 @@ def _profile_svg(command,result):
             else:out.append(text(640,yy+11,"暂无记录" if r["state"]=="empty" else "未核实",14,"#8190a3","normal","end"))
         y+=h+4
     out.append(text(36,y+19,"公开排名记录 · rDPS 与 Parse 来自同一场",13,"#64748b"))
-    out.append(text(36,y+38,"FF Logs 未冻结目录 · 不限日期 · 0 模型 Token",12,"#8793a6"))
+    out.append(text(36,y+38,"最新零式 / 极神 · 绝本不限日期 · 0 模型 Token",12,"#8793a6"))
     out.append("</svg>")
     return "\n".join(out)
 
@@ -450,9 +459,10 @@ def _profile_answer(command,result):
     name=result.get("name") or command["name"]
     url="https://cn.fflogs.com/character/"+command["region"]+"/"+quote(command["server"],safe="")+"/"+quote(command["name"],safe="")
     out="FF Logs · "+name+" · "+command["server"]+"（0 次模型调用）\n"
-    out+="按 FF Logs 未冻结的高难排名目录展示，不限日期。此目录不等同于国服游戏内任务搜索器。\n"
-    if result["missing_zones"] or result.get("missing_sections") or any(r["state"]=="unknown" or r.get("partial") for r in rows):out+="部分排名或目录未核实；≥ 为已取得的记录下限，不等同于所有实际击杀。\n"
+    out+="仅展示已取得公开通关排名的最新零式、最新极神及绝本（不限日期）。按 FF Logs 目录推定当前期，不是国服游戏内解限状态。\n"
+    if result["missing_zones"] or result.get("missing_sections") or result.get("incomplete") or any(r.get("partial") for r in rows):out+="部分排名或目录未核实；≥ 为已取得的记录下限，不等同于所有实际击杀。\n"
     if result.get("missing_sections"):out+="未取得目录："+"、".join(result["missing_sections"])+"。\n"
+    if not rows:out+="未取得符合当前高难筛选的公开通关排名。\n"
     out+="原始角色页："+url
     for start in range(0,len(rows),24):
         chunk=rows[start:start+24]
