@@ -136,7 +136,7 @@ def fetch(root,command,*,api=None,creds=None,gate=None):
     try:
         with FileLock(str(Path(root)/".fflogs-query.lock"),timeout=0,mode=0o600):
             if not gate.reserve(host,3):return {"status":"cooldown"}
-            deadline=time.monotonic()+(25 if command["mode"] in PROFILE_MODES else 12)
+            deadline=time.monotonic()+(45 if command["mode"] in PROFILE_MODES else 12)
             try:
                 auth=base64.b64encode((creds[0]+":"+creds[1]).encode()).decode("ascii")
                 token=api(TOKEN_URL,deadline,method="POST",
@@ -294,8 +294,8 @@ def _catalog(zones,mode):
     """Approximate current high-end content from FF Logs, not game unlock flags.
     Latest raid tier and latest extreme encounter; ultimates have no date cutoff."""
     result=[];seen=set()
-    for z in zones:
-        if not isinstance(z,dict) or type(z.get("id")) is not int or z.get("frozen") is not False:continue
+    for z in sorted((v for v in zones if isinstance(v,dict) and type(v.get("id")) is int),key=lambda v:-v["id"]):
+        if not isinstance(z,dict) or type(z.get("id")) is not int:continue
         name=_string(z.get("name"))
         diffs={_string(d.get("name")).lower():d.get("id") for d in (z.get("difficulties") or []) if isinstance(d,dict) and type(d.get("id")) is int}
         encs=z.get("encounters")
@@ -308,6 +308,7 @@ def _catalog(zones,mode):
             if re.search(r"unreal",name,re.I):continue
             kind="极神";diff=next((v for k,v in diffs.items() if "extreme" in k),None)
         else:continue
+        if kind!="绝本" and z.get("frozen") is not False:continue
         if mode not in ("高难",kind):continue
         for e in encs:
             if not isinstance(e,dict) or type(e.get("id")) is not int or not _string(e.get("name")):continue
@@ -371,14 +372,14 @@ def _profile_fetch(request,command,now):
     # Keep categories in independent bounded batches so a trial/raid request does
     # not obscure another category; never treat missing response fields as empty.
     batches=[]
-    for kind in ("零式","绝本","极神"):
+    for kind in ("零式","极神","绝本"):
         group=[e for e in entries if e["kind"]==kind]
         batches.extend(group[i:i+5] for i in range(0,len(group),5))
     for batch_index,batch in enumerate(batches):
         fields=" ".join("e"+str(i)+":encounterRankings(encounterID:"+str(e["id"])+",metric:rdps,partition:-1,includePrivateLogs:false,includeOtherPlayers:false,includeCombatantInfo:false"+(",difficulty:"+str(e["difficulty"]) if e["difficulty"] is not None else "")+")" for i,e in enumerate(batch))
         doc="query PublicCharacter($name:String!,$server:String!,$region:String!){characterData{character(name:$name,serverSlug:$server,serverRegion:$region){name hidden "+fields+"}}}"
         try:
-            data=request(doc,variables) if batch_index<8 else {"errors":[{}]}
+            data=request(doc,variables) if batch_index<24 else {"errors":[{}]}
         except TimeoutError:
             data={"errors":[{}]}
         if data.get("errors"):
