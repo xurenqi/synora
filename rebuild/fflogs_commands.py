@@ -368,13 +368,17 @@ def _profile_fetch(request,command,now):
     if not entries:return {"status":"invalid_response"}
     variables={"name":command["name"],"server":command["server"],"region":command["region"].lower()}
     grouped={};missing=[];name=""
-    # Bounded network workload; preserve every catalog row, marking unqueried rows unknown.
-    for start in range(0,len(entries),5):
-        batch=entries[start:start+5]
+    # Keep categories in independent bounded batches so a trial/raid request does
+    # not obscure another category; never treat missing response fields as empty.
+    batches=[]
+    for kind in ("零式","绝本","极神"):
+        group=[e for e in entries if e["kind"]==kind]
+        batches.extend(group[i:i+5] for i in range(0,len(group),5))
+    for batch_index,batch in enumerate(batches):
         fields=" ".join("e"+str(i)+":encounterRankings(encounterID:"+str(e["id"])+",metric:rdps,partition:-1,includePrivateLogs:false,includeOtherPlayers:false,includeCombatantInfo:false"+(",difficulty:"+str(e["difficulty"]) if e["difficulty"] is not None else "")+")" for i,e in enumerate(batch))
         doc="query PublicCharacter($name:String!,$server:String!,$region:String!){characterData{character(name:$name,serverSlug:$server,serverRegion:$region){name hidden "+fields+"}}}"
         try:
-            data=request(doc,variables) if start<40 else {"errors":[{}]}
+            data=request(doc,variables) if batch_index<8 else {"errors":[{}]}
         except TimeoutError:
             data={"errors":[{}]}
         if data.get("errors"):
@@ -394,7 +398,9 @@ def _profile_fetch(request,command,now):
             block=c.get("e"+str(i))
             if isinstance(block,dict) and isinstance(block.get("ranks"),list):
                 g["blocks"].append(block)
-            else:g["incomplete"]=True
+            else:
+                g["incomplete"]=True
+                missing.append(e["id"])
     rows=[]
     for g in grouped.values():
         ranks=[];incomplete=g["incomplete"];blocks=g["blocks"]
