@@ -22,10 +22,6 @@ from .search_convergence import Gate, retry_seconds
 
 PREFIX=re.compile(r"^\s*([#/＃／]?)(?:fflogs|(?<=[#/＃／])logs)(?=\s|$)",re.I)
 HELP="用法：#fflogs 服务器 角色名 [零式|绝本|极神|zone=编号]；/fflogs 角色名 服务器 [零式|绝本|极神|zone=编号]。国际服可加 region=JP/NA/EU/OC/KR。带空格的角色名用双引号包住。"
-# Explicit, version-labelled zone IDs from the public qqbotff14 README.
-# They are historical choices, not a claim about the latest live tier.
-SAVAGE=(73,68,62)
-ULTIMATE=(76,65,59,53,45,43,32,30,23,19)
 REGIONS={"CN","JP","NA","EU","OC","KR"}
 CONFIG="fflogs-client.json"
 TOKEN_URL="https://www.fflogs.com/oauth/token"
@@ -48,8 +44,8 @@ def parse(text):
                 if region not in REGIONS:raise ValueError()
                 seen.add("region")
             elif "zone" not in seen:
-                if arg=="零式":mode="零式";zones=SAVAGE
-                elif arg=="绝本":mode="绝本";zones=ULTIMATE
+                if arg=="零式":mode="零式"
+                elif arg=="绝本":mode="绝本"
                 elif arg=="极神":mode="极神";zones=()
                 elif re.fullmatch(r"zone=[1-9]\d{0,5}",arg):
                     zones=(int(arg[5:]),);mode="指定区域"
@@ -213,8 +209,6 @@ def answer(command,result):
     url="https://cn.fflogs.com/character/"+command["region"]+"/"+quote(command["server"],safe="")+"/"+quote(command["name"],safe="")
     rows=result["rows"]
     out=prefix+f"{name} · {command['server']} ({command['region']})\n{command['mode']} · rDPS · FF Logs 公开 API\n"
-    if command["zones"]==SAVAGE:out+="范围：7.x 零式区域 73 / 68 / 62（非自动最新版本）。\n"
-    if command["zones"]==ULTIMATE:out+="绝本按历史区域展示；不同版本记录不合并，避免重复计数。\n"
     if not rows:out+="所选区域没有返回可展示的公开战绩。\n"
     if result["missing_zones"]:out+="未取得部分区域资料，结果不完整。\n"
     for r in rows[:24]:
@@ -229,57 +223,41 @@ def answer(command,result):
 JOBS={"Paladin":"骑士","Warrior":"战士","DarkKnight":"暗黑骑士","Gunbreaker":"绝枪战士","WhiteMage":"白魔","Scholar":"学者","Astrologian":"占星","Sage":"贤者","Monk":"武僧","Dragoon":"龙骑","Ninja":"忍者","Samurai":"武士","Reaper":"钐镰客","Viper":"蝰蛇","Bard":"诗人","Machinist":"机工士","Dancer":"舞者","BlackMage":"黑魔","Summoner":"召唤","RedMage":"赤魔","Pictomancer":"绘灵"}
 BOSSES={"The Unending Coil of Bahamut":"绝巴哈","The Weapon's Refrain":"绝神兵","The Epic of Alexander":"绝亚历山大","Dragonsong's Reprise":"绝龙诗","The Omega Protocol":"绝欧米茄","Futures Rewritten":"绝伊甸","Dancing Mad":"绝狂乱"}
 PROFILE_MODES={"高难","零式","绝本","极神"}
-def _two_years(now):
-    from datetime import datetime,timezone
-    dt=datetime.fromtimestamp(now,timezone.utc)
-    try:return dt.replace(year=dt.year-2).timestamp()*1000
-    except ValueError:return dt.replace(year=dt.year-2,day=28).timestamp()*1000
-
 def _catalog(zones,mode):
-    """Select from official catalog; no character-dependent tier selection.
-    Catalog may lead the region's launch calendar; do not call that verified."""
-    entries=[]
+    """Current ranking catalog: all API-declared unfrozen high-difficulty zones.
+    FF Logs does not expose the in-game region-specific Duty Finder list."""
+    result=[];seen=set()
     for z in zones:
-        if not isinstance(z,dict) or type(z.get("id")) is not int:continue
+        if not isinstance(z,dict) or type(z.get("id")) is not int or z.get("frozen") is not False:continue
         name=_string(z.get("name"))
-        encounters=z.get("encounters")
-        if not isinstance(encounters,list):continue
-        encs=[e for e in encounters if isinstance(e,dict) and type(e.get("id")) is int and _string(e.get("name"))]
-        if not encs:continue
-        diffs={_string(d.get("name")).lower():d.get("id") for d in z.get("difficulties",[]) if isinstance(d,dict) and type(d.get("id")) is int}
-        # Main raid series, not criterion or other savage side content.
-        if ("savage" in diffs and re.search(r"\b(?:aac|arcadion|pand[aæ]monium|eden|omega|alexander|raid)\b",name,re.I)
-            and not re.search(r"criterion|dungeon|forked|tower|alliance",name,re.I)):
-            entries.append(("零式",z["id"],name,diffs["savage"],encs))
-        elif re.search(r"trials",name,re.I) and ("extreme" in name.lower() or any("extreme" in d for d in diffs)) and not re.search(r"unreal|legacy",name,re.I):
-            entries.append(("极神",z["id"],name,next((v for k,v in diffs.items() if "extreme" in k),None),encs))
-        elif "ultimate" in diffs or "ultimate" in name.lower() or name in BOSSES:
-            entries.append(("绝本",z["id"],name,diffs.get("ultimate"),encs))
-    result=[]
-    for kind in ("零式","绝本","极神"):
+        diffs={_string(d.get("name")).lower():d.get("id") for d in (z.get("difficulties") or []) if isinstance(d,dict) and type(d.get("id")) is int}
+        encs=z.get("encounters")
+        if not isinstance(encs,list):continue
+        if "ultimate" in diffs or "ultimate" in name.lower() or name in BOSSES:
+            kind="绝本";diff=diffs.get("ultimate")
+        elif "savage" in diffs and not re.search(r"criterion|dungeon|forked|tower|alliance",name,re.I):
+            kind="零式";diff=diffs["savage"]
+        elif "extreme" in name.lower() or any("extreme" in k for k in diffs):
+            if re.search(r"unreal",name,re.I):continue
+            kind="极神";diff=next((v for k,v in diffs.items() if "extreme" in k),None)
+        else:continue
         if mode not in ("高难",kind):continue
-        group=[e for e in entries if e[0]==kind]
-        if kind!="绝本":group=sorted(group,key=lambda e:e[1],reverse=True)[:1]
-        else:group=sorted(group,key=lambda e:e[1],reverse=True)
-        seen=set()
-        for _,zone,name,diff,encs in group:
-            if kind=="极神":encs=[max(encs,key=lambda e:e["id"])]
-            for e in encs:
-                if e["id"] in seen:continue
-                seen.add(e["id"])
-                result.append({"kind":kind,"zone":zone,"tier":name,"difficulty":diff,"id":e["id"],"encounter":_string(e["name"])})
-    return result[:24]
+        for e in encs:
+            if not isinstance(e,dict) or type(e.get("id")) is not int or not _string(e.get("name")):continue
+            key=(kind,e["id"])
+            if key in seen:continue
+            seen.add(key)
+            result.append({"kind":kind,"zone":z["id"],"tier":name,"difficulty":diff,"id":e["id"],"encounter":_string(e["name"])})
+    return sorted(result,key=lambda e:(("零式","绝本","极神").index(e["kind"]),-e["zone"],e["id"]))
 
-def _fight_rows(block,entry,now):
-    """One row per encounter. Only complete, dated, identifiable public ranks
-    can contribute to two-year statistics. Never use the zone's all-time count."""
+def _fight_rows(block,entry):
+    """One row per encounter, no time cutoff. Keep rDPS and Parse from the same rank."""
     base={**entry,"job":"","percent":None,"rdps":None,"kills":None,"state":"unknown"}
     if not isinstance(block,dict) or not isinstance(block.get("ranks"),list):return base
     ranks=block["ranks"]
     if not ranks:
         partial=type(block.get("totalKills")) is int and block["totalKills"]>0
         return {**base,"state":"unknown" if partial else "empty","kills":None if partial else 0}
-    cutoff=_two_years(now)
     found={};unverified=False
     for r in ranks:
         if not isinstance(r,dict):unverified=True;continue
@@ -288,17 +266,6 @@ def _fight_rows(block,entry,now):
         code=report.get("code")
         fight=report.get("fightID",r.get("fightID"))
         if r.get("banned") or r.get("exploit"):continue
-        report_start=report.get("startTime")
-        fight_start=r.get("startTime")
-        ts=None
-        if _number(fight_start,now*1000) is not None:
-            if fight_start>=1e12:ts=fight_start
-            elif fight_start<=7*86400000 and _number(report_start,now*1000) is not None and report_start>=1e12:
-                ts=report_start+fight_start
-        if entry["kind"]=="绝本":
-            if _number(ts,now*1000) is None or ts<1e12:
-                unverified=True;continue
-            if ts<cutoff:continue
         if not isinstance(code,str) or not re.fullmatch(r"[A-Za-z0-9]{16}",code) or type(fight) is not int:
             unverified=True;continue
         p=_number(r.get("rankPercent"),100)
@@ -320,19 +287,22 @@ def _fight_rows(block,entry,now):
     return best
 
 def _profile_fetch(request,command,now):
-    meta=request("query RaidCatalog { worldData { zones { id name encounters { id name } difficulties { id name } } } }")
+    meta=request("query RaidCatalog { worldData { zones { id name frozen encounters { id name } difficulties { id name } } } }")
     zones=((meta.get("data") or {}).get("worldData") or {}).get("zones")
     if not isinstance(zones,list):return {"status":"invalid_response"}
     entries=_catalog(zones,command["mode"])
     if not entries:return {"status":"invalid_response"}
     variables={"name":command["name"],"server":command["server"],"region":command["region"].lower()}
     grouped={};missing=[];name=""
-    # Small batches bound the response size. Limit explicit request count.
+    # Bounded network workload; preserve every catalog row, marking unqueried rows unknown.
     for start in range(0,len(entries),5):
         batch=entries[start:start+5]
         fields=" ".join("e"+str(i)+":encounterRankings(encounterID:"+str(e["id"])+",metric:rdps,partition:-1,includePrivateLogs:false,includeOtherPlayers:false,includeCombatantInfo:false"+(",difficulty:"+str(e["difficulty"]) if e["difficulty"] is not None else "")+")" for i,e in enumerate(batch))
         doc="query PublicCharacter($name:String!,$server:String!,$region:String!){characterData{character(name:$name,serverSlug:$server,serverRegion:$region){name hidden "+fields+"}}}"
-        data=request(doc,variables)
+        try:
+            data=request(doc,variables) if start<40 else {"errors":[{}]}
+        except TimeoutError:
+            data={"errors":[{}]}
         if data.get("errors"):
             missing.extend(e["id"] for e in batch)
             for e in batch:
@@ -358,7 +328,7 @@ def _profile_fetch(request,command,now):
             chunk=block["ranks"];ranks.extend(chunk)
             n=block.get("totalKills",block.get("kills"))
             incomplete=incomplete or (type(n) is int and n>len(chunk))
-        row=_fight_rows({"ranks":ranks},g["entry"],now)
+        row=_fight_rows({"ranks":ranks},g["entry"])
         if incomplete or not blocks:
             if row["state"]=="ranked":row["partial"]=True
             else:row.update(state="unknown",kills=None)
@@ -366,7 +336,7 @@ def _profile_fetch(request,command,now):
     if not rows or not name:return {"status":"api_error"}
     expected=("零式","绝本","极神") if command["mode"]=="高难" else (command["mode"],)
     missing_sections=[k for k in expected if not any(r["kind"]==k for r in rows)]
-    return {"status":"selected","profile":True,"name":name,"rows":rows,"total_rows":len(rows),"missing_zones":missing,"missing_sections":missing_sections,"cutoff":_two_years(now),"generated":now}
+    return {"status":"selected","profile":True,"name":name,"rows":rows,"total_rows":len(rows),"missing_zones":missing,"missing_sections":missing_sections,"generated":now}
 
 def _profile_svg(command,result):
     from datetime import datetime,timezone
@@ -389,15 +359,13 @@ def _profile_svg(command,result):
     for kind,rs in groups:
         h=60+44*len(rs)
         out.append(f'<rect x="18" y="{y}" width="644" height="{h}" rx="16" fill="#ffffff"/>')
-        label={"零式":"零式 · "+rs[0]["tier"],"绝本":"绝境战 · 最近两年","极神":"极神 · 最新目录副本"}[kind]
+        label={"零式":"零式","绝本":"绝境战","极神":"极神"}[kind]
         out.append(text(36,y+25,label[:34],18,"#1e293b","bold"))
         for x,v in ((36,"副本"),(260,"职业"),(430,"rDPS"),(544,"Parse"),(640,"击杀记录")):out.append(text(x,y+48,v,12,"#8290a4","normal","end" if x>=430 else "start"))
         for i,r in enumerate(rs):
             yy=y+67+i*44
             if i%2==0:out.append(f'<rect x="28" y="{yy-13}" width="624" height="40" rx="7" fill="#f7f9fc"/>')
             label=BOSSES.get(r["encounter"],r["encounter"])
-            if kind=="零式" and "heavyweight" in r["tier"].lower():
-                label={"Vamp Fatale":"M9S","Red Hot and Deep Blue":"M10S","The Tyrant":"M11S","Lindwurm":"M12S P1","Lindwurm II":"M12S P2"}.get(label,label)
             out.extend([text(36,yy+11,label[:18],15,"#26364c","bold"),text(260,yy+11,JOBS.get(r["job"],r["job"]) or "—",14),
                 text(430,yy+11,_fmt(r["rdps"],0),15,"#26364c","normal","end")])
             if r["state"]=="ranked":
@@ -406,7 +374,7 @@ def _profile_svg(command,result):
             else:out.append(text(640,yy+11,"暂无记录" if r["state"]=="empty" else "未核实",14,"#8190a3","normal","end"))
         y+=h+4
     out.append(text(36,y+19,"公开排名记录 · rDPS 与 Parse 来自同一场",13,"#64748b"))
-    out.append(text(36,y+38,"绝本截止 "+datetime.fromtimestamp(result["cutoff"]/1000,timezone.utc).strftime("%Y-%m-%d")+" · 0 模型 Token",12,"#8793a6"))
+    out.append(text(36,y+38,"FF Logs 未冻结目录 · 不限日期 · 0 模型 Token",12,"#8793a6"))
     out.append("</svg>")
     return "\n".join(out)
 
@@ -415,8 +383,13 @@ def _profile_answer(command,result):
     name=result.get("name") or command["name"]
     url="https://cn.fflogs.com/character/"+command["region"]+"/"+quote(command["server"],safe="")+"/"+quote(command["name"],safe="")
     out="FF Logs · "+name+" · "+command["server"]+"（0 次模型调用）\n"
-    out+="绝本仅计可核实的近两年公开排名记录；零式/极神按 FF Logs 当前目录选择，国服实际开放时间仍需核对。\n"
-    if result["missing_zones"] or result.get("missing_sections") or any(r["state"]=="unknown" or r.get("partial") for r in rows):out+="部分排名、目录或日期未核实；≥ 为已取得的记录下限，不等同于所有实际击杀。\n"
+    out+="按 FF Logs 未冻结的高难排名目录展示，不限日期。此目录不等同于国服游戏内任务搜索器。\n"
+    if result["missing_zones"] or result.get("missing_sections") or any(r["state"]=="unknown" or r.get("partial") for r in rows):out+="部分排名或目录未核实；≥ 为已取得的记录下限，不等同于所有实际击杀。\n"
     if result.get("missing_sections"):out+="未取得目录："+"、".join(result["missing_sections"])+"。\n"
-    out+="原始角色页："+url+"\n\n"+_profile_svg(command,result)
+    out+="原始角色页："+url
+    for start in range(0,len(rows),24):
+        chunk=rows[start:start+24]
+        if start<72:out+="\n\n"+_profile_svg(command,{**result,"rows":chunk})
+        else:
+            for r in chunk:out+="\n"+r["kind"]+" · "+r["encounter"]+" · "+(_fmt(r["percent"]) if r["state"]=="ranked" else "未核实" if r["state"]=="unknown" else "暂无记录")
     return out
