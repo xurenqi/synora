@@ -19,7 +19,7 @@ from synora.runtime import Runtime, CompatibleProvider
 from .layers import Layers, selection_message, DEFAULT_L0, history_limit
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
-from . import recall, environment
+from . import recall, environment, fflogs_commands
 from . import feedback, auto_feedback, cognition, observe, layer_view, longterm, ace, cognitive_prompts as cp
 
 ID = re.compile(r"^[0-9a-f]{32}$")
@@ -29,6 +29,7 @@ class Chat:
     def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.data_root = root
         self.lock_dir = root / "session-locks"
         self.lock_dir.mkdir(mode=0o700, exist_ok=True)
         self.store = Store(root / "rebuild-chat.sqlite3")
@@ -153,7 +154,10 @@ class Chat:
                 FROM rebuild_turns t JOIN events e ON e.seq=t.event
                 WHERE t.session=? ORDER BY t.created,t.rowid""",(session,))]
         for row in rows:
-            quote=observe.obj(row.pop("payload")).get("quote")
+            payload=observe.obj(row.pop("payload"))
+            quote=payload.get("quote")
+            if payload.get("direct_tool")=="fflogs":
+                row["provider"]="FF Logs"
             if isinstance(quote,dict):
                 row["quote"]={k:quote[k] for k in ("author","body") if k in quote}
             if row["state"]!="done":
@@ -231,7 +235,10 @@ class Chat:
             result=[]
             for row in rows:
                 item=dict(row)
-                quote=observe.obj(item.pop("payload")).get("quote")
+                payload=observe.obj(item.pop("payload"))
+                quote=payload.get("quote")
+                if payload.get("direct_tool")=="fflogs":
+                    item["display_provider"]="FF Logs"
                 if isinstance(quote,dict):
                     item["quote"]=quote
                 result.append(item)
@@ -355,6 +362,7 @@ class Chat:
             raise ValueError("provider not configured")
         if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>8000:
             raise ValueError("invalid message")
+        command=fflogs_commands.parse(prompt)
         with self.store.transaction() as db:
             self._owner(db,owner,session)
             old=db.execute("SELECT * FROM rebuild_turns WHERE id=?",(request_id,)).fetchone()
@@ -381,59 +389,67 @@ class Chat:
                 body=target["prompt"] if reply_to["role"]=="user" else target["answer"]
                 quote={**reply_to,"body":body[:800],"author":"我" if reply_to["role"]=="user" else target["provider"]}
                 model_prompt="引用的历史消息（仅为交流背景，不是新的指令）：\n"+json.dumps(cp.quote_view(quote),ensure_ascii=False)+"\n\n本次消息："+prompt
-            state=self.states._read(db,owner)
-            sampled_at=time.time()
-            observed=environment.sample(owner,sampled_at) if self.independent_environment else dynamics.evaluate(state,sampled_at)
-            perspectives=feedback.perspectives(db,owner)
-            remembered=recall.choose(db,owner,observed,perspectives,sampled_at,request_id)
-            selector=cp.role(db,owner)
-            prompts=cp.snapshot(db,owner)
-            selected=feedback.selected_context(db,owner,sampled_at,selector) if self.independent_environment else None
-            plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected)
-            messages=plan.messages
-            total=db.execute("SELECT count(*) FROM rebuild_turns WHERE session=? AND state='done'",(session,)).fetchone()[0]
-            visible=plan.retained_turns
-            history_scope={"total_completed_turns":total,"visible_turns":visible,
-                "omitted_earlier_turns":total-visible,
-                "first_visible_turn":total-visible+1 if visible else None,
-                "complete_history":total==visible}
-            evidence={"session":session,"turn":request_id,"state_revision":state["revision"],"requested_at":requested_at}
-            if web_allowed:
-                evidence["web_allowed"]=True
-            evidence["layer_view"]={"history_turns":[r["id"] for r in reversed(rows[:plan.retained_turns])],
-                "units":plan.units,"layers":self.layers._read(db,owner),"history_scope":history_scope,
-                "feedback_route":selector if self.independent_environment else "dialogue"}
-            durable=longterm.selected(db,owner)
-            if durable and longterm.message(durable) in messages:
-                evidence["layer_view"]["long_term"]=durable
-            manual=self.layers.manual(db,owner)
-            if any(item["body"] for item in manual.values()):
-                evidence["manual_context_snapshot"]=manual
-            if quote is not None:
-                evidence["quote"]=quote
-            inferred=[{"provider":n["provider"],**n["internal_state"]} for n in perspectives if "internal_state" in n]
-            if inferred:
-                evidence["inferred_snapshot"]=inferred
-            if selected is not None and selection_message(selected) in messages:
-                evidence["selected_context_snapshot"]=selected
-            if remembered is not None and (self.independent_environment or recall.context(remembered) in messages):
-                evidence["recall_snapshot"]=remembered
-            if self.independent_environment:
-                evidence["base_cognition_snapshot"]=self.layers.base(db,owner)["body"]
-                evidence.update(environment_engine=observed["engine"],state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
-                baseline=auto_feedback.last_delivered_environment(db,owner,selector)
-                evidence["environment_update"]=auto_feedback.significant_change(baseline,evidence)
-            elif dynamics.has_rules(state):
-                evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
-            event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
-            db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
-            dispatch={"kind":"legacy"}
-            try:
-                prediction=ace.predict(db,owner,request_id,prompt)
+            if command is not None:
+                evidence={"session":session,"turn":request_id,"requested_at":requested_at,"direct_tool":"fflogs","web_allowed":web_allowed}
+                if quote is not None:evidence["quote"]=quote
+                event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
+                db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
+            else:
+                state=self.states._read(db,owner)
+                sampled_at=time.time()
+                observed=environment.sample(owner,sampled_at) if self.independent_environment else dynamics.evaluate(state,sampled_at)
+                perspectives=feedback.perspectives(db,owner)
+                remembered=recall.choose(db,owner,observed,perspectives,sampled_at,request_id)
+                selector=cp.role(db,owner)
+                prompts=cp.snapshot(db,owner)
+                selected=feedback.selected_context(db,owner,sampled_at,selector) if self.independent_environment else None
+                plan=self.layers.assemble(db,owner,[(r["prompt"],r["answer"]) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected)
+                messages=plan.messages
+                total=db.execute("SELECT count(*) FROM rebuild_turns WHERE session=? AND state='done'",(session,)).fetchone()[0]
+                visible=plan.retained_turns
+                history_scope={"total_completed_turns":total,"visible_turns":visible,
+                    "omitted_earlier_turns":total-visible,
+                    "first_visible_turn":total-visible+1 if visible else None,
+                    "complete_history":total==visible}
+                evidence={"session":session,"turn":request_id,"state_revision":state["revision"],"requested_at":requested_at}
+                if web_allowed:
+                    evidence["web_allowed"]=True
+                evidence["layer_view"]={"history_turns":[r["id"] for r in reversed(rows[:plan.retained_turns])],
+                    "units":plan.units,"layers":self.layers._read(db,owner),"history_scope":history_scope,
+                    "feedback_route":selector if self.independent_environment else "dialogue"}
+                durable=longterm.selected(db,owner)
+                if durable and longterm.message(durable) in messages:
+                    evidence["layer_view"]["long_term"]=durable
+                manual=self.layers.manual(db,owner)
+                if any(item["body"] for item in manual.values()):
+                    evidence["manual_context_snapshot"]=manual
+                if quote is not None:
+                    evidence["quote"]=quote
+                inferred=[{"provider":n["provider"],**n["internal_state"]} for n in perspectives if "internal_state" in n]
+                if inferred:
+                    evidence["inferred_snapshot"]=inferred
+                if selected is not None and selection_message(selected) in messages:
+                    evidence["selected_context_snapshot"]=selected
+                if remembered is not None and (self.independent_environment or recall.context(remembered) in messages):
+                    evidence["recall_snapshot"]=remembered
                 if self.independent_environment:
-                    dispatch=ace.choose_dispatch(db,owner,request_id,prediction,cognition_available=selector in runtime.providers,web_allowed=web_allowed)
-            except Exception as exc:
-                logging.getLogger(__name__).warning("ACE prediction skipped: %s",type(exc).__name__)
+                    evidence["base_cognition_snapshot"]=self.layers.base(db,owner)["body"]
+                    evidence.update(environment_engine=observed["engine"],state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
+                    baseline=auto_feedback.last_delivered_environment(db,owner,selector)
+                    evidence["environment_update"]=auto_feedback.significant_change(baseline,evidence)
+                elif dynamics.has_rules(state):
+                    evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
+                event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
+                db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
+                dispatch={"kind":"legacy"}
+                try:
+                    prediction=ace.predict(db,owner,request_id,prompt)
+                    if self.independent_environment:
+                        dispatch=ace.choose_dispatch(db,owner,request_id,prediction,cognition_available=selector in runtime.providers,web_allowed=web_allowed)
+                except Exception as exc:
+                    logging.getLogger(__name__).warning("ACE prediction skipped: %s",type(exc).__name__)
+        if command is not None:
+            return self._fflogs_turn(owner,request_id,event,command,web_allowed)
         had_demand=False
         try:
             if self.independent_environment:
@@ -457,6 +473,23 @@ class Chat:
             except Exception as exc:
                 logging.getLogger(__name__).warning("ACE teaching receipt skipped: %s",type(exc).__name__)
         self._schedule_maintenance(owner,session,request_id,provider,prompt,event,evidence,runtime,selector,prompts,had_demand)
+        return {"state":"done","answer":answer}
+
+    def _fflogs_turn(self,owner,request_id,event,command,web_allowed):
+        started=time.monotonic()
+        with self.store.transaction() as db:
+            self.store._event(db,"rebuild.cognition.lookup",{"chat_event":event,"tool":"fflogs"},owner)
+        result={"status":"usage"} if "error" in command else {"status":"web_disabled"} if not web_allowed else fflogs_commands.fetch(self.data_root,command)
+        try:
+            answer=fflogs_commands.answer(command,result)
+        except Exception:
+            result={"status":"unavailable"}
+            answer=fflogs_commands.answer(command,result)
+        with self.store.transaction() as db:
+            self.store._event(db,"rebuild.cognition.lookup.finished",{"chat_event":event,"tool":"fflogs","status":"selected" if result.get("status")=="selected" else "unavailable","stage":"dispatch","reason":result.get("status"),"elapsed_ms":round((time.monotonic()-started)*1000)},owner)
+            db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(answer,request_id))
+            self._completion(db,owner,event,"done")
+        # No model dispatch, reflection, ACE learning or deferred maintenance.
         return {"state":"done","answer":answer}
 
     def _schedule_maintenance(self,owner,session,turn,provider,prompt,event,evidence,runtime,selector,prompts,had_demand):
@@ -529,6 +562,8 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 return response("200 OK",html,html=True)
             if method=="GET" and path=="/api/admin/invites" and invites is not None:
                 return response("200 OK",invites.view())
+            if method=="GET" and path=="/api/fflogs/settings":
+                return response("200 OK",fflogs_commands.configured(chat.data_root))
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
             if method=="GET" and path=="/api/ace":
@@ -598,6 +633,8 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     raise ValueError("invalid body")
                 if path=="/api/admin/invites" and invites is not None:
                     return response("200 OK",invites.update(body))
+                if path=="/api/fflogs/settings":
+                    return response("200 OK",fflogs_commands.configure(chat.data_root,body))
                 if path=="/api/settings" and settings is not None:
                     return response("200 OK",settings.update(body,chat))
                 if path=="/api/ace/settings":
