@@ -149,6 +149,42 @@ aside h2{font-size:11px;font-weight:600;letter-spacing:.06em;margin:25px 10px 9p
 .aco-page .aco-editor-row{display:grid;grid-template-columns: minmax(0,1fr) auto auto;align-items:center;gap:8px;margin:8px 0}
 .aco-page .aco-editor-row label{margin:0;white-space:nowrap}
 @media(max-width:650px){.aco-hero,.aco-panel{padding:12px}.aco-metric{padding:8px}.aco-metric strong{font-size:19px}.aco-page button{min-height:40px}.aco-page input:not([type=checkbox]),.aco-page select{font-size:16px}}
+
+/* Flat reading surface: conversation content, not a stack of response cards. */
+#messages{background:#fff;gap:24px;padding-top:28px;padding-bottom:32px}
+.bubble.ai{width:100%;max-width:100%;min-width:0;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;align-self:stretch;font-size:16px;line-height:1.8;color:#262531}
+.bubble.ai>small{font-size:11px;font-weight:500;color:#8a8492;margin:0 0 6px;line-height:1.4}
+.bubble.ai .message-body{font-size:inherit;line-height:inherit;min-width:0}
+.bubble.ai .observe-card{margin:0 0 12px;padding:0;border:0;font-size:13px;color:#77727f;min-width:0;width:100%}
+.bubble.ai .observe-card>summary{display:flex;align-items:center;gap:9px;width:fit-content;max-width:100%;list-style:none;min-height:30px;line-height:1.5;overflow-wrap:anywhere}
+.bubble.ai .observe-card>summary::-webkit-details-marker{display:none}
+.bubble.ai .observe-card>summary::after{content:"";width:7px;height:7px;border-right:1.6px solid currentColor;border-bottom:1.6px solid currentColor;transform:rotate(45deg);margin-left:2px;margin-top:-4px;flex:none}
+.bubble.ai .observe-card[open]>summary::after{transform:rotate(225deg);margin-top:4px}
+.bubble.ai .observe-body{border-left:2px solid #e8e4ef;margin:6px 0 14px;padding:0 0 0 13px;color:#736d7c;font-size:13px;line-height:1.65}
+.bubble.ai .observe-line{position:relative;display:block;border:0;padding:8px 0 2px}
+.bubble.ai .observe-line::before{content:"";position:absolute;left:-17px;top:15px;width:6px;height:6px;border-radius:50%;background:#b6afc4}
+.bubble.ai .observe-line small{display:block;font-size:11px;line-height:1.5;margin-top:3px;color:#898390}
+.bubble.ai .observe-detail{color:#736d7c;padding:4px 0 7px}
+.bubble.ai .observe-totals{background:none;border-radius:0;margin:0 0 8px;padding:2px 0 8px;border-bottom:1px solid #eeeaf2;font-variant-numeric:tabular-nums}
+.bubble.ai .observe-body button{background:transparent;color:#736486;padding:6px 0;min-height:36px;text-align:left}
+.bubble.ai .quote-preview{margin-bottom:12px}
+.bubble.user{max-width:84%;border:0;background:#eee9f8;border-radius:18px 18px 5px 18px;padding:12px 15px}
+.bubble.user>small{font-weight:500;font-size:11px;margin-bottom:4px;color:#897e9e}
+.message-actions{gap:4px;margin:9px 0 0;align-items:center}
+.bubble.ai .message-actions{margin:10px -6px 0;gap:5px}
+.message-actions button{display:inline-flex;align-items:center;justify-content:center;width:38px;min-width:38px;min-height:38px;padding:7px;border-radius:8px;color:#8a8492;background:transparent}
+.message-actions button svg{width:19px;height:19px}
+.bubble.user .message-actions{justify-content:flex-end;gap:1px;margin-top:5px}
+.bubble.user .message-actions button{width:34px;min-width:34px;min-height:32px;padding:7px}
+.bubble.user .message-actions button svg{width:16px;height:16px}
+.composer{background:#fff}
+@media(max-width:650px){
+ #messages{padding:22px 20px 24px;gap:24px}
+ .bubble.ai{font-size:16px;padding:0;max-width:100%}
+ .bubble.user{max-width:86%;padding:11px 14px;font-size:16px}
+ .bubble.ai .message-actions button{min-width:42px;min-height:42px}
+}
+
 </style></head><body><header><strong>Synora</strong><div style="display:flex;gap:8px"><button id="feedback">认知</button><button id="settings">设置</button><button id="toggle" aria-label="会话列表">会话</button></div></header><div class="layout"><aside id="sidebar"><button class="primary" id="new" style="width:100%">＋ 新对话</button><h2>最近会话</h2><div id="sessions"></div><details id="deleted-list" hidden><summary>最近删除</summary><div id="deleted-items"></div></details></aside><main><div class="bar"><strong id="title">聊天</strong><div style="display:flex;align-items:center;gap:6px;min-width:0"><button id="state-open" style="padding:8px 10px">状态</button><select id="provider" aria-label="模型" style="max-width:140px"></select></div></div><div id="messages" aria-live="polite"></div><div class="composer"><div id="status" role="status"></div><div id="share-toolbar" hidden><span id="share-count">已选 0 条</span><button id="share-export" type="button">分享所选</button><button id="share-cancel" type="button">取消</button></div><div id="reply-draft" hidden><span id="reply-text"></span><button id="reply-cancel" type="button">×</button></div><form id="form"><textarea id="text" rows="3" aria-label="消息" placeholder="说点什么…" maxlength="8000"></textarea><div class="composer-tools"><span class="composer-hint" id="composer-hint">Enter 换行 · Ctrl / ⌘ + Enter 发送</span><span id="draft-count" aria-label="字数"></span><button id="send" class="primary" type="submit" disabled>发送</button></div></form></div></main></div>
 <dialog id="config"><h2>模型设置</h2><small>连接你的模型服务。密钥仅在保存时提交，不会回显。</small><form id="config-form"><label for="config-provider">供应商</label><select id="config-provider"><option>DeepSeek</option><option>Qwen</option></select><label><input type="checkbox" id="config-enabled" checked> 启用</label><label for="config-model">模型 ID</label><input id="config-model" maxlength="128" autocomplete="off" placeholder="供应商实际模型 ID"><div id="config-qwen"><label for="config-endpoint">千问完整 Chat Completions 地址</label><input id="config-endpoint" type="url" autocomplete="off" maxlength="300" placeholder="https://.../compatible-mode/v1/chat/completions"></div><label for="config-key">API 密钥</label><input id="config-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="首次配置请填写"><p id="config-status" role="status"></p><footer><button type="button" id="config-close">关闭</button><button class="primary" type="submit">保存</button></footer></form></dialog>
 <dialog id="cognition-dialog"><h2>认知管理</h2><small>手动认知与自动认知并存，历史证据不改写。保存后用于后续交流，不额外调用模型。</small><div id="cognition-tabs" class="cognition-tabs"></div><div id="cognition-body"></div><p id="cognition-status" role="status"></p><footer><button id="cognition-close">关闭</button></footer></dialog>
@@ -205,6 +241,11 @@ function smallButton(label,action){
  if(paths[label]){const ns='http://www.w3.org/2000/svg';const svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('aria-hidden','true');const path=document.createElementNS(ns,'path');path.setAttribute('d',paths[label]);path.setAttribute('fill','none');path.setAttribute('stroke','currentColor');path.setAttribute('stroke-width','1.65');path.setAttribute('stroke-linecap','round');path.setAttribute('stroke-linejoin','round');svg.append(path);b.prepend(svg);}
  return b;
 }
+function messageButton(label,action){
+ const b=smallButton(label,action);b.setAttribute('aria-label',label);b.title=label;
+ const svg=b.querySelector('svg');if(svg)b.replaceChildren(svg);
+ return b;
+}
 async function copyText(text){try{await navigator.clipboard.writeText(text);status('已复制');}catch{showShare(text);$('share-status').textContent='浏览器未允许自动复制，请手动选择文本。';}}
 function clearQuote(){quoteDraft=null;$('reply-draft').hidden=true;}
 function setQuote(m){quoteDraft={turn:m.turn,role:m.role};$('reply-text').textContent='回复 '+m.author+'：'+m.body;$('reply-draft').hidden=false;$('text').focus();}
@@ -230,7 +271,7 @@ function observeText(x){
 function updateObserve(panel,x){
  panel._snapshot=x;
  const latest=x.stages?.at(-1);
- panel.querySelector('summary').textContent=x.state==='pending'?(latest?'运行详情 · '+(latest.label==='ACE 降级'?'ACO 降级':latest.label)+' '+(latest.status==='pending'?'进行中':''):'运行详情 · 准备中'):'运行详情';
+ panel.querySelector('summary').textContent=x.state==='pending'?(latest?'运行详情 · '+(latest.label==='ACE 降级'?'ACO 降级':latest.label)+' '+(latest.status==='pending'?'进行中':''):'运行详情 · 准备中'):(typeof x.elapsed==='number'?'运行详情（用时 '+seconds(x.elapsed)+'）':'运行详情');
  const body=panel.querySelector('.observe-body');
  body.replaceChildren();
  if(x.state==='not_started'){body.textContent='请求尚未登记';return;}
@@ -254,12 +295,12 @@ function observation(turn,session){const el=document.createElement('details');el
 function bubble(who,content,cls,meta={}){
  const d=document.createElement('div');d.className='bubble '+cls;const s=document.createElement('small');s.textContent=who+(meta.created?' · '+shortStamp(meta.created):'');d.append(s);
  if(meta.quote)d.append(quoteBox(meta.quote));
+ if(meta.observe)d.append(observation(meta.observe,current));
  const body=document.createElement('div');body.className='message-body';body.textContent=content??'';d.append(body);
  if(meta.turn&&meta.role){const m={turn:meta.turn,role:meta.role,author:who,body:content??''};visibleMessages.push(m);
  const actions=document.createElement('div');actions.className='message-actions';
  const check=document.createElement('input');check.type='checkbox';check.className='message-select';check.setAttribute('aria-label','选择分享消息');check.dataset.key=messageKey(m);check.hidden=!sharing;check.checked=chosen.has(messageKey(m));check.onchange=()=>selectShare(m,check.checked);
- actions.append(check,smallButton('复制',()=>copyText(m.body)),smallButton('回复',()=>setQuote(m)),smallButton('分享',()=>shareMode(m)));d.append(actions);}
- if(meta.observe)d.append(observation(meta.observe,current));
+ actions.append(check,messageButton('复制',()=>copyText(m.body)),messageButton('回复',()=>setQuote(m)),messageButton('分享',()=>shareMode(m)));d.append(actions);}
  $('messages').append(d);return d;
 }
 async function history(){
