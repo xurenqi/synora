@@ -301,4 +301,5 @@ def configured_tools(env):
         if request is None or request["source"] not in sources:
             return {"source":"public_web","status":"not_configured","results":[]}
         return await asyncio.to_thread(search,request,port=port,hosts=hosts,providers=providers)
-    return {TOOL:(DESCRIPTION+modes,invoke)}
+    from . import direct_web
+    return {TOOL:(DESCRIPTION+modes,invoke),**direct_web.configured(env)}
