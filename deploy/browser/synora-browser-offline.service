@@ -1,8 +1,8 @@
 [Unit]
 Description=Synora independent browser worker offline acceptance
 After=local-fs.target
-ConditionPathIsExecutable=/opt/synora-browser-worker/bin/node
-ConditionPathIsExecutable=/usr/bin/google-chrome-stable
+ConditionFileIsExecutable=/opt/synora-browser-worker/bin/node
+ConditionFileIsExecutable=/usr/bin/google-chrome-stable
 
 [Service]
 Type=oneshot
