@@ -529,9 +529,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 # Separate public projection: never expose routes, provider calls,
                 # token counts, internal context, prompts or raw reasoning.
                 full=observe.snapshot(chat,owner,parts[3],parts[4])
-                return response("200 OK",{"state":full["state"],
-                    "answer":full.get("answer") if full["state"]=="done" else None,
-                    "elapsed":full.get("elapsed") if full["state"]=="done" else None})
+                return response("200 OK",observe.public_projection(full))
             if method=="GET" and path.startswith("/api/observe/"):
                 parts=path.split("/")
                 if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
