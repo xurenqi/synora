@@ -25,6 +25,21 @@ async function main(){
    if(!img)throw Error("preview absent");
    await img.decode();
    const ok=img.naturalWidth===320&&img.naturalHeight===180&&body.querySelector('pre').textContent===svg&&body.textContent.includes('前言')&&body.textContent.includes('后记')&&!body.querySelector('svg');
+   // Real canvas export, with an embedded raster icon and intercepted download.
+   const icon='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aBf0AAAAASUVORK5CYII=';
+   const exportSvg='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 180"><rect width="320" height="180" fill="#090b10"/><image width="40" height="40" href="data:image/png;base64,'+icon+'"/></svg>';
+   renderMessage(body,exportSvg,true);
+   const button=body.querySelector('.svg-export-bar button');
+   let blob=null,filename='';
+   const originalURL=URL.createObjectURL,originalClick=HTMLAnchorElement.prototype.click;
+   try{
+    URL.createObjectURL=b=>{blob=b;return originalURL.call(URL,b);};
+    HTMLAnchorElement.prototype.click=function(){filename=this.download;};
+    await downloadSvgPng(body.querySelector('img'),button,body.querySelector('[role="status"]'));
+    if(!blob||blob.type!=='image/png'||!filename.endsWith('.png')||button.disabled)throw Error('PNG export failed');
+    const bytes=new DataView(await blob.arrayBuffer());
+    if(bytes.getUint32(0)!==0x89504e47||bytes.getUint32(16)!==640||bytes.getUint32(20)!==360)throw Error('PNG dimensions');
+   }finally{URL.createObjectURL=originalURL;HTMLAnchorElement.prototype.click=originalClick;}
    const invalid=[
     '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>',
     '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
