@@ -2,6 +2,7 @@
 from __future__ import annotations
 import concurrent.futures as futures
 from html.parser import HTMLParser
+from email.utils import parsedate_to_datetime
 import hashlib
 import re
 import sqlite3
@@ -80,6 +81,14 @@ class Gate:
         with sqlite3.connect(self.path,timeout=.3) as db:
             db.execute("INSERT INTO rate VALUES(?,?) ON CONFLICT(host) DO UPDATE SET next=max(next,excluded.next)",(token,time.time()+seconds))
 
+def retry_seconds(error):
+    raw=(getattr(error,"headers",None) or {}).get("Retry-After")
+    if not raw:return 0
+    try:
+        if raw.isdecimal():return min(int(raw),31536000)
+        return max(0,min(31536000,parsedate_to_datetime(raw).timestamp()-time.time()))
+    except (AttributeError,TypeError,ValueError,OverflowError):return 0
+
 def robots_allowed(raw,url):
     text=raw.decode("utf-8",errors="replace")
     # stdlib parser lacks full RFC9309 wildcard semantics; conservatively skip
@@ -145,7 +154,7 @@ def read_page(item,deadline,gate,https,url_parser):
         return body
     except Exception as e:
         code=getattr(e,"status",getattr(e,"code",0))
-        gate.pause(host,max(getattr(e,"retry_after",0),3600 if code in (401,403,429) else 120))
+        gate.pause(host,max(retry_seconds(e),3600 if code in (401,403,429) else 120))
         return None
 
 def execute(query,read_article,deadline,gate,discover,https,url_parser):
@@ -165,7 +174,7 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser):
             raw=discover()
         except Exception as e:
             code=getattr(e,"status",getattr(e,"code",0))
-            gate.pause("mcp.exa.ai",max(getattr(e,"retry_after",0),3600 if code in (401,403,429) else 60))
+            gate.pause("mcp.exa.ai",max(retry_seconds(e),3600 if code in (401,403,429) else 60))
             raise
         items,count=rank(query,raw,url_parser)
         if read_article and time.monotonic()<deadline-2:
