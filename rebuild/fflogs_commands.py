@@ -366,8 +366,8 @@ def _fight_rows(block,entry):
 def _ultimate_cutoff(now):
     from datetime import datetime,timezone
     dt=datetime.fromtimestamp(now,timezone.utc)
-    try: cutoff=dt.replace(year=dt.year-3)
-    except ValueError: cutoff=dt.replace(year=dt.year-3,day=28)
+    try: cutoff=dt.replace(year=dt.year-2)
+    except ValueError: cutoff=dt.replace(year=dt.year-2,day=28)
     return cutoff.timestamp()*1000
 
 def _recent_rank(rank,cutoff,now):
@@ -512,7 +512,7 @@ def _profile_svg(command,result):
                 text(1000,yy+33,time_label(r.get("fastest")),17,"#c5d0f5","bold","end")])
         y+=58*len(rs)
     out.append(text(22,y+23,"公开排名 · Best 与 rDPS 同场 · 全明星为对应历史区域与职业",13,"#8491aa"))
-    out.append(text(22,y+43,"最新零式 / 极神 · 仅隐藏三年前灰色绝本（单项除外） · 0 模型 Token",12,"#8491aa"))
+    out.append(text(22,y+43,"最新零式 / 极神 · 仅隐藏两年前灰色绝本（单项除外） · 0 模型 Token",12,"#8491aa"))
     out.append("</svg>")
     return "\n".join(out)
 
@@ -521,7 +521,7 @@ def _profile_answer(command,result):
     name=result.get("name") or command["name"]
     url="https://cn.fflogs.com/character/"+command["region"]+"/"+quote(command["server"],safe="")+"/"+quote(command["name"],safe="")
     out="FF Logs · "+name+" · "+command["server"]+"（0 次模型调用）\n"
-    out+="最新零式、最新极神和历史绝本；仅隐藏最佳 Parse 低于25且最近一次通关超过3年的绝本，唯一绝本不隐藏。全明星数据缺失时显示 —。\n"
+    out+="最新零式、最新极神和历史绝本；仅隐藏最佳 Parse 低于25且最近一次通关超过2年的绝本，唯一绝本不隐藏。全明星数据缺失时显示 —。\n"
     if result["missing_zones"] or result.get("missing_sections") or result.get("incomplete") or any(r.get("partial") for r in rows):out+="部分排名或目录未核实；≥ 为已取得的记录下限，不等同于所有实际击杀。\n"
     if result.get("missing_sections"):out+="未取得目录："+"、".join(result["missing_sections"])+"。\n"
     if not rows:out+="未取得符合当前高难筛选的公开通关排名。\n"
