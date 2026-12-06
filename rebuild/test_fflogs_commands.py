@@ -103,14 +103,14 @@ class FFLogsCommandTests(unittest.TestCase):
             {"id":73,"name":"AAC Heavyweight","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":2,"name":"M9"},{"id":3,"name":"M12 P2"}]},
             {"id":74,"name":"Dungeons (Criterion)","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":90,"name":"Side"}]},
             {"id":65,"name":"Futures Rewritten","difficulties":[{"name":"Ultimate","id":100}],"encounters":[{"id":4,"name":"Futures Rewritten"}]},
-            {"id":72,"name":"Trials III (Extreme)","difficulties":[{"name":"Extreme","id":100}],"encounters":[{"id":5,"name":"Old EX"},{"id":6,"name":"New EX"}]},
+            {"id":72,"name":"Trials III (Extreme)","difficulties":[{"name":"Trial","id":100}],"encounters":[{"id":6,"name":"New EX"},{"id":5,"name":"Old EX"}]},
         ]
         entries=ff._catalog(zones,"高难")
         self.assertEqual([e["id"] for e in entries],[2,3,4,6])
         entry=entries[2]
         cutoff=ff._two_years(now)
         def rank(code,fight,timestamp,p,d,job="Scholar"):
-            return {"report":{"code":code,"fightID":fight,"startTime":timestamp},"rankPercent":p,"amount":d,"spec":job}
+            return {"report":{"code":code,"fightID":fight,"startTime":timestamp},"startTime":0,"rankPercent":p,"amount":d,"spec":job}
         rows=[rank("a"*16,1,cutoff-172800000,99,123456),rank("b"*16,1,cutoff+172800000,86,15294),rank("b"*16,1,cutoff+172800000,86,15294),rank("c"*16,2,cutoff+172800000,80,16000),rank("d"*16,1,None,100,99999)]
         val=ff._fight_rows({"ranks":rows,"totalKills":8},entry,now)
         self.assertEqual((val["percent"],val["rdps"],val["kills"],val["job"]),(86,15294,2,"Scholar"))
@@ -128,3 +128,23 @@ class FFLogsCommandTests(unittest.TestCase):
         self.assertIn("0 模型 Token",answer)
         import xml.etree.ElementTree as ET
         ET.fromstring(answer[answer.index("<svg"):])
+
+
+    def test_profile_combines_versioned_ultimates(self):
+        now=1796500000
+        zones=[
+            {"id":65,"name":"Futures Rewritten","difficulties":[],"encounters":[{"id":1079,"name":"Futures Rewritten"}]},
+            {"id":59,"name":"Ultimates (Legacy)","difficulties":[],"encounters":[{"id":1075,"name":"The Epic of Alexander"}]},
+            {"id":43,"name":"Ultimates (Legacy)","difficulties":[],"encounters":[{"id":1062,"name":"The Epic of Alexander"}]},
+        ]
+        def rank(code,p,d):
+            return {"report":{"code":code,"fightID":1,"startTime":now*1000-86400000},"startTime":10,"rankPercent":p,"rDPS":d,"spec":"Scholar"}
+        def request(doc,variables=None):
+            if "RaidCatalog" in doc:return {"data":{"worldData":{"zones":zones}}}
+            return {"data":{"characterData":{"character":{"name":"测试角色","hidden":False,
+                     "e0":{"ranks":[]},"e1":{"ranks":[rank("a"*16,86,12000)]},"e2":{"ranks":[rank("a"*16,86,12000),rank("b"*16,90,11000)]}}}}}
+        r=ff._profile_fetch(request,ff.parse("#fflogs 白银乡 测试角色 绝本"),now)
+        self.assertEqual(r["status"],"selected")
+        self.assertEqual(len(r["rows"]),2)
+        v=r["rows"][1]
+        self.assertEqual((v["percent"],v["rdps"],v["kills"]),(90,11000,2))
