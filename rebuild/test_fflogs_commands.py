@@ -95,6 +95,29 @@ class FFLogsCommandTests(unittest.TestCase):
             self.assertIn({"label":"查询 FF Logs","status":"已完成"},observe.public_projection(snap)["steps"])
 
 
+    def test_chinese_display_labels(self):
+        current = ("Vamp Fatale", "Red Hot and Deep Blue", "The Tyrant", "Lindwurm", "Lindwurm II",
+                   "Dancing Green", "Sugar Riot", "Brute Abombinator", "Howling Blade", "Black Cat",
+                   "Honey B. Lovely", "Brute Bomber", "Wicked Thunder", "Trinity Seeker", "The Queen's Guard",
+                   "Trinity Avowed", "The Queen", "Dancing Mad", "Futures Rewritten", "The Unending Coil of Bahamut",
+                   "The Weapon's Refrain", "The Epic of Alexander", "Dragonsong's Reprise", "The Omega Protocol",
+                   "Doomtrain", "Enuo", "Zelenia", "Necron", "Guardian Arkveld", "Valigarmanda", "Zoraal Ja", "Queen Eternal")
+        self.assertEqual(len(current),32)
+        for name in current:
+            self.assertRegex(ff._display_encounter(name),r"[\u4e00-\u9fff]")
+        self.assertNotEqual(ff._display_encounter("Lindwurm"),ff._display_encounter("Lindwurm II"))
+        self.assertEqual(ff._display_encounter("Unknown future encounter"),"Unknown future encounter")
+        self.assertEqual(ff._display_job("White Mage"),"白魔法师")
+        self.assertEqual(ff._display_job("Scholar"),"学者")
+        self.assertEqual(ff._display_job("Unknown job"),"Unknown job")
+        row={"zone":73,"encounter":"Vamp Fatale","job":"WhiteMage","percent":95.2,"rdps":12345,"kills":2}
+        svg=ff._svg([row],"test")
+        self.assertIn("重量级1",svg)
+        self.assertIn("白魔法师",svg)
+        self.assertIn("12,345",svg)
+        self.assertNotIn("Vamp Fatale",svg)
+        self.assertEqual(row["encounter"],"Vamp Fatale")
+
     def test_current_catalog_without_date_cutoff(self):
         zones=[
             {"id":68,"frozen":True,"name":"Old Savage","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":1,"name":"Old"}]},
