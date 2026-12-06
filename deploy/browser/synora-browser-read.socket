@@ -1,0 +1,13 @@
+[Unit]
+Description=Synora local public browser socket
+
+[Socket]
+ListenStream=/run/synora-browser-read.sock
+SocketUser=ubuntu
+SocketMode=0600
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target
