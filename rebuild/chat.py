@@ -430,7 +430,7 @@ class Chat:
             try:
                 prediction=ace.predict(db,owner,request_id,prompt)
                 if self.independent_environment:
-                    dispatch=ace.choose_dispatch(db,owner,request_id,prediction,cognition_available=selector in runtime.providers)
+                    dispatch=ace.choose_dispatch(db,owner,request_id,prediction,cognition_available=selector in runtime.providers,web_allowed=web_allowed)
             except Exception as exc:
                 logging.getLogger(__name__).warning("ACE prediction skipped: %s",type(exc).__name__)
         had_demand=False
