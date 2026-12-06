@@ -3,6 +3,7 @@ from __future__ import annotations
 import concurrent.futures as futures
 from html.parser import HTMLParser
 from email.utils import parsedate_to_datetime
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import re
 import sqlite3
@@ -38,9 +39,31 @@ def key(url):
                      if not k.lower().startswith("utm_") and k.lower() not in ("fbclid","gclid")])
     return (p.hostname,(p.path or "/").rstrip("/"),query)
 
-def rank(query,raw,url_parser):
+def calendar_date():
+    # Explicit search calendar (UTC+8), not a guessed user's location.
+    return datetime.now(timezone(timedelta(hours=8))).date()
+
+def infer_days(text):
+    if not isinstance(text,str):return None
+    s=norm(text)
+    if re.search(r"历史|当年|回顾|往年|historical|retrospective",s) and not re.search(r"最新|latest|current",s):return None
+    if re.search(r"今天|今日|today|过去\s*24\s*小时",s):return 1
+    if re.search(r"本周|这周|近[一1]周|最近[七7]天|this week|past week|last 7 days",s):return 7
+    if re.search(r"今年|this year",s):return 365
+    if re.search(r"最近|近期|最新|目前|当前|现在|热播|新番|本月|这个月|latest|recent|currently|current|this month",s):return 30
+    return None
+
+def date_status(item,today,days):
+    raw=item.get("published_or_updated")
+    if not isinstance(raw,str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z)?",raw):return "unknown"
+    try:d=date.fromisoformat(raw[:10])
+    except ValueError:return "unknown"
+    age=(today-d).days
+    return "future" if age<0 else "recent" if age<days else "old"
+
+def rank(query,raw,url_parser,*,today=None,days=None):
     q=terms(query); seen=set(); matches=[]; titles=set()
-    for i,item in enumerate(raw[:CANDIDATES]):
+    for i,item in enumerate(raw[:CANDIDATES*(2 if days else 1)]):
         if not item or not url_parser(item.get("url")):continue
         k=key(item["url"])
         t=norm(item.get("title",""))
@@ -51,14 +74,28 @@ def rank(query,raw,url_parser):
         # Provider order is a useful prior for multilingual semantic search.
         # Text overlap refines it; no invented authority or factual accuracy score.
         score=1/(1+i/4)+.55*len(q&terms(t))/max(1,len(q))+.25*len(q&terms(e))/max(1,len(q))
-        matches.append((score,i,dict(item)))
+        entry=dict(item)
+        if days:
+            label=date_status(entry,today,days)
+            entry["source_date_status"]=label
+            if label=="recent":
+                age=(today-date.fromisoformat(entry["published_or_updated"][:10])).days
+                score+=1.5+.35*(1-age/days)
+            elif label=="old":score-=.8
+            elif label=="future":score-=1.2
+        matches.append((score,i,entry))
+    count=len(matches)
+    if days:
+        recent=[x for x in matches if x[2]["source_date_status"]=="recent"]
+        if recent:matches=recent
+        else:matches=[x for x in matches if x[2]["source_date_status"]!="future"]
     remaining=sorted(matches,key=lambda x:(-x[0],x[1])); out=[];hosts=set()
     while remaining and len(out)<MAX_FINAL:
         # Prefer source diversity, but do not discard results from one domain.
         index=max(range(len(remaining)),key=lambda j:remaining[j][0]-(.23 if key(remaining[j][2]["url"])[0] in hosts else 0))
         _,_,item=remaining.pop(index)
         hosts.add(key(item["url"])[0]);out.append(item)
-    return out,len(matches)
+    return out,count
 
 class Gate:
     """Cross-process cooldown metadata only; no URLs, queries or result content."""
@@ -157,10 +194,11 @@ def read_page(item,deadline,gate,https,url_parser):
         gate.pause(host,max(retry_seconds(e),3600 if code in (401,403,429) else 120))
         return None
 
-def execute(query,read_article,deadline,gate,discover,https,url_parser):
+def execute(query,read_article,deadline,gate,discover,https,url_parser,*,days=None,today=None,discover_recent=None):
     # An identical concurrent request shares its result. No completed-result
     # cache or background fetch is retained.
-    k=(str(gate.path),query,read_article)
+    today=today or calendar_date()
+    k=(str(gate.path),query,read_article,days,today if days else None)
     with _guard:
         task=_active.get(k)
         leader=task is None
@@ -169,14 +207,38 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser):
             task=futures.Future();_active[k]=task
     if not leader:return task.result(timeout=max(.1,deadline-time.monotonic()))
     try:
-        if not gate.reserve("mcp.exa.ai",2):raise RuntimeError("search cooldown")
-        try:
-            raw=discover()
-        except Exception as e:
-            code=getattr(e,"status",getattr(e,"code",0))
-            gate.pause("mcp.exa.ai",max(retry_seconds(e),3600 if code in (401,403,429) else 60))
-            raise
-        items,count=rank(query,raw,url_parser)
+        def once(fn):
+            if not gate.reserve("mcp.exa.ai",2):raise RuntimeError("search cooldown")
+            try:return fn()
+            except Exception as e:
+                code=getattr(e,"status",getattr(e,"code",0))
+                gate.pause("mcp.exa.ai",max(retry_seconds(e),3600 if code in (401,403,429) else 60))
+                raise
+        started=time.monotonic()
+        raw=once(discover)
+        items,count=rank(query,raw,url_parser,today=today,days=days)
+        attempts=1
+        retry_status="not_needed"
+        if days and not any(x.get("source_date_status")=="recent" for x in items) and discover_recent:
+            retry_status="budget_or_cooldown"
+            wait=max(0,2.05-(time.monotonic()-started))
+            if deadline-time.monotonic()>wait+3:
+                if wait:time.sleep(wait)
+                try:
+                    attempts=2
+                    extra=once(discover_recent)
+                    raw=[*raw[:CANDIDATES],*extra[:CANDIDATES]]
+                    items,count=rank(query,raw,url_parser,today=today,days=days)
+                    retry_status="completed"
+                except Exception:
+                    retry_status="unavailable"
+        meta={}
+        if days:
+            meta={"as_of":today.isoformat(),"recency_days":days,"search_attempts":attempts,
+                  "refinement_status":retry_status,
+                  "freshness_status":"recent_source_dates" if any(x.get("source_date_status")=="recent" for x in items) else "unverified",
+                  "freshness_note":"来源日期不等于事件发生日期；核对正文实际事件时间，不将旧闻或无日期资料称为最新；无法确认时明确说明。"}
+
         if read_article and time.monotonic()<deadline-2:
             pending={};hosts=set()
             for item in items:
@@ -196,7 +258,7 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser):
                     body=f.result()
                     if body:pending[f]["article_excerpt"]=body
                 except Exception:pass
-        result=(items,count)
+        result=(items,count,meta)
         task.set_result(result)
         return result
     except Exception as e:
