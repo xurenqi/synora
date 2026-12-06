@@ -237,7 +237,7 @@ class Chat:
                 result.append(item)
             return result
 
-    def send(self, owner, session, request_id, provider, prompt, reply_to=None):
+    def send(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False):
         with self.store.transaction(write=False) as db:
             self._owner(db,owner,session)
         lock=self._session_lock(session)
@@ -248,7 +248,7 @@ class Chat:
         try:
             with self.store.transaction() as db:
                 self._recover_pending(db,owner,session)
-            return self._send_locked(owner,session,request_id,provider,prompt,reply_to)
+            return self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed)
         finally:
             lock.release()
 
@@ -337,7 +337,11 @@ class Chat:
             # A cognitive error must not invalidate a committed chat reply.
             logging.getLogger(__name__).warning("automatic feedback skipped: %s",type(exc).__name__)
 
-    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None):
+    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False):
+        from .web_lookup import TOOL as WEB_TOOL
+        if type(web_allowed) is not bool:
+            raise ValueError("invalid web permission")
+        web_allowed=web_allowed and WEB_TOOL in self.cognitive_tools
         requested_at=time.time()
         if reply_to is not None and (not isinstance(reply_to,dict) or set(reply_to)!={"turn","role"}
             or not isinstance(reply_to.get("turn"),str) or not ID.fullmatch(reply_to["turn"])
@@ -357,6 +361,8 @@ class Chat:
                 if (old["session"],old["provider"],old["prompt"])!=(session,provider,prompt):
                     raise Conflict("request id already used")
                 old_payload=observe.obj(db.execute("SELECT payload FROM events WHERE seq=?",(old["event"],)).fetchone()["payload"])
+                if old_payload.get("web_allowed",False)!=web_allowed:
+                    raise Conflict("request id already used")
                 old_quote=old_payload.get("quote")
                 old_ref={k:old_quote[k] for k in ("turn","role")} if old_quote else None
                 if old_ref!=reply_to:
@@ -391,6 +397,8 @@ class Chat:
                 "first_visible_turn":total-visible+1 if visible else None,
                 "complete_history":total==visible}
             evidence={"session":session,"turn":request_id,"state_revision":state["revision"],"requested_at":requested_at}
+            if web_allowed:
+                evidence["web_allowed"]=True
             evidence["layer_view"]={"history_turns":[r["id"] for r in reversed(rows[:plan.retained_turns])],
                 "units":plan.units,"layers":self.layers._read(db,owner),"history_scope":history_scope,
                 "feedback_route":selector if self.independent_environment else "dialogue"}
@@ -428,7 +436,9 @@ class Chat:
         had_demand=False
         try:
             if self.independent_environment:
-                tools=cognition.available_tools(self.store,owner,self.cognitive_tools)
+                extras={k:v for k,v in self.cognitive_tools.items() if k!=WEB_TOOL or web_allowed}
+                tools=cognition.available_tools(self.store,owner,extras)
+                # Explicit per-turn consent permits, but does not compel, a search.
                 answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"history_scope":history_scope,"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":cp.recognition_view(selected),"recall":cp.recognition_view(remembered)}))
             else:
                 reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
@@ -557,7 +567,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
             if method=="GET" and path=="/api/sessions":
                 if settings is not None:
                     chat.configure(settings.providers())
-                return response("200 OK",{**chat.session_lists(owner),"providers":list(chat.runtime.providers) if admin else [name for name in chat.runtime.providers if name=="DeepSeek"]})
+                return response("200 OK",{**chat.session_lists(owner),"providers":list(chat.runtime.providers) if admin else [name for name in chat.runtime.providers if name=="DeepSeek"],"web_available":"public_web_search" in chat.cognitive_tools})
             if method=="GET" and path.startswith("/api/progress/"):
                 parts=path.split("/")
                 if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
@@ -637,7 +647,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                         return response("403 Forbidden",{"error":"普通用户仅可使用 DeepSeek"})
                     if settings is not None:
                         chat.configure(settings.providers())
-                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to")))
+                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False)))
             return response("404 Not Found",{"error":"not found"})
         except PermissionError:
             return response("403 Forbidden",{"error":"operation not permitted"})
