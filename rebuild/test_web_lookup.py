@@ -1,0 +1,73 @@
+import json
+import tempfile
+import unittest
+from unittest.mock import patch
+from rebuild import ace, cognition, observe, web_lookup as web
+from rebuild.chat import Chat
+from rebuild.test_ace_dispatch import Recorder, tid
+
+class PublicWebTests(unittest.TestCase):
+    def test_configuration_and_query_constraints(self):
+        self.assertEqual(web.configured_tools({}),{})
+        self.assertEqual(web.configured_tools({"SYNORA_WEB_ENABLED":"1","SYNORA_SEARXNG_PORT":"80"}),{})
+        self.assertIn(web.TOOL,web.configured_tools({"SYNORA_WEB_ENABLED":"1","SYNORA_SEARXNG_PORT":"8888"}))
+        for bad in ("name@example.com","password: test","12345678901","!google test","http://localhost","密钥：ABC"):
+            self.assertIsNone(web.clean_query({"query":bad}),bad)
+        self.assertIsNone(web.clean_query({"query":"FF Logs","url":"https://example.com"}))
+        self.assertEqual(web.clean_query({"query":"FF Logs 公开战斗记录"})["query"],"FF Logs 公开战斗记录")
+        for url in ("http://example.com","https://127.0.0.1/","https://10.0.0.1/","https://name@example.org/","https://example.org:1234/","https://localhost/"):
+            self.assertIsNone(web._url(url))
+        with patch.object(web.socket,"getaddrinfo",return_value=[(2,1,6,"",("169.254.169.254",443))]):
+            with self.assertRaises(ValueError): web._public_ips("example.org")
+
+    def test_search_routing_and_budget(self):
+        item={"title":"Public article","url":"https://example.org/article","excerpt":"a"*420}
+        with patch.object(web,"_github",return_value=[item,item]) as api,patch.object(web,"_searxng") as search:
+            result=web.search({"query":"Synora","source":"github"})
+            self.assertEqual(len(result["results"]),1)
+            api.assert_called_once()
+            search.assert_not_called()
+        self.assertEqual(web.search({"query":"FF Logs"})["status"],"not_configured")
+        with patch.object(web,"_searxng",return_value=[{"title":"x"*150,"url":"https://example.org/"+str(i),"excerpt":"a"*420} for i in range(10)]) as api,patch.object(web,"_read_article",return_value="b"*1200) as reader:
+            result=web.search({"query":"FF Logs","read_article":True},port=8888,hosts={"example.org"})
+            self.assertLessEqual(len(json.dumps(result,ensure_ascii=False)),web.MAX_EVIDENCE)
+            self.assertLessEqual(len(result["results"]),4)
+            reader.assert_called_once()
+        with patch.object(web,"_https") as fetch:
+            self.assertIsNone(web._read_article({"url":"https://example.org/logout"}, {"example.org"}, 1))
+            self.assertIsNone(web._read_article({"url":"https://example.org/article?token=test"}, {"example.org"}, 1))
+            self.assertIsNone(web._read_article({"url":"https://other.org/article"}, {"example.org"}, 1))
+            fetch.assert_not_called()
+
+    def test_model_gate_and_per_turn_consent(self):
+        for consent,allowed,failed in ((False,True,False),(True,False,False),(True,True,True),(True,True,False)):
+            with self.subTest(consent=consent,allowed=allowed,failed=failed),tempfile.TemporaryDirectory() as root:
+                log=[];calls=[]
+                async def search(args):
+                    calls.append(args)
+                    if failed: raise RuntimeError("offline")
+                    return {"source":"github","status":"selected","results":[{"url":"https://github.com/example/public","title":"Public source","excerpt":"test result"}]}
+                ds=Recorder("DeepSeek",["正常回复"],log)
+                q=Recorder("Qwen",[json.dumps({"web_lookup":{"allow":allowed,"query":"公开项目","source":"github"}})],log)
+                chat=Chat(root,[ds,q],independent_environment=True,cognitive_tools={web.TOOL:(web.DESCRIPTION,search)})
+                owner="a";session=chat.create(owner)
+                ace.save_settings(chat.store,owner,"manual","B",False)
+                turn=tid()
+                out=chat.send(owner,session,turn,"DeepSeek","查询公开项目",web_allowed=consent)
+                self.assertEqual(out["state"],"done")
+                self.assertEqual(log,["Qwen","DeepSeek"])
+                self.assertEqual(len(calls),int(consent and allowed))
+                snap=observe.snapshot(chat,owner,session,turn)
+                self.assertEqual(chat.history(owner,session)[0]["answer"],"正常回复")
+                if consent and allowed and not failed:
+                    self.assertIn("https://github.com/example/public",ds.requests[-1][-2]["content"])
+                    self.assertIn("搜索公开网络",json.dumps(observe.public_projection(snap),ensure_ascii=False))
+                else:
+                    self.assertNotIn("test result",str(ds.requests))
+                self.assertEqual(chat.send(owner,session,turn,"DeepSeek","查询公开项目",web_allowed=consent),out)
+                self.assertEqual(len(calls),int(consent and allowed))
+
+    def test_ambiguous_selection_does_not_trigger_network(self):
+        p=cognition.preflight_packet({"web_lookup":{"allow":True,"query":"公开项目"},"time_lookup":{}})
+        self.assertTrue(p["lookup_unavailable"])
+        self.assertNotIn("web_lookup",p)
