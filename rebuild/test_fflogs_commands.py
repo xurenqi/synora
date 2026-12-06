@@ -120,7 +120,7 @@ class FFLogsCommandTests(unittest.TestCase):
 
     def test_current_catalog_without_date_cutoff(self):
         zones=[
-            {"id":68,"frozen":True,"name":"Old Savage","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":1,"name":"Old"}]},
+            {"id":68,"frozen":False,"name":"Old Savage","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":1,"name":"Old"}]},
             {"id":73,"frozen":False,"name":"Current Savage","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":2,"name":"First"},{"id":3,"name":"Second"}]},
             {"id":74,"frozen":False,"name":"Dungeons (Criterion)","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":90,"name":"Side"}]},
             {"id":65,"frozen":False,"name":"Futures Rewritten","difficulties":[{"name":"Ultimate","id":100}],"encounters":[{"id":4,"name":"Futures Rewritten"}]},
@@ -128,7 +128,9 @@ class FFLogsCommandTests(unittest.TestCase):
             {"id":99,"name":"Unverified Savage","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":99,"name":"Unknown"}]},
         ]
         entries=ff._catalog(zones,"高难")
-        self.assertEqual([e["id"] for e in entries],[2,3,4,5,6])
+        self.assertEqual([e["id"] for e in entries],[2,3,4,6])
+        new_zone={"id":80,"frozen":False,"name":"Future Savage","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":200,"name":"Future"}]}
+        self.assertEqual([e["id"] for e in ff._catalog(zones+[new_zone],"零式")],[200])
         entry=entries[2]
         def rank(code,fight,timestamp,p,d):
             return {"report":{"code":code,"fightID":fight,"startTime":timestamp},"rankPercent":p,"rDPS":d,"spec":"Scholar"}
@@ -150,6 +152,25 @@ class FFLogsCommandTests(unittest.TestCase):
         import xml.etree.ElementTree as ET
         ET.fromstring(answer[answer.index("<svg"):])
 
+    def test_no_clears_does_not_show_empty_or_fall_back(self):
+        zones=[
+            {"id":68,"frozen":False,"name":"Old Savage","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":1,"name":"Old"}]},
+            {"id":73,"frozen":False,"name":"Current Savage","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":2,"name":"First"}]},
+        ]
+        def request(doc,variables=None):
+            if "RaidCatalog" in doc:return {"data":{"worldData":{"zones":zones}}}
+            self.assertIn("encounterID:2,",doc)
+            self.assertNotIn("encounterID:1,",doc)
+            return {"data":{"characterData":{"character":{"name":"测试角色","hidden":False,"e0":{"ranks":[]}}}}}
+        c=ff.parse("#fflogs 白银乡 测试角色 零式")
+        r=ff._profile_fetch(request,c,1796500000)
+        self.assertEqual(r["status"],"selected")
+        self.assertEqual(r["rows"],[])
+        self.assertEqual(r["missing_sections"],[])
+        ans=ff.answer(c,r)
+        self.assertIn("未取得符合",ans)
+        self.assertNotIn("<svg",ans)
+
     def test_profile_combines_versioned_ultimates(self):
         zones=[
             {"id":65,"frozen":False,"name":"Futures Rewritten","difficulties":[],"encounters":[{"id":1079,"name":"Futures Rewritten"}]},
@@ -164,6 +185,6 @@ class FFLogsCommandTests(unittest.TestCase):
                      "e0":{"ranks":[]},"e1":{"ranks":[rank("a"*16,86,12000)]},"e2":{"ranks":[rank("a"*16,86,12000),rank("b"*16,90,11000)]}}}}}
         r=ff._profile_fetch(request,ff.parse("#fflogs 白银乡 测试角色 绝本"),1796500000)
         self.assertEqual(r["status"],"selected")
-        self.assertEqual(len(r["rows"]),2)
-        v=r["rows"][1]
+        self.assertEqual(len(r["rows"]),1)
+        v=r["rows"][0]
         self.assertEqual((v["percent"],v["rdps"],v["kills"]),(90,11000,2))
