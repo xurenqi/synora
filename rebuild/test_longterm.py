@@ -31,7 +31,7 @@ class LongTermTests(unittest.TestCase):
             self.assertIn(cp.SUBJECT,ds.requests[0][0]["content"])
             q.text=json.dumps({"note":"我了解了。","chat_context":"","long_term":{"body":"网友喜欢科幻小说。","quote":quote}},ensure_ascii=False)
             chat.reflect(owner,sid,tid,"Qwen")
-            self.assertIn(cp.SUBJECT,q.requests[0][0]["content"])
+            self.assertIn(cp.TASK_PROTOCOL,q.requests[0][0]["content"])
             with chat.store.transaction(write=False) as db:
                 old=longterm.selected(db,owner)[0]
             quote2="我现在长期喜欢历史小说，不再喜欢科幻小说"
@@ -63,7 +63,7 @@ class LongTermTests(unittest.TestCase):
                 self.assertEqual(longterm.selected(db,owner),[])
                 self.assertEqual(len(longterm.history(db,owner,old["id"])),3)
             for name in ("preflight","judge","feedback","plan","review","classify"):
-                self.assertIn(cp.SUBJECT,cp.text(None,name))
+                self.assertIn(cp.TASK_PROTOCOL,cp.text(None,name))
 
     def test_maintenance_is_nonblocking_and_bounded(self):
         with tempfile.TemporaryDirectory() as root:
