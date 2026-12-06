@@ -91,7 +91,7 @@ class Session:
         return [x["text"] for x in content[:8] if isinstance(x,dict) and
                 x.get("type")=="text" and isinstance(x.get("text"),str)]
 
-def parse_search(blocks,item):
+def parse_search(blocks,item,limit=4):
     results=[]
     # The server currently returns Title/URL/Published/Author/Highlights blocks.
     # Only an anchored metadata header starts a new result, not an ordinary link.
@@ -103,7 +103,7 @@ def parse_search(blocks,item):
             date=published[:40] if re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T[0-9:.]+Z)?",published.strip()) else None
             r=item(title,url.strip(),highlights,date)
             if r and r["title"] and r["excerpt"]:results.append(r)
-            if len(results)>=4:return results
+            if len(results)>=limit:return results
     return results
 
 def fetch_target(result,url_parser):
@@ -121,11 +121,11 @@ def parse_fetch(blocks,expected,text_cleaner):
             if body:return body
     return None
 
-def search(q,deadline,item,url_parser,text_cleaner,*,read_article=False,session_factory=Session):
+def search(q,deadline,item,url_parser,text_cleaner,*,read_article=False,session_factory=Session,candidate_limit=4):
     session=session_factory(deadline)
     session.initialize()
-    blocks=session.call("web_search_exa",{"query":q,"objective":"Find public relevant primary sources and verifiable facts. Exclude private personal information and unsafe or restricted content.","numResults":4})
-    results=parse_search(blocks,item)
+    blocks=session.call("web_search_exa",{"query":q,"objective":"Find public relevant primary sources and verifiable facts. Exclude private personal information and unsafe or restricted content.","numResults":min(12,max(1,candidate_limit))})
+    results=parse_search(blocks,item,limit=min(12,max(1,candidate_limit)))
     if read_article and time.monotonic()<deadline-1:
         for result in results:
             if not fetch_target(result,url_parser):continue
