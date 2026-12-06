@@ -729,7 +729,7 @@ async function drainQueue(){
  const web_allowed=item.web_allowed&&webPermission();
  $('messages').querySelector('.empty')?.remove();
  bubble('我',text,'user',{turn:id,role:'user',created:Date.now()/1000,quote});
- const isFF=/^\s*[#/＃／]?(?:fflogs|logs)(?=\s|$)/i.test(text);const pending=bubble(isFF?'FF Logs':provider,isFF?'查询中…':'生成中…','ai pending',{observe:id});pending.dataset.turn=id;
+ const isFF=/^\s*(?:[#/＃／]?fflogs|[#/＃／]logs)(?=\s|$)/i.test(text);const pending=bubble(isFF?'FF Logs':provider,isFF?'查询中…':'生成中…','ai pending',{observe:id});pending.dataset.turn=id;
  const panel=pending.querySelector('details');if(panel)panel.querySelector('summary').textContent=canManage?'运行详情 · 准备中':'处理过程 · 准备中';
  $('messages').scrollTop=$('messages').scrollHeight;
  status('发送中');const epoch=++liveEpoch;
