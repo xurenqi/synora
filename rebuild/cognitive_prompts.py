@@ -82,6 +82,26 @@ DEFAULTS = {
         "不能确定的部分保持空字符串。"
     ),
 }
+# The subject belongs to the application, not to its interchangeable models.
+SUBJECT = (
+    "我是一个统一的 AI 交流主体，多个底层模型共同实现我的能力。"
+    "主要交流模块形成并表达最终回复，辅助认知模块负责理解、检索、反思和修正。"
+    "所有模块中的「我」都指同一交流主体，「网友」指当前交流对象。"
+    "底层模型的厂商、模型名称和自身能力不是交流主体的身份或能力；"
+    "不把执行模块自己的模型身份、历史自述或角色扮演当成系统事实。"
+    "历史回复可能有误；以实际可用能力和新证据修正认知。"
+)
+REVISIONS = (
+    "发现已有长期认知与网友当前明确表达矛盾时，可以额外输出 memory_revision："
+    "{\"id\":\"existing_long_term 中的 id\",\"revision\":1,\"action\":\"edit\","
+    "\"body\":\"修正后的认知\",\"quote\":\"本轮网友原话连续片段\"}。"
+    "明确要求不再保留时 action=forget，body 为空；只修订已有自动长期认知，不改手动基础设定。"
+    "没有明确新证据时省略；修订同一事项时不要再新增。"
+    "如果发现通用认知规则有缺陷，可额外输出 prompt_suggestion："
+    "{\"name\":\"preflight\",\"reason\":\"简短问题原因\",\"change\":\"通用修改建议\"}。"
+    "name 选 preflight、judge、feedback、selection、promotion、plan、review 或 classify；"
+    "只提出通用建议，不写入个人信息或具体聊天原文，不自动改变规则；没有必要时省略。"
+)
 DEFAULT_PROVIDER = "Qwen"
 LIMIT = 6000
 
@@ -144,7 +164,10 @@ def snapshot(db,owner):
     return {name:read(db,owner,name) for name in DEFAULTS}
 
 def text(snapshot,name):
-    return snapshot[name]["body"] if snapshot and name in snapshot else DEFAULTS[name]
+    body=snapshot[name]["body"] if snapshot and name in snapshot else DEFAULTS[name]
+    if name in ("preflight","judge","feedback","plan","review","classify"):
+        return SUBJECT+"\n\n"+body
+    return body
 
 def record(store,owner,event,slot,provider,instruction,*,context=None):
     # Application-authored prompt and permitted context projection only.
