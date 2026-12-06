@@ -52,7 +52,7 @@ class DispatchTests(unittest.TestCase):
         answer,log,ds,q,snap=self.run_route("B",["你好。"],
             ['{"context":"这是普通问候","need":"","ace_route":"A"}'])
         self.assertEqual(log,["cognition-model","dialogue-model"])
-        self.assertIn("这是普通问候",ds[0][-2]["content"])
+        self.assertFalse(any("这是普通问候" in m["content"] or "本轮补充资料" in m["content"] for m in ds[0]))
         self.assertEqual(ds[0][-1]["content"],"你好")
         self.assertEqual(snap["stages"][0]["label"],"前置认知")
 
@@ -63,7 +63,8 @@ class DispatchTests(unittest.TestCase):
         answer,log,ds,_,_=self.run_route("C",["初次回复。","修正后回复。"],
             ['{"decision":"revise","reply":"","context":"注意用户当前问题","need":"","ace_route":"C"}'])
         self.assertEqual((answer,log),("修正后回复。",["dialogue-model","cognition-model","dialogue-model"]))
-        self.assertIn("注意用户当前问题",ds[1][-2]["content"])
+        self.assertNotIn("注意用户当前问题",ds[1][-2]["content"])
+        self.assertEqual(json.loads(ds[1][-2]["content"].split("\n",1)[1])["review_draft"],"初次回复。")
         self.assertIsNone(cognition.judgment_packet({"decision":"pass","reply":"内部摘要","context":"","need":""},"<想法>内部摘要</想法><表达>你好。</表达>"))
 
     def test_b_lookup_one_bounded_tool(self):
@@ -74,11 +75,11 @@ class DispatchTests(unittest.TestCase):
         answer,log,ds,_,_=self.run_route("B",["我找到资料了。"],[
             '{"context":"","need":"查资料","ace_route":"B"}',
             '{"allow":true,"tool":"lookup","args":{},"ace_route":"B"}',
-            '{"usable":true,"context":"资料存在","ace_route":"B"}'
+            '{"usable":true,"fields":[["value"]],"ace_route":"B"}'
         ],tool={"lookup":("只读查找",lookup)})
         self.assertEqual(looked,[{}])
         self.assertEqual(log,["cognition-model"]*3+["dialogue-model"])
-        self.assertIn("资料存在",ds[0][-2]["content"])
+        self.assertIn("example",ds[0][-2]["content"])
 
     def test_unavailable_cognition_fallback_no_repeat(self):
         answer,log,_,_,snap=self.run_route("C",["你好。"],[ValueError("bad model")])
