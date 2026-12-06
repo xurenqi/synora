@@ -301,11 +301,20 @@ class Chat:
                     source=db.execute("SELECT * FROM rebuild_turns WHERE id=? AND session=? AND state='done'",(tid,session)).fetchone()
                     proposal={k:v for k,v in proposal.items() if k!="ref"}
                 revision=result["note"].get("memory_revision")
-                if revision is not None:
-                    longterm.revise(db,self.store,owner,turn,revision,visible_memory)
-                elif source is not None:
-                    longterm.promote(db,self.store,owner,source,proposal)
-                ace.teach(db,owner,event,teaching_window,result["note"].get("ace_routes"),route_options)
+                # Optional writes are independent within the completed turn.
+                for name,write in (
+                    ("memory",lambda: longterm.revise(db,self.store,owner,turn,revision,visible_memory)
+                     if revision is not None else longterm.promote(db,self.store,owner,source,proposal) if source is not None else None),
+                    ("teaching",lambda: ace.teach(db,owner,event,teaching_window,result["note"].get("ace_routes"),route_options)),
+                ):
+                    db.execute("SAVEPOINT "+name)
+                    try:
+                        write()
+                    except Exception as exc:
+                        db.execute("ROLLBACK TO "+name)
+                        logging.getLogger(__name__).warning("optional %s write skipped: %s",name,type(exc).__name__)
+                    finally:
+                        db.execute("RELEASE "+name)
             return result
 
     def _automatic_feedback(self, owner, session, turn_id, reply_provider, prompt, event, observation, runtime, selector=None, prompts=None):
