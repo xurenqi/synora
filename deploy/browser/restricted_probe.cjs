@@ -56,8 +56,12 @@ async function main(){
       transport.onmessage({jsonrpc:"2.0",id:ident,method,params});
     });
     const init=await rpc("initialize",{protocolVersion:"2025-03-26",capabilities:{},clientInfo:{name:"SynoraRestrictedProbe",version:"1"}});
-    assert.equal(init.serverInfo.name,"Playwright");
+    assert.equal(init.serverInfo.name,"api"); // Programmatic MCP server identity in pinned 0.0.86.
+    assert.equal(init.protocolVersion,"2025-03-26");
     transport.onmessage({jsonrpc:"2.0",method:"notifications/initialized"});
+    const discovered=await rpc("tools/list",{});
+    for(const name of ["browser_navigate","browser_snapshot","browser_close"])
+      assert(discovered.tools.some(x=>x.name===name),"required MCP tool missing: "+name);
     async function call(name,args){
       const result=await rpc("tools/call",{name,arguments:args});
       if(result.isError)throw Error(name+" failed: "+JSON.stringify(result.content).slice(0,400));
