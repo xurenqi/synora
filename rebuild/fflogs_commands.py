@@ -20,7 +20,7 @@ from filelock import FileLock, Timeout
 from . import web_lookup as web
 from .search_convergence import Gate, retry_seconds
 
-PREFIX=re.compile(r"^\s*([#/＃／]?)(?:fflogs|logs)(?=\s|$)",re.I)
+PREFIX=re.compile(r"^\s*([#/＃／]?)(?:fflogs|(?<=[#/＃／])logs)(?=\s|$)",re.I)
 HELP="用法：#fflogs 服务器 角色名 [零式|绝本|zone=编号]；/fflogs 角色名 服务器 [零式|绝本|zone=编号]。国际服可加 region=JP/NA/EU/OC/KR。带空格的角色名用双引号包住。"
 # Explicit, version-labelled zone IDs from the public qqbotff14 README.
 # They are historical choices, not a claim about the latest live tier.
@@ -80,7 +80,7 @@ def credentials(root):
     return None
 
 def _valid_credential(cid,secret):
-    return all(isinstance(s,str) and re.fullmatch(r"[A-Za-z0-9._~+-]{8,256}",s) for s in (cid,secret))
+    return isinstance(cid,str) and re.fullmatch(r"[A-Za-z0-9._~+-]{1,256}",cid) and isinstance(secret,str) and re.fullmatch(r"[A-Za-z0-9._~+-]{8,256}",secret)
 
 def configured(root):
     return {"configured":credentials(root) is not None}
@@ -90,7 +90,7 @@ def configure(root,body):
         raise ValueError("invalid FF Logs application credentials")
     # Owner-only route; replace atomically in the existing private data dir.
     path=_config_path(root)
-    with FileLock(str(path)+".lock",timeout=0,mode=0o600):
+    with FileLock(str(path)+".lock",timeout=1,mode=0o600):
         fd,temp=tempfile.mkstemp(prefix=".fflogs-client-",dir=path.parent)
         try:
             with os.fdopen(fd,"w",encoding="utf-8") as f:
@@ -126,7 +126,7 @@ def project(character,zones):
             dps=_number(item.get("bestAmount"),1e9)
             kills=_number(item.get("totalKills",item.get("kills")),1000000)
             # A row with no measured ranking is not a zero parse.
-            if pct is None and dps is None and (kills is None or kills==0):continue
+            if (pct is None and dps is None and (kills is None or kills==0)) or (kills==0 and dps in (None,0)):continue
             rows.append({"zone":zone,"encounter":label,"job":_string(item.get("bestSpec") or item.get("spec"),24),
                          "percent":pct,"rdps":dps,"kills":kills})
     return {"status":"selected" if rows or not missing else "invalid_response",
@@ -155,7 +155,7 @@ def fetch(root,command,*,api=None,creds=None,gate=None):
                 doc="query PublicCharacter($name:String!,$server:String!,$region:String!){characterData{character(name:$name,serverSlug:$server,serverRegion:$region){name hidden "+fields+"}}}"
                 data=api(QUERY_URL,deadline,method="POST",
                          headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},
-                         body=json.dumps({"query":doc,"variables":{"name":command["name"],"server":command["server"],"region":command["region"]}},ensure_ascii=False).encode())
+                         body=json.dumps({"query":doc,"variables":{"name":command["name"],"server":command["server"],"region":command["region"].lower()}},ensure_ascii=False).encode())
                 if data.get("errors"):return {"status":"api_error"}
                 return project(((data.get("data") or {}).get("characterData") or {}).get("character"),zones)
             except web.PublicSourceError as exc:
