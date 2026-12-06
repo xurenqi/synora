@@ -1,7 +1,7 @@
 name: Public web adapters V2 regression
 on:
   push:
-    branches: [feature/public-web-adapters-v2-20261206]
+    branches: [feature/public-web-adapters-v2-20261206, fix/weather-preflight-20261206]
   workflow_dispatch:
 permissions:
   contents: read
