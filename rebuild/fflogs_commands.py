@@ -187,7 +187,7 @@ def _svg(rows,caption):
            t(22,30,caption[:65],19,"#eef4ff",'font-weight="bold"'),t(22,54,"公开战绩 · 区域 / 职业 · 最佳百分位 · rDPS",13,"#aabbd3")]
     for i,r in enumerate(rows):
         y=78+52*i;p=r["percent"];c=_color(p)
-        parts.extend([t(22,y,r["encounter"][:32],15),t(22,y+20,("Zone "+str(r["zone"]) if r["zone"] is not None else "默认区域")+" · "+(r["job"] or "职业未知"),12,"#aabbd3"),
+        parts.extend([t(22,y,_display_encounter(r["encounter"])[:32],15),t(22,y+20,("Zone "+str(r["zone"]) if r["zone"] is not None else "默认区域")+" · "+(_display_job(r["job"]) or "职业未知"),12,"#aabbd3"),
                       f'<rect x="335" y="{y-12}" width="190" height="8" rx="4" fill="#39465b"/>'])
         if p is not None:parts.append(f'<rect x="335" y="{y-12}" width="{190*p/100:.2f}" height="8" rx="4" fill="{c}"/>')
         parts.extend([t(535,y,_fmt(p),17,c,'font-weight="bold"'),t(335,y+20,"rDPS "+_fmt(r["rdps"],0)+" · 击杀 "+_fmt(r["kills"],0),12,"#aabbd3")])
@@ -212,7 +212,7 @@ def answer(command,result):
     if not rows:out+="所选区域没有返回可展示的公开战绩。\n"
     if result["missing_zones"]:out+="未取得部分区域资料，结果不完整。\n"
     for r in rows[:24]:
-        out+=f"{r['encounter']} · Z{r['zone'] or '默认'} · {r['job'] or '—'} · 百分位 {_fmt(r['percent'])} · rDPS {_fmt(r['rdps'],0)} · 击杀 {_fmt(r['kills'],0)}\n"
+        out+=f"{_display_encounter(r['encounter'])} · Z{r['zone'] or '默认'} · {_display_job(r['job']) or '—'} · 百分位 {_fmt(r['percent'])} · rDPS {_fmt(r['rdps'],0)} · 击杀 {_fmt(r['kills'],0)}\n"
     if result["total_rows"]>24:out+="仅展示前24条，请用 zone=编号 查看单一区域。\n"
     out+="原始角色页："+url
     for i in range(0,min(len(rows),24),8):
@@ -220,8 +220,75 @@ def answer(command,result):
     return out
 
 # Display names are local aliases, not inferred scores.
-JOBS={"Paladin":"骑士","Warrior":"战士","DarkKnight":"暗黑骑士","Gunbreaker":"绝枪战士","WhiteMage":"白魔","Scholar":"学者","Astrologian":"占星","Sage":"贤者","Monk":"武僧","Dragoon":"龙骑","Ninja":"忍者","Samurai":"武士","Reaper":"钐镰客","Viper":"蝰蛇","Bard":"诗人","Machinist":"机工士","Dancer":"舞者","BlackMage":"黑魔","Summoner":"召唤","RedMage":"赤魔","Pictomancer":"绘灵"}
+JOBS={
+    "Paladin": "骑士",
+    "Warrior": "战士",
+    "DarkKnight": "暗黑骑士",
+    "Gunbreaker": "绝枪战士",
+    "WhiteMage": "白魔法师",
+    "Scholar": "学者",
+    "Astrologian": "占星术士",
+    "Sage": "贤者",
+    "Monk": "武僧",
+    "Dragoon": "龙骑士",
+    "Ninja": "忍者",
+    "Samurai": "武士",
+    "Reaper": "钐镰客",
+    "Viper": "蝰蛇剑士",
+    "Bard": "吟游诗人",
+    "Machinist": "机工士",
+    "Dancer": "舞者",
+    "BlackMage": "黑魔法师",
+    "Summoner": "召唤师",
+    "RedMage": "赤魔法师",
+    "Pictomancer": "绘灵法师",
+    "BlueMage": "青魔法师",
+}
 BOSSES={"The Unending Coil of Bahamut":"绝巴哈","The Weapon's Refrain":"绝神兵","The Epic of Alexander":"绝亚历山大","Dragonsong's Reprise":"绝龙诗","The Omega Protocol":"绝欧米茄","Futures Rewritten":"绝伊甸","Dancing Mad":"绝狂乱"}
+# Local presentation labels only; never change encounter identities or ranking selection.
+# CN duty titles: https://actff1.web.sdo.com/20180525HeroList/index260105.html
+# Additional Chinese game-data references: https://ff14.huijiwiki.com/wiki/迷宫挑战
+ENCOUNTER_ZH={
+    "Vamp Fatale": "重量级1",
+    "Red Hot and Deep Blue": "重量级2",
+    "The Tyrant": "重量级3",
+    "Lindwurm": "重量级4（前半）",
+    "Lindwurm II": "重量级4（后半）",
+    "Dancing Green": "中量级1",
+    "Sugar Riot": "中量级2",
+    "Brute Abombinator": "中量级3",
+    "Howling Blade": "中量级4",
+    "Black Cat": "轻量级1",
+    "Honey B. Lovely": "轻量级2",
+    "Brute Bomber": "轻量级3",
+    "Wicked Thunder": "轻量级4",
+    "Trinity Seeker": "求道之三位一体",
+    "The Queen's Guard": "女王护卫",
+    "Trinity Avowed": "誓约之三位一体",
+    "The Queen": "天佑女王",
+    "Dancing Mad": "妖星乱舞绝境战",
+    "Futures Rewritten": "光暗未来绝境战（绝伊甸）",
+    "The Unending Coil of Bahamut": "巴哈姆特绝境战",
+    "The Weapon's Refrain": "究极神兵绝境战",
+    "The Epic of Alexander": "亚历山大绝境战",
+    "Dragonsong's Reprise": "幻想龙诗绝境战",
+    "The Omega Protocol": "欧米茄绝境验证战",
+    "Doomtrain": "格莱杨拉波尔歼殛战",
+    "Enuo": "恩欧歼殛战",
+    "Zelenia": "泽莲尼娅歼殛战",
+    "Necron": "永远之暗悲惶歼灭战",
+    "Guardian Arkveld": "护锁刃龙上位狩猎战",
+    "Valigarmanda": "艳翼蛇鸟歼殛战",
+    "Zoraal Ja": "佐拉加歼殛战",
+    "Queen Eternal": "永恒女王忆想歼灭战",
+}
+
+def _display_encounter(name):
+    return ENCOUNTER_ZH.get(name,BOSSES.get(name,name))
+
+def _display_job(name):
+    return JOBS.get(name.replace(" ",""),name) if name else ""
+
 PROFILE_MODES={"高难","零式","绝本","极神"}
 def _catalog(zones,mode):
     """Current ranking catalog: all API-declared unfrozen high-difficulty zones.
@@ -365,8 +432,8 @@ def _profile_svg(command,result):
         for i,r in enumerate(rs):
             yy=y+67+i*44
             if i%2==0:out.append(f'<rect x="28" y="{yy-13}" width="624" height="40" rx="7" fill="#f7f9fc"/>')
-            label=BOSSES.get(r["encounter"],r["encounter"])
-            out.extend([text(36,yy+11,label[:18],15,"#26364c","bold"),text(260,yy+11,JOBS.get(r["job"],r["job"]) or "—",14),
+            label=_display_encounter(r["encounter"])
+            out.extend([text(36,yy+11,label[:18],15,"#26364c","bold"),text(260,yy+11,_display_job(r["job"]) or "—",14),
                 text(430,yy+11,_fmt(r["rdps"],0),15,"#26364c","normal","end")])
             if r["state"]=="ranked":
                 out.append(text(544,yy+11,_fmt(r["percent"]),21,_color(r["percent"]),"bold","end"))
@@ -391,5 +458,5 @@ def _profile_answer(command,result):
         chunk=rows[start:start+24]
         if start<72:out+="\n\n"+_profile_svg(command,{**result,"rows":chunk})
         else:
-            for r in chunk:out+="\n"+r["kind"]+" · "+r["encounter"]+" · "+(_fmt(r["percent"]) if r["state"]=="ranked" else "未核实" if r["state"]=="unknown" else "暂无记录")
+            for r in chunk:out+="\n"+r["kind"]+" · "+_display_encounter(r["encounter"])+" · "+(_fmt(r["percent"]) if r["state"]=="ranked" else "未核实" if r["state"]=="unknown" else "暂无记录")
     return out
