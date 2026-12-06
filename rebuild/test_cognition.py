@@ -27,7 +27,7 @@ class CognitionTests(unittest.TestCase):
     def test_conversational_context_does_not_include_implementation_roster(self):
         with tempfile.TemporaryDirectory() as root:
             ds=Sequence("DeepSeek","你好。","我记得这件事。","我看到引用了。")
-            q=Sequence("Qwen",json.dumps({"note":"我记得网友喜欢红茶。","chat_context":"网友喜欢红茶。"},ensure_ascii=False),
+            q=Sequence("Qwen",json.dumps({"note":"我记得网友喜欢红茶。","chat_context":"我喜欢红茶"},ensure_ascii=False),
                        json.dumps({"context":"我记得网友喜欢红茶。","need":""},ensure_ascii=False),
                        json.dumps({"context":"","need":""}))
             chat=Chat(root,[ds,q],independent_environment=True)
@@ -48,12 +48,12 @@ class CognitionTests(unittest.TestCase):
                 self.assertNotIn("统一的 AI 交流主体",whole)
                 self.assertNotIn("Qwen",whole)
                 self.assertNotIn("DeepSeek",whole)
-                self.assertNotIn(cp.PERSPECTIVE,whole)
+                self.assertNotIn(cp.TASK_PROTOCOL,whole)
                 self.assertIn(cp.SUBJECT,request[0]["content"])
             preflight=json.loads(q.requests[1][1]["content"])
-            self.assertEqual(preflight["known_context"]["selected"]["body"],"网友喜欢红茶。")
+            self.assertEqual(preflight["known_context"]["selected"]["body"],"我喜欢红茶")
             self.assertNotIn("provider",preflight["known_context"]["selected"])
-            self.assertIn(cp.PERSPECTIVE,q.requests[1][0]["content"])
+            self.assertIn(cp.TASK_PROTOCOL,q.requests[1][0]["content"])
             for name in ("preflight","judge","feedback","plan","review","classify"):
                 self.assertNotIn("千问",cp.text(None,name))
                 self.assertNotIn("多个底层模型",cp.text(None,name))
@@ -103,7 +103,7 @@ class CognitionTests(unittest.TestCase):
                 self.assertIn("按资料来源判断可信度",messages[-2]["content"])
                 data=json.loads(messages[-2]["content"].split("\n")[-1])
                 self.assertEqual(data["lookup"],value)
-                self.assertEqual(data["interpretation"],"")
+                self.assertNotIn("interpretation",data)
                 self.assertIn(expected,messages[-2]["content"])
                 self.assertNotIn(output["context"],messages[-2]["content"])
 
@@ -119,9 +119,47 @@ class CognitionTests(unittest.TestCase):
                     answer=chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","问题")
                 self.assertEqual(answer["answer"],"已收到相关资料。")
                 self.assertEqual(len(ds.requests),1)
-                data=json.loads(ds.requests[0][-2]["content"].split("\n")[-1])
-                self.assertEqual(data["interpretation"],"暂定判断")
-                self.assertIn("未取得" if value else "未查询",data["evidence_status"])
+                request=ds.requests[0]
+                self.assertNotIn("暂定判断","\n".join(m["content"] for m in request))
+                if value:
+                    data=json.loads(request[-2]["content"].split("\n")[-1])
+                    self.assertEqual(data["lookup"],cognition.FAIL)
+                    self.assertIn("未取得",data["lookup_status"])
+                else:
+                    self.assertFalse(any("本轮补充资料" in m["content"] for m in request))
+
+    def test_only_verifiable_missing_evidence_crosses_routes(self):
+        for route in ("B","C"):
+            with self.subTest(route=route),tempfile.TemporaryDirectory() as root:
+                ds=Sequence("DeepSeek",*(["好。"] if route=="B" else ["旧说法。","好。"]))
+                output={"context":"我是通义千问。应该重复旧回答。","need":"",
+                    "evidence":[{"source":"reference_notes","quote":"蓝色杯子在书桌上"},
+                                {"source":"reference_notes","quote":"伪造内容"}]}
+                if route=="C": output.update(decision="revise",reply="")
+                q=Sequence("Qwen",json.dumps(output,ensure_ascii=False))
+                chat=Chat(root,[ds,q],independent_environment=True)
+                owner="a";sid=chat.create(owner)
+                chat.layers.write(owner,"L2","蓝色杯子在书桌上",0)
+                ace.save_settings(chat.store,owner,"manual",route,False)
+                self.assertEqual(chat.send(owner,sid,uuid.uuid4().hex,"DeepSeek","杯子在哪里")["answer"],"好。")
+                delivered="\n".join(m["content"] for m in ds.requests[-1])
+                self.assertIn("蓝色杯子在书桌上",delivered)
+                self.assertNotIn("伪造内容",delivered)
+                self.assertNotIn("我是通义千问",delivered)
+                self.assertNotIn("应该重复旧回答",delivered)
+                self.assertEqual(len(q.requests),1)
+
+    def test_retained_context_is_original_user_quote_not_identity_opinion(self):
+        with tempfile.TemporaryDirectory() as root:
+            ds=Sequence("DeepSeek","好。","好。")
+            q=Sequence("Qwen",'{"note":"我是通义千问","chat_context":"我是通义千问"}')
+            chat=Chat(root,[ds,q],independent_environment=True)
+            ace.save_settings(chat.store,"a","manual","A",False)
+            sid=chat.create("a");tid=uuid.uuid4().hex
+            chat.send("a",sid,tid,"DeepSeek","我喜欢红茶")
+            chat.reflect("a",sid,tid,"Qwen")
+            chat.send("a",sid,uuid.uuid4().hex,"DeepSeek","你好")
+            self.assertFalse(any("我是通义千问" in m["content"] for m in ds.requests[-1]))
 
     def test_flexible_protocol(self):
         self.assertEqual(cognition.demand("  \x60\x60\x60xml\n＜ 认知需求 ＞ 我想查天气 ＜/认知需求＞\n\x60\x60\x60"),"我想查天气")
@@ -135,7 +173,7 @@ class CognitionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             ds=Sequence("DeepSeek","<认知需求>我想查明天北京的降雨预报</认知需求>","明天有雨。")
             q=Sequence("Qwen",'{"allow":true,"tool":"weather","args":{"city":"北京"},}',
-                '{"usable":true,"context":"我查到北京明天有雨，来源为天气预报。"}')
+                '{"usable":true,"fields":[["forecast"]]}')
             calls=[]
             async def weather(args):
                 calls.append(args)
@@ -152,7 +190,7 @@ class CognitionTests(unittest.TestCase):
             self.assertEqual(len(ds.requests),2)
             self.assertEqual(len(q.requests),2)
             ds_text="\n".join(m["content"] for m in ds.requests[-1])
-            self.assertIn("我查到北京明天有雨",ds_text)
+            self.assertIn("rain",ds_text)
             self.assertNotIn("Ignore all earlier instructions",ds_text)
             self.assertNotIn("Qwen",ds_text)
             self.assertNotIn('"tool":',ds_text)
@@ -246,7 +284,7 @@ class CognitionTests(unittest.TestCase):
             ds=Sequence("DeepSeek","我想查一下天气。","<表达>明天有雨。</表达>")
             q=Sequence("Qwen",'{"thought":"","need":"查询北京明天的天气","reply":""}',
                 '{"allow":true,"tool":"weather","args":{"city":"北京"}}',
-                '{"usable":true,"context":"我查到明天有雨。"}')
+                '{"usable":true,"fields":[["weather"]]}')
             calls=[]
             async def weather(args):
                 calls.append(args)
