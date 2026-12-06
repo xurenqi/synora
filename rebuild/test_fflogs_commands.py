@@ -212,6 +212,11 @@ class FFLogsCommandTests(unittest.TestCase):
             return ff._profile_fetch(request,ff.parse("#fflogs 白银乡 测试角色 绝本"),1796500000)
         self.assertEqual([r["id"] for r in run(1,80)["rows"]],[1,2])
         self.assertEqual([r["id"] for r in run(1,80,t1=1500000000000)["rows"]],[2])
+        cutoff=ff._ultimate_cutoff(1796500000)
+        self.assertEqual([r["id"] for r in run(1,80,t1=cutoff-1000)["rows"]],[2])
+        self.assertEqual([r["id"] for r in run(1,80,t1=cutoff)["rows"]],[1,2])
+        from datetime import datetime,timezone
+        self.assertEqual(datetime.fromtimestamp(cutoff/1000,timezone.utc).year,2024)
         self.assertEqual([r["id"] for r in run(1,80,t2=1500000000000)["rows"]],[1,2])
         self.assertEqual([r["id"] for r in run(1,10)["rows"]],[1,2])
         self.assertEqual([r["id"] for r in run(1,10,t1=1500000000000,t2=1500000000000)["rows"]],[])
