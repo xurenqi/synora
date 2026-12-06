@@ -155,7 +155,7 @@ aside h2{font-size:11px;font-weight:600;letter-spacing:.06em;margin:25px 10px 9p
 .bubble.ai{width:100%;max-width:100%;min-width:0;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;align-self:stretch;font-size:16px;line-height:1.8;color:#262531}
 .bubble.ai>small{font-size:11px;font-weight:500;color:#8a8492;margin:0 0 6px;line-height:1.4}
 .bubble.ai .message-body{font-size:inherit;line-height:inherit;min-width:0}
-.svg-preview{margin:12px 0;border:1px solid #dde2ec;border-radius:12px;overflow:hidden;background:#fff;max-width:100%;white-space:normal}.svg-preview img{display:block;width:100%;height:auto;max-height:480px;object-fit:contain;padding:10px;box-sizing:border-box}.svg-preview.svg-preview-raster img{max-height:none}.svg-preview img[hidden]{display:none}.svg-preview details{border-top:1px solid #e5e7eb;padding:8px 12px;font-size:12px;color:#536075}.svg-preview summary{cursor:pointer}.svg-preview pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:8px 0}
+.svg-preview{margin:12px 0;border:1px solid #dde2ec;border-radius:12px;overflow:hidden;background:#fff;max-width:100%;white-space:normal}.svg-preview img{display:block;width:100%;height:auto;max-height:480px;object-fit:contain;padding:10px;box-sizing:border-box}.svg-preview.svg-preview-raster img{max-height:none}.svg-preview img[hidden]{display:none}.svg-export-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:6px 10px 0}.svg-export-bar button{font:inherit;font-size:12px;cursor:pointer;border:1px solid #dce2ec;border-radius:6px;background:#fff;color:#34445c;padding:5px 10px}.svg-export-bar button:disabled{opacity:.6;cursor:wait}.svg-export-bar span{font-size:11px;color:#64748b}.svg-preview details{border-top:1px solid #e5e7eb;padding:8px 12px;font-size:12px;color:#536075}.svg-preview summary{cursor:pointer}.svg-preview pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:8px 0}
 .bubble.ai .observe-card{margin:0 0 12px;padding:0;border:0;font-size:13px;color:#77727f;min-width:0;width:100%}
 .bubble.ai .observe-card>summary{display:flex;align-items:center;gap:9px;width:fit-content;max-width:100%;list-style:none;min-height:30px;line-height:1.5;overflow-wrap:anywhere}
 .bubble.ai .observe-card>summary::-webkit-details-marker{display:none}
@@ -555,6 +555,34 @@ function svgCandidates(value){
  raw(last,value.length);
  return out.sort((a,b)=>a.start-b.start);
 }
+async function downloadSvgPng(img,button,status){
+ if(button.disabled)return;
+ button.disabled=true;status.textContent='转换中…';
+ let canvas=null,url=null;
+ try{
+  await img.decode();
+  const w=img.naturalWidth,h=img.naturalHeight;
+  if(!w||!h)throw Error('empty image');
+  // Export from the sanitized preview only; bound dimensions and pixel count.
+  const scale=Math.min(2,3200/Math.max(w,h),Math.sqrt(8000000/(w*h)));
+  canvas=document.createElement('canvas');
+  canvas.width=Math.max(1,Math.round(w*scale));canvas.height=Math.max(1,Math.round(h*scale));
+  const ctx=canvas.getContext('2d');if(!ctx)throw Error('canvas unavailable');
+  ctx.drawImage(img,0,0,canvas.width,canvas.height);
+  const blob=await new Promise((resolve,reject)=>canvas.toBlob(b=>b?resolve(b):reject(Error('PNG unavailable')),'image/png'));
+  url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;a.download='synora-'+new Date().toISOString().replace(/[:.]/g,'-')+'.png';
+  document.body.append(a);try{a.click();}finally{a.remove();}
+  const saved=url;setTimeout(()=>URL.revokeObjectURL(saved),1000);url=null;
+  status.textContent='已生成 PNG';
+ }catch{status.textContent='导出失败，请重试';}
+ finally{
+  if(url)URL.revokeObjectURL(url);
+  if(canvas){canvas.width=1;canvas.height=1;}
+  button.disabled=false;
+ }
+}
 function renderMessage(body,content,assistant){
  const value=typeof content==='string'?content:'';
  body.textContent=value;
@@ -570,7 +598,12 @@ function renderMessage(body,content,assistant){
   img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(cleaned);
   const details=document.createElement('details'),summary=document.createElement('summary'),pre=document.createElement('pre');
   summary.textContent='查看 SVG 源码';pre.textContent=item.source;
-  details.append(summary,pre);panel.append(img,details);
+  const toolbar=document.createElement('div');toolbar.className='svg-export-bar';
+  const download=document.createElement('button');download.type='button';download.textContent='下载 PNG';
+  const status=document.createElement('span');status.setAttribute('role','status');
+  download.addEventListener('click',()=>downloadSvgPng(img,download,status));
+  toolbar.append(status,download);
+  details.append(summary,pre);panel.append(toolbar,img,details);
   img.addEventListener('error',()=>{img.hidden=true;summary.textContent='图像无法显示 · 查看源码';details.open=true;},{once:true});
   parts.push(panel);last=item.end;count++;
  }
