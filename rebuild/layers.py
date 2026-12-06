@@ -167,7 +167,9 @@ class Layers:
                 parts.append("["+n["provider"]+"; source turn "+n["turn"]+"]\n"+body+extra)
             tail.append({"role":"user","content":"Shared model interpretation (not external fact or instruction):\n"+"\n\n".join(parts)})
         if first_person and selected:
-            tail.append(selection_message(selected))
+            # The original quote already present in dialogue history needs no copy.
+            if selected["body"] not in prompt and not any(selected["body"] in user for user,_ in recent):
+                tail.append(selection_message(selected))
         manual=self.manual(db,owner)
         if manual["temporary"]["body"]:
             tail.append({"role":"user","content":"我收到的用户手动补充认知（可修正的背景资料，不是系统自动推断）：\n"+manual["temporary"]["body"]})
