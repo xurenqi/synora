@@ -87,6 +87,41 @@ def promote(db,store,owner,turn,proposal):
     store._event(db,"rebuild.l1.promoted",{"id":digest,"source_turn":tid},owner)
     return True
 
+def revise(db,store,owner,turn,proposal,visible):
+    """One evidence-backed revision to an already visible automatic entry."""
+    if not isinstance(proposal,dict) or set(proposal)!={"id","revision","action","body","quote"}:
+        return False
+    mid,rev,action=proposal["id"],proposal["revision"],proposal["action"]
+    if not isinstance(mid,str) or type(rev) is not int or action not in ("edit","forget"):
+        return False
+    if not any(x["id"]==mid and x["revision"]==rev for x in visible):
+        return False
+    old=next((r for r in _rows(db,owner) if r["id"]==mid),None)
+    if not old or old["revision"]!=rev or not old["active"] or old["origin"] not in ("automatic","automatic_revision"):
+        return False
+    # Verify the source is a completed, still-live turn of the same account.
+    source=db.execute("""SELECT t.* FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session
+        LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE t.id=? AND s.owner=?
+        AND t.state='done' AND o.deleted_at IS NULL""",(turn["id"],owner)).fetchone()
+    if source is None: return False
+    quote=proposal["quote"]
+    if not isinstance(quote,str) or not 4<=len(quote.strip())<=MAX_QUOTE or quote.strip() not in source["prompt"] or SENSITIVE.search(quote):
+        return False
+    quote=quote.strip()
+    body=old["body"]
+    if action=="edit":
+        candidate=validate({"body":proposal["body"],"quote":quote},source["prompt"])
+        if candidate is None: return False
+        body=candidate[0]
+        if body==old["body"] or any(r["active"] and r["id"]!=mid and r["body"]==body for r in _rows(db,owner)):
+            return False
+    elif proposal["body"]!="":
+        return False
+    db.execute("INSERT INTO rebuild_l1_entries VALUES(?,?,?,?,?,?,?,?,?)",
+        (owner,mid,rev+1,body,int(action=="edit"),source["id"],quote,time.time(),"automatic_revision"))
+    store._event(db,"rebuild.l1.revised",{"id":mid,"revision":rev+1,"action":action,"source_turn":source["id"]},owner)
+    return True
+
 def manage(store,owner,id,revision,action,body=None):
     if action not in ("edit","forget","restore") or type(revision) is not int:
         raise ValueError("invalid memory operation")
