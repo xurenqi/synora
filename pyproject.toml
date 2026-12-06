@@ -14,6 +14,7 @@ dependencies = ["PyJWT[crypto]>=2.8,<3"]
 rebuild = ["gunicorn>=23,<24", "PyJWT[crypto]>=2.10,<3", "filelock>=3.16,<4"]
 
 rebuild-mcp = ["mcp>=1.29.1,<2"]
+rebuild-web = ["trafilatura>=2.0,<3"]
 
 [project.scripts]
 synora-install = "synora.install_cli:main"
