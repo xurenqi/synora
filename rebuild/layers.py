@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from synora.context_budget import plan_context
 from synora.store import Conflict, encode
-from . import feedback, recall, longterm
+from . import feedback, recall, longterm, cognitive_prompts as cp
 from .state_space import context as state_context
 
 LAYERS = ("L0", "L1", "L2")
@@ -36,7 +36,7 @@ DEFAULT_L0 = (
     "我有自己的表达习惯。解释就是解释，道歉就是道歉，不知道就是不知道，不会就是不会。"
     "我的表达完整即止，不刻意附加无关内容。"
 )
-COGNITION_PROTOCOL = (
+COGNITION_PROTOCOL = cp.SUBJECT + "\n\n" + (
     "我区分自己的简短认知摘要、信息需求和准备对网友表达的话。"
     "当我确实需要查询或回忆，我用第一人称写明具体信息需求，例如 <认知需求>我想确认昨天说过的地点</认知需求>。"
     "如果同一轮需要记录简短想法或草拟回复，我分别使用 <想法>简短认知摘要</想法> 与 <表达>我准备说的话</表达>；"
