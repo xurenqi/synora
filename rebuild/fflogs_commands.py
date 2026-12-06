@@ -249,11 +249,11 @@ BOSSES={"The Unending Coil of Bahamut":"绝巴哈","The Weapon's Refrain":"绝�
 # CN duty titles: https://actff1.web.sdo.com/20180525HeroList/index260105.html
 # Additional Chinese game-data references: https://ff14.huijiwiki.com/wiki/迷宫挑战
 ENCOUNTER_ZH={
-    "Vamp Fatale": "重量级1",
-    "Red Hot and Deep Blue": "重量级2",
-    "The Tyrant": "重量级3",
-    "Lindwurm": "重量级4（前半）",
-    "Lindwurm II": "重量级4（后半）",
+    "Vamp Fatale": "致命美人",
+    "Red Hot and Deep Blue": "极限兄弟",
+    "The Tyrant": "霸王",
+    "Lindwurm": "林德布鲁姆",
+    "Lindwurm II": "林德布鲁姆 II",
     "Dancing Green": "中量级1",
     "Sugar Riot": "中量级2",
     "Brute Abombinator": "中量级3",
