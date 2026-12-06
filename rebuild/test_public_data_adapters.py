@@ -51,6 +51,22 @@ class ExtendedPublicDataTests(unittest.TestCase):
             self.assertIn("Missouri",result["results"][0]["excerpt"])
             api.assert_called_once()
 
+    def test_dominant_city_and_real_ambiguity(self):
+        major={"name":"上海","country_code":"CN","admin1":"上海市","feature_code":"PPLA","population":24874500,"latitude":31.22,"longitude":121.46}
+        minor={"name":"上海","country_code":"CN","admin1":"浙江","feature_code":"PPL","latitude":29.33,"longitude":121.06}
+        forecast={"timezone":"Asia/Shanghai","current":{"time":"2026-12-06T16:00","temperature_2m":12,"relative_humidity_2m":70,"weather_code":2,"wind_speed_10m":9},
+                  "daily":{"time":["2026-12-07"],"temperature_2m_min":[8],"temperature_2m_max":[13],"precipitation_probability_max":[30],"weather_code":[2]}}
+        with patch.object(web,"_api",side_effect=[{"results":[major,minor]},forecast]) as api:
+            result=web.search({"source":"weather","query":"上海"})
+            self.assertEqual(api.call_count,2)
+            self.assertIn("上海市",result["results"][0]["title"])
+            self.assertIn("降水概率30%",result["results"][0]["excerpt"])
+        for other in ({**minor,"population":500000},{**minor,"feature_code":"PPLA"},{**minor,"country_code":"US"}):
+            with patch.object(web,"_api",return_value={"results":[major,other]}) as api:
+                result=web.search({"source":"weather","query":"上海"})
+                self.assertEqual(result["results"][0]["title"],"城市名称存在歧义")
+                api.assert_called_once()
+
     def test_brave_web_and_news(self):
         providers={"brave_key":"fake-token"}
         row={"title":"Public source","url":"https://example.org/article","description":"Public text","page_age":"2026-12-05"}
