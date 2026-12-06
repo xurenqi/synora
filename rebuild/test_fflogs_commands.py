@@ -10,10 +10,10 @@ from rebuild.test_ace_dispatch import Recorder,tid
 class FFLogsCommandTests(unittest.TestCase):
     def test_keyword_parsing(self):
         p=ff.parse("#fflogs 白银乡 测试角色")
-        self.assertEqual((p["name"],p["server"],p["region"],p["zones"]),("测试角色","白银乡","CN",ff.SAVAGE))
+        self.assertEqual((p["name"],p["server"],p["region"],p["zones"]),("测试角色","白银乡","CN",()))
         self.assertEqual(ff.parse("/fflogs 测试角色 白银乡 绝本")["zones"],ff.ULTIMATE)
         p=ff.parse('/fflogs "Test Character" Typhon region=JP')
-        self.assertEqual((p["name"],p["server"],p["zones"]),("Test Character","Typhon",(None,)))
+        self.assertEqual((p["name"],p["server"],p["zones"]),("Test Character","Typhon",()))
         self.assertEqual(ff.parse("#fflogs 白银乡 测试角色 zone=73")["zones"],(73,))
         self.assertEqual(ff.parse("#fflogs")["error"],"usage")
         self.assertEqual(ff.parse("#fflogs 白银乡 https://example.org")["error"],"usage")
@@ -93,3 +93,38 @@ class FFLogsCommandTests(unittest.TestCase):
             self.assertEqual(snap["usage"]["total_tokens"],0)
             self.assertEqual(chat.history(owner,session)[0]["display_provider"],"FF Logs")
             self.assertIn({"label":"查询 FF Logs","status":"已完成"},observe.public_projection(snap)["steps"])
+
+
+    def test_high_difficulty_catalog_and_public_rank_dates(self):
+        import time
+        now=1796500000
+        zones=[
+            {"id":68,"name":"AAC Cruiserweight","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":1,"name":"Old"}]},
+            {"id":73,"name":"AAC Heavyweight","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":2,"name":"M9"},{"id":3,"name":"M12 P2"}]},
+            {"id":74,"name":"Dungeons (Criterion)","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":90,"name":"Side"}]},
+            {"id":65,"name":"Futures Rewritten","difficulties":[{"name":"Ultimate","id":100}],"encounters":[{"id":4,"name":"Futures Rewritten"}]},
+            {"id":72,"name":"Trials III (Extreme)","difficulties":[{"name":"Extreme","id":100}],"encounters":[{"id":5,"name":"Old EX"},{"id":6,"name":"New EX"}]},
+        ]
+        entries=ff._catalog(zones,"高难")
+        self.assertEqual([e["id"] for e in entries],[2,3,4,6])
+        entry=entries[2]
+        cutoff=ff._two_years(now)
+        def rank(code,fight,timestamp,p,d,job="Scholar"):
+            return {"report":{"code":code,"fightID":fight,"startTime":timestamp},"rankPercent":p,"amount":d,"spec":job}
+        rows=[rank("a"*16,1,cutoff-172800000,99,123456),rank("b"*16,1,cutoff+172800000,86,15294),rank("b"*16,1,cutoff+172800000,86,15294),rank("c"*16,2,cutoff+172800000,80,16000),rank("d"*16,1,None,100,99999)]
+        val=ff._fight_rows({"ranks":rows,"totalKills":8},entry,now)
+        self.assertEqual((val["percent"],val["rdps"],val["kills"],val["job"]),(86,15294,2,"Scholar"))
+        self.assertTrue(val["partial"])
+        self.assertEqual(ff._fight_rows({"ranks":[]},entry,now)["state"],"empty")
+        self.assertEqual(ff._fight_rows({"ranks":[rows[-1]]},entry,now)["state"],"unknown")
+        c=ff.parse("#fflogs 白银乡 测试角色")
+        self.assertEqual(c["mode"],"高难")
+        result={"status":"selected","profile":True,"name":"测试角色","rows":[val],"total_rows":1,"missing_zones":[],"cutoff":cutoff,"generated":now}
+        answer=ff.answer(c,result)
+        self.assertIn("绝伊甸",answer)
+        self.assertIn("15,294",answer)
+        self.assertIn("86.0",answer)
+        self.assertIn("≥2",answer)
+        self.assertIn("0 模型 Token",answer)
+        import xml.etree.ElementTree as ET
+        ET.fromstring(answer[answer.index("<svg"):])
