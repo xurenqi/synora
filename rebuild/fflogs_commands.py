@@ -474,6 +474,29 @@ def _profile_fetch(request,command,now):
             row["star_percent"]=_number(star.get("rankPercent"),100)
     return {"status":"selected","profile":True,"name":name,"rows":rows,"total_rows":len(rows),"missing_zones":missing,"missing_sections":missing_sections,"incomplete":incomplete,"generated":now}
 
+# Read-only, pre-sized public FF Logs raster assets. No network on the chat path.
+ICON_CACHE=Path("/opt/synora-browser-worker/fflogs-icons")
+PNG_SIGNATURE=b"\x89PNG\r\n\x1a\n"
+
+def _cached_icon(kind,key):
+    if kind=="boss":
+        if type(key) is not int or not 1<=key<=999999:return ""
+        name=f"boss-{key}.png"
+    elif kind=="job":
+        key=key.replace(" ","") if isinstance(key,str) else ""
+        if key not in JOBS:return ""
+        name=f"job-{key}.png"
+    else:return ""
+    try:
+        path=ICON_CACHE/name
+        if path.is_symlink() or not path.is_file():return ""
+        with path.open("rb") as f:data=f.read(1201)
+        if len(data)>1200 or len(data)<33 or not data.startswith(PNG_SIGNATURE) or data[12:16]!=b"IHDR":return ""
+        w=int.from_bytes(data[16:20],"big");h=int.from_bytes(data[20:24],"big")
+        if not 1<=w<=48 or not 1<=h<=48:return ""
+        return "data:image/png;base64,"+base64.b64encode(data).decode("ascii")
+    except OSError:return ""
+
 def _profile_svg(command,result):
     rows=result["rows"]
     def text(x,y,v,size=17,fill="#dbe2ef",weight="normal",anchor="start"):
@@ -501,7 +524,11 @@ def _profile_svg(command,result):
             accent=_color(r["percent"])
             badge={"绝本":"绝","零式":"零","极神":"极"}[kind]
             out.append(f'<rect x="22" y="{yy+8}" width="37" height="37" rx="7" fill="#283244"/>')
-            out.append(text(40.5,yy+33,badge,19,accent,"bold","middle"))
+            portrait=_cached_icon("boss",r.get("id")) or _cached_icon("boss",r.get("source_id"))
+            if portrait:out.append(f'<image x="22" y="{yy+8}" width="37" height="37" href="{portrait}"/>')
+            else:out.append(text(40.5,yy+33,badge,19,accent,"bold","middle"))
+            job_icon=_cached_icon("job",r["job"])
+            if job_icon:out.append(f'<image x="319" y="{yy+15}" width="22" height="22" href="{job_icon}"/>')
             out.extend([text(70,yy+33,_display_encounter(r["encounter"])[:19],17,"#dbe2ef","bold"),
                 text(345,yy+33,_display_job(r["job"]) or "—",15,"#b4c2dd"),
                 text(475,yy+33,_fmt(r["percent"]),23,accent,"bold","end"),
@@ -526,9 +553,9 @@ def _profile_answer(command,result):
     if result.get("missing_sections"):out+="未取得目录："+"、".join(result["missing_sections"])+"。\n"
     if not rows:out+="未取得符合当前高难筛选的公开通关排名。\n"
     out+="原始角色页："+url
-    for start in range(0,len(rows),24):
-        chunk=rows[start:start+24]
-        if start<72:out+="\n\n"+_profile_svg(command,{**result,"rows":chunk})
+    for start in range(0,len(rows),8):
+        chunk=rows[start:start+8]
+        if start<24:out+="\n\n"+_profile_svg(command,{**result,"rows":chunk})
         else:
             for r in chunk:out+="\n"+r["kind"]+" · "+_display_encounter(r["encounter"])+" · "+(_fmt(r["percent"]) if r["state"]=="ranked" else "未核实" if r["state"]=="unknown" else "暂无记录")
     return out
