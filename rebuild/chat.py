@@ -521,7 +521,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
             if method=="GET" and path=="/api/sessions":
                 if settings is not None:
                     chat.configure(settings.providers())
-                return response("200 OK",{**chat.session_lists(owner),"providers":list(chat.runtime.providers)})
+                return response("200 OK",{**chat.session_lists(owner),"providers":list(chat.runtime.providers) if admin else [name for name in chat.runtime.providers if name=="DeepSeek"]})
             if method=="GET" and path.startswith("/api/observe/"):
                 parts=path.split("/")
                 if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
@@ -589,6 +589,8 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 if path=="/api/sessions/update":
                     return response("200 OK",chat.update_session(owner,body["session"],body["action"],body.get("value")))
                 if path=="/api/send":
+                    if not admin and body.get("provider")!="DeepSeek":
+                        return response("403 Forbidden",{"error":"普通用户仅可使用 DeepSeek"})
                     if settings is not None:
                         chat.configure(settings.providers())
                     return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to")))
