@@ -209,11 +209,13 @@ class FFLogsCommandTests(unittest.TestCase):
                                       {"encounter":{"id":2},"bestSpec":"Scholar","allStars":{"points":95.12,"rank":1234,"rankPercent":80}}]}}
                 return {"data":{"characterData":{"character":c}}}
             return ff._profile_fetch(request,ff.parse("#fflogs 白银乡 测试角色 绝本"),1796500000)
-        self.assertEqual([r["id"] for r in run(1,80)["rows"]],[2])
-        self.assertEqual(run(1,10)["rows"],[])
-        self.assertEqual([r["id"] for r in run(1,80,t2=1500000000000)["rows"]],[1])
-        self.assertEqual(run(80,None,t1=1500000000000)["rows"],[])
-        r=run(1,None)
+        self.assertEqual([r["id"] for r in run(1,80)["rows"]],[1,2])
+        self.assertEqual([r["id"] for r in run(1,80,t1=1500000000000)["rows"]],[2])
+        self.assertEqual([r["id"] for r in run(1,80,t2=1500000000000)["rows"]],[1,2])
+        self.assertEqual([r["id"] for r in run(1,10)["rows"]],[1,2])
+        self.assertEqual([r["id"] for r in run(1,10,t1=1500000000000,t2=1500000000000)["rows"]],[])
+        self.assertEqual([r["id"] for r in run(1,80,t1=None)["rows"]],[1,2])
+        r=run(1,None,t1=1500000000000)
         self.assertEqual([x["id"] for x in r["rows"]],[1])
         row=r["rows"][0]
         self.assertEqual((row["star_points"],row["star_rank"],row["fastest"]),(83.69,2596,513457))
