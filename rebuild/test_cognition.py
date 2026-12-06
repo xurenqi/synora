@@ -35,7 +35,7 @@ class CognitionTests(unittest.TestCase):
         ]
         for output,prompt,tool,value,expected in cases:
             with self.subTest(tool=tool),tempfile.TemporaryDirectory() as root:
-                ds=Sequence("DeepSeek","最终回复")
+                ds=Sequence("DeepSeek","已收到相关资料。")
                 q=Sequence("Qwen",json.dumps(output,ensure_ascii=False))
                 chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=False)
                 ace.save_settings(chat.store,"owner","manual","B",False)
@@ -44,7 +44,7 @@ class CognitionTests(unittest.TestCase):
                 kwargs={"new":mock} if mock is not None else {"return_value":value}
                 with patch("rebuild.cognition."+tool,**kwargs):
                     answer=chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek",prompt)
-                self.assertEqual(answer["answer"],"最终回复")
+                self.assertEqual(answer["answer"],"已收到相关资料。")
                 self.assertEqual((len(ds.requests),len(q.requests)),(1,1))
                 messages=ds.requests[0]
                 self.assertEqual(messages[-1],{"role":"user","content":prompt})
@@ -59,13 +59,14 @@ class CognitionTests(unittest.TestCase):
     def test_preflight_no_query_and_failed_query_are_distinct(self):
         for value in ("",cognition.FAIL):
             with self.subTest(value=value),tempfile.TemporaryDirectory() as root:
-                ds=Sequence("DeepSeek","最终回复")
+                ds=Sequence("DeepSeek","已收到相关资料。")
                 q=Sequence("Qwen",json.dumps({"context":"暂定判断","need":"核实资料" if value else ""}))
                 chat=Chat(root,[ds,q],independent_environment=True)
                 ace.save_settings(chat.store,"owner","manual","B",False)
                 sid=chat.create("owner")
                 with patch("rebuild.cognition.resolve",new=AsyncMock(return_value=value)):
-                    chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","问题")
+                    answer=chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","问题")
+                self.assertEqual(answer["answer"],"已收到相关资料。")
                 self.assertEqual(len(ds.requests),1)
                 data=json.loads(ds.requests[0][-2]["content"].split("\n")[-1])
                 self.assertEqual(data["interpretation"],"暂定判断")
