@@ -38,6 +38,12 @@ class ExtendedPublicDataTests(unittest.TestCase):
             self.assertEqual(api.call_count,2)
             self.assertIn("29°C",result["results"][0]["excerpt"])
             self.assertIn("Asia/Singapore",result["results"][0]["excerpt"])
+        duplicate={"results":[{"name":"Singapore","country_code":"SG","latitude":1.29,"longitude":103.85},{"name":"Singapore","country_code":"SG","latitude":1.30,"longitude":103.86}]}
+        with patch.object(web,"_api",side_effect=[duplicate,forecast]) as api:
+            result=web.search({"source":"weather","query":"Singapore,SG"})
+            self.assertIn("29°C",result["results"][0]["excerpt"])
+            self.assertIn("countryCode=SG",api.call_args_list[0].args[0])
+            self.assertEqual(api.call_count,2)
         geo={"results":[{"name":"Springfield","admin1":"Illinois"},{"name":"Springfield","admin1":"Missouri"}]}
         with patch.object(web,"_api",return_value=geo) as api:
             result=web.search({"source":"weather","query":"Springfield"})
