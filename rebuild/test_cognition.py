@@ -24,6 +24,53 @@ class Sequence:
 
 
 class CognitionTests(unittest.TestCase):
+    def test_preflight_fresh_evidence_replaces_prior_opinion_with_one_final_call(self):
+        cases=[
+            ({"context":"我没有实时时钟，无需查询。","need":"","time_lookup":{}},
+             "现在几点了","local_time_lookup",{"source":"server_clock","datetime":"2026-12-06T12:22:01+08:00"},"12:22:01"),
+            ({"context":"之前说没有历史记录。","need":"","history_lookup":{"query":"红茶","order":"oldest","role":"user"}},
+             "最早说的饮品","local_history_lookup",{"matches":[{"text":"红茶"}]},"红茶"),
+            ({"context":"先前结论是旧的。","need":"查询最新公告"},
+             "最新公告","resolve","来源：公告，今天已发布。","今天已发布"),
+        ]
+        for output,prompt,tool,value,expected in cases:
+            with self.subTest(tool=tool),tempfile.TemporaryDirectory() as root:
+                ds=Sequence("DeepSeek","最终回复")
+                q=Sequence("Qwen",json.dumps(output,ensure_ascii=False))
+                chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=False)
+                ace.save_settings(chat.store,"owner","manual","B",False)
+                sid=chat.create("owner")
+                mock=AsyncMock(return_value=value) if tool=="resolve" else None
+                kwargs={"new":mock} if mock is not None else {"return_value":value}
+                with patch("rebuild.cognition."+tool,**kwargs):
+                    answer=chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek",prompt)
+                self.assertEqual(answer["answer"],"最终回复")
+                self.assertEqual((len(ds.requests),len(q.requests)),(1,1))
+                messages=ds.requests[0]
+                self.assertEqual(messages[-1],{"role":"user","content":prompt})
+                self.assertIn("并非网友发言",messages[-2]["content"])
+                self.assertIn("按资料来源判断可信度",messages[-2]["content"])
+                data=json.loads(messages[-2]["content"].split("\n")[-1])
+                self.assertEqual(data["lookup"],value)
+                self.assertEqual(data["interpretation"],"")
+                self.assertIn(expected,messages[-2]["content"])
+                self.assertNotIn(output["context"],messages[-2]["content"])
+
+    def test_preflight_no_query_and_failed_query_are_distinct(self):
+        for value in ("",cognition.FAIL):
+            with self.subTest(value=value),tempfile.TemporaryDirectory() as root:
+                ds=Sequence("DeepSeek","最终回复")
+                q=Sequence("Qwen",json.dumps({"context":"暂定判断","need":"核实资料" if value else ""}))
+                chat=Chat(root,[ds,q],independent_environment=True)
+                ace.save_settings(chat.store,"owner","manual","B",False)
+                sid=chat.create("owner")
+                with patch("rebuild.cognition.resolve",new=AsyncMock(return_value=value)):
+                    chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","问题")
+                self.assertEqual(len(ds.requests),1)
+                data=json.loads(ds.requests[0][-2]["content"].split("\n")[-1])
+                self.assertEqual(data["interpretation"],"暂定判断")
+                self.assertIn("未取得" if value else "未查询",data["evidence_status"])
+
     def test_flexible_protocol(self):
         self.assertEqual(cognition.demand("  \x60\x60\x60xml\n＜ 认知需求 ＞ 我想查天气 ＜/认知需求＞\n\x60\x60\x60"),"我想查天气")
         self.assertFalse(cognition.public_text("＜认知需求"))
