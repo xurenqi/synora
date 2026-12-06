@@ -16,7 +16,9 @@ class AdminBoundaryTests(unittest.TestCase):
         root=tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.provider=Capture()
-        self.chat=Chat(root.name,[self.provider])
+        self.provider.name="DeepSeek"
+        self.qwen=Capture();self.qwen.name="Qwen"
+        self.chat=Chat(root.name,[self.provider,self.qwen])
         self.private=rsa.generate_private_key(public_exponent=65537,key_size=2048)
         self.issuer="https://test-team.cloudflareaccess.com"
         self.audience="a"*64
@@ -63,14 +65,19 @@ class AdminBoundaryTests(unittest.TestCase):
 
     def test_guest_has_separate_chat_and_export_cannot_include_details(self):
         owner=self.chat.create("owner-subject","private")
-        self.chat.send("owner-subject",owner,uuid.uuid4().hex,"mock","private example")
+        self.chat.send("owner-subject",owner,uuid.uuid4().hex,"DeepSeek","private example")
         status,data=self.request("/api/sessions","friend")
         self.assertEqual(status,200)
         self.assertEqual(json.loads(data)["sessions"],[])
+        self.assertEqual(json.loads(data)["providers"],["DeepSeek"])
+        self.assertEqual(json.loads(self.request("/api/sessions","owner")[1])["providers"],["DeepSeek","Qwen"])
         status,data=self.request("/api/sessions","friend","POST",{"title":"friend"})
         self.assertEqual(status,201)
         sid=json.loads(data)["id"]
-        self.assertEqual(self.request("/api/send","friend","POST",{"session":sid,"id":uuid.uuid4().hex,"provider":"mock","text":"hello"})[0],200)
+        self.assertEqual(self.request("/api/send","friend","POST",{"session":sid,"id":uuid.uuid4().hex,"provider":"Qwen","text":"hello"})[0],403)
+        self.assertEqual(self.qwen.requests,[])
+        self.assertEqual(self.request("/api/send","friend","POST",{"session":sid,"id":uuid.uuid4().hex,"provider":"DeepSeek","text":"hello"})[0],200)
+        self.assertEqual(self.request("/api/send","owner","POST",{"session":owner,"id":uuid.uuid4().hex,"provider":"Qwen","text":"owner choice"})[0],200)
         self.assertEqual(self.request("/api/history/"+owner,"friend")[0],404)
         self.assertEqual(self.request("/api/history/"+sid,"owner")[0],404)
         self.assertEqual(self.request("/api/sessions/export","friend","POST",{"session":sid,"include_details":True})[0],403)
