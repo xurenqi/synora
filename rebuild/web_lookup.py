@@ -17,14 +17,15 @@ import ssl
 import time
 from datetime import datetime, timezone
 from html import unescape
+from . import public_data_adapters as adapters
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.robotparser import RobotFileParser
 
 TOOL = "public_web_search"
 DESCRIPTION = (
     "查询公开网页或官方公共数据，只读；选择本轮必要的最少关键词。"
-    "参数 query（1至160字符），source=auto/github/wikipedia，read_article=true/false。"
-    "auto 依赖已配置的通用搜索服务；github 查询公开仓库；wikipedia 查询公开百科。"
+    "参数 query（1至160字符），source 选择当前允许的来源，read_article=true/false。"
+    "auto 通用搜索；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query仅城市名）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）。"
     "禁止查询私人联系方式、账号凭据、违法危险操作、规避封禁或访问控制、未公开数据。"
     "不要发送账号身份、完整聊天或长期记忆，不要从历史猜测或复制隐私。"
 )
@@ -40,11 +41,15 @@ def clean_query(args):
     q=args.get("query")
     source=args.get("source","auto")
     read=args.get("read_article",False)
-    if not isinstance(q,str) or source not in ("auto","github","wikipedia") or type(read) is not bool:
+    if not isinstance(q,str) or source not in ("auto","github","wikipedia","news","weather","fflogs","stocks") or type(read) is not bool:
         return None
     q=" ".join(q.split())
     if not 1<=len(q)<=160 or re.search(r"https?://|[^\s@]+@[^\s@]+\.[^\s@]+|(?:\d[\s-]?){10,}|(?:^|\s)!|(?:api[_ -]?key|password|bearer|密码|密钥|验证码)\s*[:=：]|(?:sk|ghp|gho|github_pat)-?[A-Za-z0-9_]{18,}",q,re.I):
         return None
+    if source=="weather" and (len(q)>60 or not re.fullmatch(r"[\w\s.,'-]+",q) or any(x.isdigit() for x in q)):
+        return None
+    if source=="fflogs" and not re.fullmatch(r"[A-Za-z0-9]{16}",q): return None
+    if source=="stocks" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,19}",q): return None
     return {"query":q,"source":source,"read_article":read}
 
 def _public_ips(host):
@@ -68,9 +73,9 @@ def _url(value):
     except ValueError:
         return None
 
-def _read_response(conn, path, limit, *, deadline, accept):
+def _read_response(conn, path, limit, *, deadline, accept, headers=None, method="GET", body=None):
     try:
-        conn.request("GET",path,headers={"User-Agent":AGENT,"Accept":accept,"Accept-Encoding":"identity"})
+        conn.request(method,path,body=body,headers={"User-Agent":AGENT,"Accept":accept,"Accept-Encoding":"identity",**(headers or {})})
         r=conn.getresponse()
         if r.status!=200:
             raise RuntimeError("public source unavailable")
@@ -90,7 +95,7 @@ def _read_response(conn, path, limit, *, deadline, accept):
     finally:
         conn.close()
 
-def _https(value,limit,deadline,accept):
+def _https(value,limit,deadline,accept,*,headers=None,method="GET",body=None):
     p=_url(value)
     if p is None: raise ValueError("invalid public URL")
     # Pin to the validated DNS answer; TLS still validates the original host.
@@ -99,7 +104,7 @@ def _https(value,limit,deadline,accept):
     conn=http.client.HTTPSConnection(p.hostname,443,timeout=timeout,context=ssl.create_default_context())
     conn._create_connection=lambda addr,timeout,source_address=None: socket.create_connection((ips[0],443),timeout,source_address)
     path=(p.path or "/")+("?" + p.query if p.query else "")
-    return _read_response(conn,path,limit,deadline=deadline,accept=accept)
+    return _read_response(conn,path,limit,deadline=deadline,accept=accept,headers=headers,method=method,body=body)
 
 def _loopback_search(port,query,deadline):
     conn=http.client.HTTPConnection("127.0.0.1",port,timeout=min(4,max(.1,deadline-time.monotonic())))
@@ -108,8 +113,8 @@ def _loopback_search(port,query,deadline):
     if kind!="application/json": raise ValueError("expected JSON")
     return json.loads(raw)
 
-def _api(value,deadline):
-    raw,kind=_https(value,MAX_JSON,deadline,"application/json")
+def _api(value,deadline,**kwargs):
+    raw,kind=_https(value,MAX_JSON,deadline,"application/json",**kwargs)
     if kind!="application/json": raise ValueError("expected JSON")
     data=json.loads(raw)
     if not isinstance(data,dict): raise ValueError("invalid public data")
@@ -166,28 +171,38 @@ def _read_article(item,hosts,deadline):
     except Exception:
         return None
 
-def search(args,*,port=None,hosts=frozenset()):
+def search(args,*,port=None,hosts=frozenset(),providers=None):
     request=clean_query(args)
     if request is None: raise ValueError("invalid public query")
     deadline=time.monotonic()+8
-    q=request["query"]; source=request["source"]
+    q=request["query"]; source=request["source"]; providers=providers or {}
     if source=="github": raw=_github(q,deadline)
-    elif source=="wikipedia": raw=_wiki(q,deadline)
-    elif port is not None: raw=_searxng(port,q,deadline)
+    elif source=="wikipedia":
+        raw=adapters.wikipedia(q,deadline,_api,_item)
+    elif source=="weather": raw=adapters.weather(q,deadline,_api,_item)
+    elif source=="fflogs" and providers.get("fflogs_id") and providers.get("fflogs_secret"):
+        raw=adapters.fflogs(q,deadline,_api,_item,providers)
+    elif source=="stocks" and providers.get("stocks_key"):
+        raw=adapters.stocks(q,deadline,_api,_item,providers)
+    elif source=="news" and providers.get("brave_key"):
+        raw=adapters.brave(q,deadline,_api,_item,providers,news=True)
+    elif source=="auto" and port is not None: raw=_searxng(port,q,deadline)
+    elif source=="auto" and providers.get("brave_key"):
+        raw=adapters.brave(q,deadline,_api,_item,providers)
     else: return {"source":"public_web","status":"not_configured","results":[]}
     seen=set();items=[]
     for item in raw:
         if not item or item["url"] in seen: continue
         seen.add(item["url"]); items.append(item)
         if len(items)>=MAX_RESULTS: break
-    if request["read_article"] and source=="auto" and hosts and time.monotonic()<deadline-1:
+    if request["read_article"] and source in ("auto","news") and hosts and time.monotonic()<deadline-1:
         for item in items:
             if _url(item["url"]).hostname in hosts:
                 body=_read_article(item,hosts,deadline)
                 if body: item["article_excerpt"]=body
                 break
     # Strict character budget, not a claim about tokenizer-specific token counts.
-    result={"source":source if source!="auto" else "searxng","retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
+    result={"source":source if source!="auto" else ("searxng" if port is not None else "brave"),"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
     for item in items:
         trial={**result,"results":[*result["results"],item]}
         if len(json.dumps(trial,ensure_ascii=False))<=MAX_EVIDENCE: result=trial
@@ -211,13 +226,23 @@ def configured_tools(env):
     except (ValueError,TypeError):
         logging.getLogger(__name__).warning("Invalid optional public web configuration")
         return {}
-    sources=frozenset(env.get("SYNORA_WEB_SOURCES","github").split(","))
-    if not sources or sources-{"github","wikipedia","auto"} or ("auto" in sources and port is None):
-        return {}
+    providers={k:env.get(v,"") for k,v in {
+        "brave_key":"SYNORA_BRAVE_API_KEY","fflogs_id":"SYNORA_FFLOGS_CLIENT_ID",
+        "fflogs_secret":"SYNORA_FFLOGS_CLIENT_SECRET","stocks_key":"SYNORA_ALPHA_VANTAGE_KEY"
+    }.items()}
+    requested=frozenset(x.strip() for x in env.get("SYNORA_WEB_SOURCES","github").split(","))
+    if requested-{"github","wikipedia","auto","news","weather","fflogs","stocks"}: return {}
+    available={"github","wikipedia","weather"}
+    if port is not None or providers["brave_key"]: available.add("auto")
+    if providers["brave_key"]: available.add("news")
+    if providers["fflogs_id"] and providers["fflogs_secret"]: available.add("fflogs")
+    if providers["stocks_key"]: available.add("stocks")
+    sources=requested & available
+    if not sources: return {}
     modes="；当前仅允许 source="+"/".join(sorted(sources))+"；其他来源禁止选择。retrieved_at 是实际查询时刻，published_or_updated 是来源日期，不等于当前时刻。"
     async def invoke(args):
         request=clean_query(args)
         if request is None or request["source"] not in sources:
             return {"source":"public_web","status":"not_configured","results":[]}
-        return await asyncio.to_thread(search,request,port=port,hosts=hosts)
+        return await asyncio.to_thread(search,request,port=port,hosts=hosts,providers=providers)
     return {TOOL:(DESCRIPTION+modes,invoke)}
