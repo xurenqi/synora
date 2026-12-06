@@ -5,7 +5,7 @@ import uuid
 from unittest.mock import patch, AsyncMock
 
 from rebuild.chat import Chat
-from rebuild import cognition, mcp_lookup, ace
+from rebuild import cognition, mcp_lookup, ace, cognitive_prompts as cp, layers
 from synora.runtime import Reply
 
 
@@ -24,6 +24,57 @@ class Sequence:
 
 
 class CognitionTests(unittest.TestCase):
+    def test_conversational_context_does_not_include_implementation_roster(self):
+        with tempfile.TemporaryDirectory() as root:
+            ds=Sequence("DeepSeek","你好。","我记得这件事。","我看到引用了。")
+            q=Sequence("Qwen",json.dumps({"note":"我记得网友喜欢红茶。","chat_context":"网友喜欢红茶。"},ensure_ascii=False),
+                       json.dumps({"context":"我记得网友喜欢红茶。","need":""},ensure_ascii=False),
+                       json.dumps({"context":"","need":""}))
+            chat=Chat(root,[ds,q],independent_environment=True)
+            owner="owner"
+            ace.save_settings(chat.store,owner,"manual","A",False)
+            sid=chat.create(owner)
+            tid=uuid.uuid4().hex
+            chat.send(owner,sid,tid,"DeepSeek","我喜欢红茶")
+            chat.reflect(owner,sid,tid,"Qwen")
+            ace.save_settings(chat.store,owner,"manual","B",False)
+            tid2=uuid.uuid4().hex
+            chat.send(owner,sid,tid2,"DeepSeek","你记得吗")
+            chat.send(owner,sid,uuid.uuid4().hex,"DeepSeek","看看这条",reply_to={"turn":tid,"role":"ai"})
+            self.assertEqual((len(ds.requests),len(q.requests)),(3,3))
+            for request in ds.requests:
+                whole="\n".join(m["content"] for m in request)
+                self.assertNotIn("多个底层模型",whole)
+                self.assertNotIn("统一的 AI 交流主体",whole)
+                self.assertNotIn("Qwen",whole)
+                self.assertNotIn("DeepSeek",whole)
+                self.assertNotIn(cp.PERSPECTIVE,whole)
+                self.assertIn(cp.SUBJECT,request[0]["content"])
+            preflight=json.loads(q.requests[1][1]["content"])
+            self.assertEqual(preflight["known_context"]["selected"]["body"],"网友喜欢红茶。")
+            self.assertNotIn("provider",preflight["known_context"]["selected"])
+            self.assertIn(cp.PERSPECTIVE,q.requests[1][0]["content"])
+            for name in ("preflight","judge","feedback","plan","review","classify"):
+                self.assertNotIn("千问",cp.text(None,name))
+                self.assertNotIn("多个底层模型",cp.text(None,name))
+            self.assertNotIn("多个底层模型",layers.COGNITION_PROTOCOL)
+            quote_json=ds.requests[-1][-1]["content"].split("\n")[1]
+            self.assertEqual(json.loads(quote_json)["author"],"我")
+            with chat.store.transaction(write=False) as db:
+                receipt=json.loads(db.execute("SELECT payload FROM events WHERE topic='rebuild.chat.requested' ORDER BY seq DESC LIMIT 1").fetchone()["payload"])
+                self.assertEqual(receipt["quote"]["author"],"DeepSeek")
+                self.assertEqual(receipt["selected_context_snapshot"]["provider"],"Qwen")
+                # Teaching projection uses conversational roles while audit records stay intact.
+                event=db.execute("SELECT max(event) FROM rebuild_turns").fetchone()[0]
+                window=ace.teaching_window(db,owner,sid,event,"Qwen")
+                for key,item in window[-1]["_context_pool"].items():
+                    if key.startswith("b:"):
+                        if item["selected"]:
+                            self.assertNotIn("provider",item["selected"])
+                        if item["quote"]:
+                            self.assertEqual(item["quote"]["author"],"我")
+
+
     def test_preflight_fresh_evidence_replaces_prior_opinion_with_one_final_call(self):
         cases=[
             ({"context":"我没有实时时钟，无需查询。","need":"","time_lookup":{}},
