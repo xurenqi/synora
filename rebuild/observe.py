@@ -25,6 +25,7 @@ EVENTS={
     "rebuild.cognition.summary":("认知摘要","summary"),
     "rebuild.cognition.request":("信息需求","need"),
     "rebuild.cognition.lookup":("开始查询","tool"),
+    "rebuild.cognition.lookup.finished":("查询结束","tool"),
     "rebuild.cognition.observed":("取得查询结果", "tool"),
     "rebuild.cognition.result":("查询整理结果","context"),
 }
@@ -89,7 +90,7 @@ def snapshot(chat,owner,session,turn):
         events=db.execute("""SELECT seq,topic,payload,created FROM events
             WHERE actor=? AND topic IN (
               'rebuild.cognition.summary','rebuild.cognition.request','rebuild.cognition.lookup',
-              'rebuild.cognition.observed','rebuild.cognition.result','rebuild.ace.fallback','rebuild.chat.completed',
+              'rebuild.cognition.observed','rebuild.cognition.lookup.finished','rebuild.cognition.result','rebuild.ace.fallback','rebuild.chat.completed',
               'rebuild.chat.recovered')
               AND (json_extract(payload,'$.chat_event')=? OR
                    (topic='rebuild.chat.recovered' AND json_extract(payload,'$.turn')=?))
@@ -99,6 +100,20 @@ def snapshot(chat,owner,session,turn):
             data=obj(e["payload"])
             if e["topic"] in ("rebuild.chat.completed","rebuild.chat.recovered"):
                 finished=e["created"]
+                continue
+            if e["topic"]=="rebuild.cognition.lookup.finished":
+                name=data.get("tool")
+                status=data.get("status")
+                elapsed=data.get("elapsed_ms")
+                if name not in ("browser_navigate","public_fetch") or status not in ("selected","unavailable"):continue
+                duration=f" · {elapsed/1000:.2f} s" if type(elapsed) is int and 0<=elapsed<=30000 else ""
+                reasons={"timeout":"超时","dns_error":"DNS解析失败","tls_error":"TLS验证失败","connection_error":"连接失败","robots_denied":"站点规则限制","cooldown":"站点冷却","resource_denied":"资源不允许","resource_limit":"资源额度","worker_error":"浏览器错误","worker_incomplete":"浏览器未返回完整结果","deadline":"达到时限","no_static_text":"无静态正文"}
+                phases={"robots":"站点规则","document":"网页获取","resource":"资源获取","browser":"浏览器读取","dispatch":"工具调用","rate_limit":"限流"}
+                reason=data.get("reason")
+                failure=(" · "+phases.get(data.get("stage"),"读取")+"："+reasons.get(reason,reason if isinstance(reason,str) and reason.startswith("http_") and reason[5:].isdigit() else "未取得内容")) if status=="unavailable" else ""
+                stages.append({"kind":"event","key":str(e["seq"]),"label":"查询结束","started":e["created"],
+                    "detail":name+" · "+("成功" if status=="selected" else "失败")+duration+failure,
+                    "tool":name,"status":status,"elapsed":elapsed/1000 if type(elapsed) is int else None})
                 continue
             if e["topic"] in EVENTS:
                 label,field=EVENTS[e["topic"]]
@@ -132,7 +147,7 @@ _PUBLIC_MODEL_LABELS = {
     "最终表达": "生成回复",
     "表达识别": "检查回答",
 }
-_PUBLIC_TOOLS = {"session_history": "查找相关对话", "current_time": "获取当前时间","public_web_search":"搜索公开网络"}
+_PUBLIC_TOOLS = {"session_history": "查找相关对话", "current_time": "获取当前时间","public_web_search":"搜索公开网络","browser_navigate":"浏览公开网页","public_fetch":"读取公开网页"}
 _PUBLIC_STATUS = {"pending": "进行中", "done": "已完成", "uncertain": "未确认"}
 
 def public_projection(full):
@@ -142,11 +157,12 @@ def public_projection(full):
         if kind == "model" and label in _PUBLIC_MODEL_LABELS:
             status = _PUBLIC_STATUS.get(stage.get("status"), "状态未知")
             steps.append({"label": _PUBLIC_MODEL_LABELS[label], "status": status})
-        elif kind == "event" and label in ("开始查询", "取得查询结果"):
+        elif kind == "event" and label in ("开始查询", "取得查询结果","查询结束"):
             # Only recognized tool names influence fixed public labels.
-            tool = _PUBLIC_TOOLS.get(stage.get("detail"), "查询相关信息")
-            status = "进行中" if label == "开始查询" else "已完成"
-            if label == "取得查询结果":
+            tool = _PUBLIC_TOOLS.get(stage.get("tool") or stage.get("detail"), "查询相关信息")
+            status = "进行中" if label == "开始查询" else "未取得资料" if stage.get("status")=="unavailable" else "已完成"
+            if label == "查询结束" and status=="已完成" and any(s["label"]==tool and s["status"]=="已完成" for s in steps):continue
+            if label != "开始查询":
                 previous = next((s for s in reversed(steps)
                     if s["label"] == tool and s["status"] == "进行中"), None)
                 if previous is not None:
