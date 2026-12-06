@@ -163,6 +163,23 @@ class CognitionTests(unittest.TestCase):
             chat.send("a",sid,uuid.uuid4().hex,"DeepSeek","你好")
             self.assertFalse(any("我是通义千问" in m["content"] for m in ds.requests[-1]))
 
+    def test_optional_evidence_failure_keeps_reply_and_completed_record(self):
+        for route,patch_name,aux in (
+            ("B","local_time_lookup",'{"context":"","need":"","time_lookup":{}}'),
+            ("B","source_evidence",'{"context":"","need":""}'),
+            ("C","source_evidence",'{"decision":"revise","reply":"","context":"核实","need":""}'),
+        ):
+            with self.subTest(route=route,patch_name=patch_name),tempfile.TemporaryDirectory() as root:
+                ds=Sequence("DeepSeek","正常回复。")
+                q=Sequence("Qwen",aux)
+                chat=Chat(root,[ds,q],independent_environment=True)
+                ace.save_settings(chat.store,"a","manual",route,False)
+                sid=chat.create("a");tid=uuid.uuid4().hex
+                with patch("rebuild.cognition."+patch_name,side_effect=RuntimeError("optional evidence unavailable")):
+                    self.assertEqual(chat.send("a",sid,tid,"DeepSeek","现在几点")["answer"],"正常回复。")
+                self.assertEqual(chat.history("a",sid)[0]["answer"],"正常回复。")
+                self.assertEqual(len(ds.requests),1)
+
     def test_flexible_protocol(self):
         self.assertEqual(cognition.demand("  \x60\x60\x60xml\n＜ 认知需求 ＞ 我想查天气 ＜/认知需求＞\n\x60\x60\x60"),"我想查天气")
         self.assertFalse(cognition.public_text("＜认知需求"))
