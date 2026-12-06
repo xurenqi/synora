@@ -471,7 +471,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
         method=env.get("REQUEST_METHOD","GET")
         # Positive allowlist for ordinary chat users. New endpoints default to
         # administrator-only. Check before any handler, body parsing or data read.
-        ordinary=(method=="GET" and (path in ("/","/api/sessions") or path.startswith("/api/history/"))) or (method=="POST" and path in ("/api/sessions","/api/sessions/update","/api/sessions/export","/api/send"))
+        ordinary=(method=="GET" and (path in ("/","/api/sessions") or path.startswith("/api/history/") or path.startswith("/api/progress/"))) or (method=="POST" and path in ("/api/sessions","/api/sessions/update","/api/sessions/export","/api/send"))
         if not admin and not ordinary:
             return response("403 Forbidden",{"error":"administrator access required"})
         try:
@@ -522,6 +522,16 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 if settings is not None:
                     chat.configure(settings.providers())
                 return response("200 OK",{**chat.session_lists(owner),"providers":list(chat.runtime.providers) if admin else [name for name in chat.runtime.providers if name=="DeepSeek"]})
+            if method=="GET" and path.startswith("/api/progress/"):
+                parts=path.split("/")
+                if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
+                    raise ValueError("invalid progress reference")
+                # Separate public projection: never expose routes, provider calls,
+                # token counts, internal context, prompts or raw reasoning.
+                full=observe.snapshot(chat,owner,parts[3],parts[4])
+                return response("200 OK",{"state":full["state"],
+                    "answer":full.get("answer") if full["state"]=="done" else None,
+                    "elapsed":full.get("elapsed") if full["state"]=="done" else None})
             if method=="GET" and path.startswith("/api/observe/"):
                 parts=path.split("/")
                 if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
