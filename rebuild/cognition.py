@@ -62,8 +62,15 @@ def model_runtime(runtime, name, limit=768, timeout=20):
     return aux
 
 def _messages(instruction, data):
+    # Preserve the exact JSON contract while keeping the common prefix stable.
+    # recent_context already contains stable identity/background plus ordered
+    # history. Scope, selected recall, current question and draft vary per turn.
+    order=("available_information","recent_context","known_context","history_scope","source")
+    stable={k:data[k] for k in order if k in data}
+    stable.update((k,v) for k,v in data.items() if k not in stable and k!="user_message")
+    if "user_message" in data: stable["user_message"]=data["user_message"]
     return [{"role":"system","content":instruction},
-            {"role":"user","content":json.dumps(data,ensure_ascii=False,separators=(",",":"))}]
+            {"role":"user","content":json.dumps(stable,ensure_ascii=False,separators=(",",":"))}]
 
 async def _respond(runtime,owner,provider,messages,*,event_seq,slot):
     options=None
