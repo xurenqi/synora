@@ -119,7 +119,20 @@ def _https(value,limit,deadline,accept,*,headers=None,method="GET",body=None):
     ips=_public_ips(p.hostname)
     timeout=min(3,max(.1,deadline-time.monotonic()))
     conn=http.client.HTTPSConnection(p.hostname,443,timeout=timeout,context=ssl.create_default_context())
-    conn._create_connection=lambda addr,timeout,source_address=None: socket.create_connection((ips[0],443),timeout,source_address)
+    def connect_validated(addr,timeout,source_address=None):
+        # Ordinary TCP address fallback, before TLS/HTTP. Only the original
+        # DNS answers (all validated public) are eligible. No retry of TLS
+        # failures, HTTP responses, site denials, or completed requests.
+        candidates=ips[:2]
+        last=None
+        for i,ip in enumerate(candidates):
+            left=deadline-time.monotonic()
+            if left<=0:raise TimeoutError("connect deadline")
+            budget=min(timeout,left,1.5 if i==0 and len(candidates)>1 else 3)
+            try:return socket.create_connection((ip,443),budget,source_address)
+            except OSError as exc:last=exc
+        raise last
+    conn._create_connection=connect_validated
     path=(p.path or "/")+("?" + p.query if p.query else "")
     return _read_response(conn,path,limit,deadline=deadline,accept=accept,headers=headers,method=method,body=body)
 
