@@ -105,9 +105,9 @@ def snapshot(chat,owner,session,turn):
                 name=data.get("tool")
                 status=data.get("status")
                 elapsed=data.get("elapsed_ms")
-                if name not in ("browser_navigate","public_fetch") or status not in ("selected","unavailable"):continue
+                if name not in ("browser_navigate","public_fetch","fflogs") or status not in ("selected","unavailable"):continue
                 duration=f" · {elapsed/1000:.2f} s" if type(elapsed) is int and 0<=elapsed<=30000 else ""
-                reasons={"timeout":"超时","dns_error":"DNS解析失败","tls_error":"TLS验证失败","connection_error":"连接失败","robots_denied":"站点规则限制","cooldown":"站点冷却","resource_denied":"资源不允许","resource_limit":"资源额度","worker_error":"浏览器错误","worker_incomplete":"浏览器未返回完整结果","deadline":"达到时限","no_static_text":"无静态正文"}
+                reasons={"timeout":"超时","dns_error":"DNS解析失败","tls_error":"TLS验证失败","connection_error":"连接失败","robots_denied":"站点规则限制","cooldown":"站点冷却","resource_denied":"资源不允许","resource_limit":"资源额度","worker_error":"浏览器错误","worker_incomplete":"浏览器未返回完整结果","deadline":"达到时限","no_static_text":"无静态正文","not_configured":"应用凭据未配置","web_disabled":"联网未开启","usage":"命令格式不完整","hidden":"角色排名已隐藏","not_found":"未找到角色","auth_failed":"授权失败","api_error":"接口查询错误","invalid_response":"响应不可用","unavailable":"查询不可用"}
                 phases={"robots":"站点规则","document":"网页获取","resource":"资源获取","browser":"浏览器读取","dispatch":"工具调用","rate_limit":"限流"}
                 reason=data.get("reason")
                 failure=(" · "+phases.get(data.get("stage"),"读取")+"："+reasons.get(reason,reason if isinstance(reason,str) and reason.startswith("http_") and reason[5:].isdigit() else "未取得内容")) if status=="unavailable" else ""
@@ -124,13 +124,15 @@ def snapshot(chat,owner,session,turn):
         requested=evidence.get("requested_at")
         requested=requested if type(requested) in (int,float) else row["created"]
         totals=sum_usage(usages)
+        if evidence.get("direct_tool")=="fflogs" and not calls and row["state"]=="done":
+            totals={k:0 if k!="cache_hit_ratio" else None for k in totals}
         by_model=[{"provider":provider,"model":model,"call_count":len(group),"usage":sum_usage(group)}
                   for (provider,model),group in model_usages.items()]
         selection=evidence.get("selected_context_snapshot")
         context=clip(selection.get("body")) if isinstance(selection,dict) else None
         decision=db.execute("SELECT decision FROM rebuild_ace_dispatch WHERE owner=? AND turn=?",(owner,turn)).fetchone()
         return {"ace_dispatch":obj(decision["decision"]) if decision else None,"turn":turn,"state":row["state"],"answer":row["answer"] if row["state"]=="done" else None,
-            "provider":row["provider"],"requested":requested,"assembled":row["assembled_at"],
+            "provider":"FF Logs" if evidence.get("direct_tool")=="fflogs" else row["provider"],"requested":requested,"assembled":row["assembled_at"],
             "finished":finished,"elapsed":max(0,finished-requested) if finished is not None else None,
             "stages":stages,"call_count":len(usages),"usage":totals,"usage_by_model":by_model,"selected_context":context}
 
@@ -147,7 +149,7 @@ _PUBLIC_MODEL_LABELS = {
     "最终表达": "生成回复",
     "表达识别": "检查回答",
 }
-_PUBLIC_TOOLS = {"session_history": "查找相关对话", "current_time": "获取当前时间","public_web_search":"搜索公开网络","browser_navigate":"浏览公开网页","public_fetch":"读取公开网页"}
+_PUBLIC_TOOLS = {"session_history": "查找相关对话", "current_time": "获取当前时间","public_web_search":"搜索公开网络","browser_navigate":"浏览公开网页","public_fetch":"读取公开网页","fflogs":"查询 FF Logs"}
 _PUBLIC_STATUS = {"pending": "进行中", "done": "已完成", "uncertain": "未确认"}
 
 def public_projection(full):
