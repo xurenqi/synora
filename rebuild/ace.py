@@ -11,7 +11,7 @@ import math
 import time
 from collections import Counter
 from synora.store import Conflict
-from . import aco_semantic, shared_policy
+from . import aco_semantic, shared_policy, cognitive_prompts as cp
 
 DIM=1024
 CAPABILITIES={"dialogue":"交流模型","cognition":"认知模型","memory_search":"本地只读记忆检索","tool":"已授权工具"}
@@ -145,9 +145,9 @@ def teaching_window(db,owner,session,event,selector):
                 background={"base":payload["base_cognition_snapshot"],
                     "L0":layers["L0"]["body"],"L1":layers["L1"]["body"],
                     "long_term":view.get("long_term",[]),
-                    "selected":payload.get("selected_context_snapshot"),
+                    "selected":cp.recognition_view(payload.get("selected_context_snapshot")),
                     "manual":payload.get("manual_context_snapshot",{}),
-                    "quote":payload.get("quote")}
+                    "quote":cp.quote_view(payload.get("quote"))}
                 encoded=json.dumps(background,ensure_ascii=False,sort_keys=True,separators=(",",":"))
                 bk="b:"+hashlib.sha256(encoded.encode()).hexdigest()[:24]
                 if bk not in pool: added[bk]=background
@@ -478,11 +478,11 @@ def view(store,owner):
 TEACHING_PROTOCOL = (
     "\n我同时复盘 recent_dialogue 中各条真实交流，按 ace_routes 推荐当时适用的路线。"
     "推荐是教学意见而非已验证结果：我可以不确定，省略无法判断的条目。"
-    "逐条独立复盘最近六轮；以每条 visible_context 指向 context_pool 的历史和背景为当时交流模型可见资料，不能用后来对话或现在的记忆倒推。"
+    "逐条独立复盘最近六轮；以每条 visible_context 指向 context_pool 的历史和背景为当时交流可见资料，不能用后来对话或现在的记忆倒推。"
     "visible_context.complete 只表示可见上下文记录完整，不代表全会话历史完整；history_scope 表示当时历史覆盖范围，为空时不得推断全部历史可见。"
-    "complete=false 或不能确定依据时省略该条。普通交流和现有资料足够的任务推荐直接交流；复杂计算或普通自检不等于独立模型复核。"
+    "complete=false 或不能确定依据时省略该条。普通交流和现有资料足够的任务推荐直接交流；复杂计算或普通自检不等于需要独立复核。"
     "需要当前上下文没有的历史或其他资料时推荐前置认知；只有确实需要独立复核初答时推荐后置判决。"
-    "不要仅凭回复说了不知道或自称记得来判断上下文是否充分，不要因调用过认知模型就推荐认知路线。"
+    "不要仅凭回复说了不知道或自称记得来判断上下文是否充分，不要因执行过认知整理就推荐认知路线。"
     "可选字段 ace_routes 为数组，每项仅含 ref（recent_dialogue 的编号字符串）和 route（已列出的路线ID），最多6项。"
     "长期认知的 quote 可引用 recent_dialogue 中用户的连续原话；若不是 observation 本轮，long_term 另加 ref 指定该轮。"
     "总 JSON 不超过2200字符，优先保持原认知记录有效。"
