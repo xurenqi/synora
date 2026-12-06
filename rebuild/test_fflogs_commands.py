@@ -171,6 +171,30 @@ class FFLogsCommandTests(unittest.TestCase):
         self.assertIn("未取得符合",ans)
         self.assertNotIn("<svg",ans)
 
+    def test_mixed_profile_uses_independent_category_batches(self):
+        zones=[
+            {"id":73,"frozen":False,"name":"Current Savage","difficulties":[{"name":"Savage","id":101}],"encounters":[{"id":1,"name":"First"}]},
+            {"id":65,"frozen":False,"name":"Futures Rewritten","difficulties":[],"encounters":[{"id":2,"name":"Futures Rewritten"}]},
+            {"id":72,"frozen":False,"name":"Trials (Extreme)","difficulties":[],"encounters":[{"id":3,"name":"Latest EX"}]},
+        ]
+        queried=[]
+        def request(doc,variables=None):
+            if "RaidCatalog" in doc:return {"data":{"worldData":{"zones":zones}}}
+            ids=[i for i in (1,2,3) if ("encounterID:"+str(i)+",") in doc]
+            self.assertEqual(len(ids),1)
+            queried.extend(ids)
+            character={"name":"测试角色","hidden":False}
+            if ids==[1]:
+                character["e0"]={"ranks":[{"report":{"code":"a"*16,"fightID":1},"rankPercent":90,"rDPS":11000,"spec":"Scholar"}]}
+            elif ids==[2]:
+                character["e0"]={"ranks":[{"report":{"code":"b"*16,"fightID":1},"rankPercent":86,"rDPS":12000,"spec":"Scholar"}]}
+            return {"data":{"characterData":{"character":character}}}
+        r=ff._profile_fetch(request,ff.parse("#fflogs 白银乡 测试角色"),1796500000)
+        self.assertEqual(queried,[1,2,3])
+        self.assertEqual([v["kind"] for v in r["rows"]],["零式","绝本"])
+        self.assertTrue(r["incomplete"])
+        self.assertEqual(r["missing_zones"],[3])
+
     def test_profile_combines_versioned_ultimates(self):
         zones=[
             {"id":65,"frozen":False,"name":"Futures Rewritten","difficulties":[],"encounters":[{"id":1079,"name":"Futures Rewritten"}]},
