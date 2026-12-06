@@ -15,7 +15,7 @@ import re
 import socket
 import ssl
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 from html import unescape
 from . import public_data_adapters as adapters
 from . import exa_public, search_convergence
@@ -25,7 +25,7 @@ from urllib.robotparser import RobotFileParser
 TOOL = "public_web_search"
 DESCRIPTION = (
     "查询公开网页或官方公共数据，只读；选择本轮必要的最少关键词。"
-    "参数 query（1至160字符），source 选择当前允许的来源，read_article=true/false。"
+    "参数 query（1至160字符），source 选择当前允许的来源，read_article=true/false；仅 auto 可选 recency_days=1/7/30/90/365，按用户明确的时间范围填写，历史或普通知识不填。"
     "auto 通用网页搜索（普通公开问题、新闻、动漫、游戏、视频等优先使用；read_article=true 时按需读取相关公开搜索结果的正文）；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query为城市名，可加英文逗号及两位国家代码，如 Singapore,SG）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）；bangumi 动漫及作品（仅作品名）；xivapi FF14国际服道具、装备、技能（仅已知英文或日文名称，勿编造翻译）；musicbrainz 歌曲录音、艺人及发行（仅曲名）。"
     "禁止查询私人联系方式、账号凭据、违法危险操作、规避封禁或访问控制、未公开数据。"
     "不要发送账号身份、完整聊天或长期记忆，不要从历史猜测或复制隐私。"
@@ -37,7 +37,7 @@ MAX_EVIDENCE = 3000
 MAX_RESULTS = 4
 
 def clean_query(args):
-    if not isinstance(args, dict) or set(args)-{"query","source","read_article"}:
+    if not isinstance(args, dict) or set(args)-{"query","source","read_article","recency_days"}:
         return None
     q=args.get("query")
     source=args.get("source","auto")
@@ -56,7 +56,12 @@ def clean_query(args):
         return None
     if source=="fflogs" and not re.fullmatch(r"[A-Za-z0-9]{16}",q): return None
     if source=="stocks" and not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.:-]{0,19}",q): return None
-    return {"query":q,"source":source,"read_article":read}
+    result={"query":q,"source":source,"read_article":read}
+    if "recency_days" in args:
+        days=args["recency_days"]
+        if source!="auto" or type(days) is not int or days not in (1,7,30,90,365):return None
+        result["recency_days"]=days
+    return result
 
 def _public_ips(host):
     addresses=socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)
@@ -189,6 +194,8 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     deadline=time.monotonic()+8
     q=request["query"]; source=request["source"]; providers=providers or {}
     candidate_count=None
+    freshness={}
+    days=request.get("recency_days") or (search_convergence.infer_days(q) if source=="auto" else None)
     if source=="github": raw=_github(q,deadline)
     elif source=="wikipedia":
         raw=adapters.wikipedia(q,deadline,_api,_item)
@@ -208,8 +215,25 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     elif source=="auto" and providers.get("exa_mcp"):
         if providers.get("local_search_rate_dir"):
             gate=search_convergence.Gate(providers["local_search_rate_dir"])
-            raw,candidate_count=search_convergence.execute(q,request["read_article"],deadline,gate,
-                lambda:exa_public.search(q,deadline,_item,_url,_text,candidate_limit=12),_https,_url)
+            today=search_convergence.calendar_date()
+            if days:
+                earliest=today-timedelta(days=days-1)
+                objective=("Find public relevant primary sources and verifiable facts. "
+                           f"Prefer sources published from {earliest.isoformat()} through {today.isoformat()}, "
+                           "and verify that the actual event or current status fits the requested time. "
+                           "Exclude private personal information and unsafe or restricted content.")
+                date_hint=f" {today.year}-{today.month:02d}"
+                initial=q+date_hint if len(q)+len(date_hint)<=160 else q
+                refinement_hint=f" after:{earliest.isoformat()} before:{(today+timedelta(days=1)).isoformat()}"
+                refined=q+refinement_hint if len(q)+len(refinement_hint)<=160 else q
+                discover=lambda:exa_public.search(initial,deadline,_item,_url,_text,candidate_limit=12,objective=objective)
+                discover_recent=lambda:exa_public.search(refined,deadline,_item,_url,_text,candidate_limit=12,
+                    objective=objective+" Do not return old or undated sources as current. Prefer dated official announcements.")
+            else:
+                discover=lambda:exa_public.search(q,deadline,_item,_url,_text,candidate_limit=12)
+                discover_recent=None
+            raw,candidate_count,freshness=search_convergence.execute(q,request["read_article"],deadline,gate,
+                discover,_https,_url,days=days,today=today,discover_recent=discover_recent)
             raw=[dict(item) for item in raw]
         else:
             raw=exa_public.search(q,deadline,_item,_url,_text,read_article=request["read_article"])
@@ -229,6 +253,7 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     # Strict character budget, not a claim about tokenizer-specific token counts.
     result={"source":source if source!="auto" else ("searxng" if port is not None else "exa" if exa_used else "brave"),"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
     if candidate_count is not None: result["unique_candidates"]=candidate_count
+    result.update(freshness)
     for item in items:
         trial={**result,"results":[*result["results"],item]}
         if len(json.dumps(trial,ensure_ascii=False))<=MAX_EVIDENCE: result=trial
