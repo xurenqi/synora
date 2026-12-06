@@ -105,14 +105,14 @@ class FFLogsCommandTests(unittest.TestCase):
         self.assertEqual(len(current),32)
         for name in current:
             self.assertRegex(ff._display_encounter(name),r"[\u4e00-\u9fff]")
-        self.assertNotEqual(ff._display_encounter("Lindwurm"),ff._display_encounter("Lindwurm II"))
+        self.assertEqual([ff._display_encounter(n) for n in current[:5]],["致命美人","极限兄弟","霸王","林德布鲁姆","林德布鲁姆 II"])
         self.assertEqual(ff._display_encounter("Unknown future encounter"),"Unknown future encounter")
         self.assertEqual(ff._display_job("White Mage"),"白魔法师")
         self.assertEqual(ff._display_job("Scholar"),"学者")
         self.assertEqual(ff._display_job("Unknown job"),"Unknown job")
         row={"zone":73,"encounter":"Vamp Fatale","job":"WhiteMage","percent":95.2,"rdps":12345,"kills":2}
         svg=ff._svg([row],"test")
-        self.assertIn("重量级1",svg)
+        self.assertIn("致命美人",svg)
         self.assertIn("白魔法师",svg)
         self.assertIn("12,345",svg)
         self.assertNotIn("Vamp Fatale",svg)
