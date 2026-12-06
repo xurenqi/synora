@@ -20,6 +20,7 @@ ROUTES={"A":{"name":"直接交流","steps":["dialogue"]},
         "C":{"name":"后置判决","steps":["dialogue","cognition","dialogue?"]}}
 MAX_SAMPLES=400
 INCREMENT_RATE=.01
+PREFER_B_MARGIN=.10
 TEACHING_CONTEXT_LIMIT=32000
 
 def init(store):
@@ -539,6 +540,13 @@ def choose_dispatch(db,owner,turn,prediction,*,cognition_available):
         if p:
             # Top-1, with a deterministic tie break. Scores remain visible for review.
             chosen=max(sorted(p),key=p.get);reason="learned"
+            # Prefer a viable preflight route only when direct A narrowly leads B.
+            # Preserve any other winning route and the original recorded scores.
+            if (chosen=="A" and "B" in p and cognition_available
+                    and route_kind(catalogue.get("A",{}).get("steps",[]))=="direct"
+                    and route_kind(catalogue.get("B",{}).get("steps",[]))=="preflight"
+                    and round(p["A"]-p["B"],12)<PREFER_B_MARGIN):
+                chosen="B";reason="close_ab_prefer_b"
     item=catalogue.get(chosen)
     kind=route_kind(item["steps"]) if item else None
     if chosen and not kind: reason="unsupported_route"
