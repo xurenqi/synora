@@ -64,7 +64,9 @@ class CognitionManagementTests(unittest.TestCase):
             chat.send("a",sid,uuid.uuid4().hex,"DeepSeek","继续")
             text="\n".join(m["content"] for m in ds.requests[-1])
             self.assertIn("更新后的背景",text)
-            self.assertIn("我记得正在谈书",text)
+            self.assertNotIn("我记得正在谈书",text)
+            with chat.store.transaction(write=False) as db:
+                self.assertIsNone(feedback.selected_context(db,"a",__import__("time").time()))
             self.assertEqual(len(q.requests),1)
             chat.layers.write("a","temporary","",2)
             self.assertEqual(chat.layers.managed("a")["temporary"]["body"],"")
