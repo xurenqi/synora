@@ -348,7 +348,7 @@ def _fight_rows(block,entry):
         job=_string(r.get("spec") or r.get("bestSpec"),24)
         if p is None or d is None:
             unverified=True;continue
-        val={**base,"job":job,"percent":p,"rdps":d,"state":"ranked"}
+        val={**base,"job":job,"percent":p,"rdps":d,"state":"ranked","source_zone":r.get("_source_zone",entry["zone"]),"source_id":r.get("_source_id",entry["id"])}
         key=(code,fight)
         if key not in found or (p,d)>(found[key]["percent"],found[key]["rdps"]):found[key]=val
     if not found:
@@ -358,6 +358,8 @@ def _fight_rows(block,entry):
     # If the API indicates more fights than the returned records, label the
     # observed count a lower bound. Duplicate uploads may still be distinct.
     best["kills"]=len(found)
+    durations=[_number(r.get("duration"),86400000) for r in ranks if isinstance(r,dict) and not r.get("banned") and not r.get("exploit") and isinstance(r.get("report"),dict) and re.fullmatch(r"[A-Za-z0-9]{16}",str(r["report"].get("code",""))) and type(r["report"].get("fightID",r.get("fightID"))) is int]
+    best["fastest"]=min((v for v in durations if v),default=None)
     best["partial"]=unverified or (type(total) is int and total>len(ranks))
     return best
 
@@ -368,7 +370,7 @@ def _profile_fetch(request,command,now):
     entries=_catalog(zones,command["mode"])
     if not entries:return {"status":"invalid_response"}
     variables={"name":command["name"],"server":command["server"],"region":command["region"].lower()}
-    grouped={};missing=[];name=""
+    grouped={};missing=[];name="";zone_stats={};asked_zones=set()
     # Keep categories in independent bounded batches so a trial/raid request does
     # not obscure another category; never treat missing response fields as empty.
     batches=[]
@@ -377,7 +379,9 @@ def _profile_fetch(request,command,now):
         batches.extend(group[i:i+5] for i in range(0,len(group),5))
     for batch_index,batch in enumerate(batches):
         fields=" ".join("e"+str(i)+":encounterRankings(encounterID:"+str(e["id"])+",metric:rdps,partition:-1,includePrivateLogs:false,includeOtherPlayers:false,includeCombatantInfo:false"+(",difficulty:"+str(e["difficulty"]) if e["difficulty"] is not None else "")+")" for i,e in enumerate(batch))
-        doc="query PublicCharacter($name:String!,$server:String!,$region:String!){characterData{character(name:$name,serverSlug:$server,serverRegion:$region){name hidden "+fields+"}}}"
+        zone_ids=sorted({e["zone"] for e in batch}-asked_zones)
+        zfields=" ".join("s"+str(z)+":zoneRankings(zoneID:"+str(z)+",metric:rdps,partition:-1,includePrivateLogs:false)" for z in zone_ids)
+        doc="query PublicCharacter($name:String!,$server:String!,$region:String!){characterData{character(name:$name,serverSlug:$server,serverRegion:$region){name hidden "+fields+" "+zfields+"}}}"
         try:
             data=request(doc,variables) if batch_index<24 else {"errors":[{}]}
         except TimeoutError:
@@ -393,71 +397,94 @@ def _profile_fetch(request,command,now):
         if not isinstance(c,dict) or type(c.get("hidden")) is not bool:return {"status":"invalid_response"}
         if c["hidden"]:return {"status":"hidden"}
         name=_string(c.get("name"),48)
+        for z in zone_ids:
+            summary=c.get("s"+str(z))
+            if isinstance(summary,dict) and isinstance(summary.get("rankings"),list):
+                asked_zones.add(z)
+                for stat in summary["rankings"]:
+                    if not isinstance(stat,dict) or not isinstance(stat.get("encounter"),dict):continue
+                    eid=stat["encounter"].get("id")
+                    if type(eid) is int:zone_stats[z,eid]=stat
         for i,e in enumerate(batch):
             k=(e["kind"],e["encounter"].casefold()) if e["kind"]=="绝本" else (e["kind"],e["id"])
             g=grouped.setdefault(k,{"entry":e,"blocks":[],"incomplete":False})
             block=c.get("e"+str(i))
             if isinstance(block,dict) and isinstance(block.get("ranks"),list):
-                g["blocks"].append(block)
+                g["blocks"].append((block,e))
             else:
                 g["incomplete"]=True
                 missing.append(e["id"])
     rows=[]
     for g in grouped.values():
         ranks=[];incomplete=g["incomplete"];blocks=g["blocks"]
-        for block in blocks:
-            chunk=block["ranks"];ranks.extend(chunk)
+        for block,e in blocks:
+            chunk=block["ranks"];ranks.extend({**v,"_source_zone":e["zone"],"_source_id":e["id"]} if isinstance(v,dict) else v for v in chunk)
             n=block.get("totalKills",block.get("kills"))
             incomplete=incomplete or (type(n) is int and n>len(chunk))
         row=_fight_rows({"ranks":ranks},g["entry"])
         if incomplete or not blocks:
             if row["state"]=="ranked":row["partial"]=True
             else:row.update(state="unknown",kills=None)
+        if row["state"]=="ranked":
+            stat=zone_stats.get((row.get("source_zone"),row.get("source_id")),{})
+            star=stat.get("allStars")
+            job=_string(stat.get("bestSpec") or stat.get("spec"),24)
+            if isinstance(star,dict) and job==row["job"]:
+                row["star_points"]=_number(star.get("points"),10000)
+                row["star_rank"]=_number(star.get("rank"),100000000)
+                row["star_percent"]=_number(star.get("rankPercent"),100)
         rows.append(row)
     if not rows or not name:return {"status":"api_error"}
     expected=("零式","绝本","极神") if command["mode"]=="高难" else (command["mode"],)
     missing_sections=[k for k in expected if not any(r["kind"]==k for r in rows)]
     incomplete=any(r["state"]=="unknown" or r.get("partial") for r in rows)
     rows=[r for r in rows if r["state"]=="ranked" and (r.get("kills") or 0)>0]
+    ult=[r for r in rows if r["kind"]=="绝本"]
+    if len(ult)>1:
+        keep=[r for r in ult if r["percent"]>=25]
+        if not keep:keep=[max(ult,key=lambda r:(r["percent"],r["rdps"]))]
+        rows=[r for r in rows if r["kind"]!="绝本" or r in keep]
     return {"status":"selected","profile":True,"name":name,"rows":rows,"total_rows":len(rows),"missing_zones":missing,"missing_sections":missing_sections,"incomplete":incomplete,"generated":now}
 
 def _profile_svg(command,result):
-    from datetime import datetime,timezone
     rows=result["rows"]
-    def text(x,y,v,size=15,fill="#243249",weight="normal",anchor="start"):
+    def text(x,y,v,size=17,fill="#dbe2ef",weight="normal",anchor="start"):
         return f'<text x="{x}" y="{y}" font-size="{size}" fill="{fill}" font-weight="{weight}" text-anchor="{anchor}">{escape(str(v))}</text>'
-    groups=[(kind,[r for r in rows if r["kind"]==kind]) for kind in ("零式","绝本","极神")]
+    def time_label(v):
+        if v is None:return "—"
+        minutes,seconds=divmod(int(v)//1000,60)
+        return f"{minutes}:{seconds:02d}"
+    groups=[(kind,[r for r in rows if r["kind"]==kind]) for kind in ("绝本","零式","极神")]
     groups=[(k,v) for k,v in groups if v]
-    height=144+sum(64+44*len(v) for k,v in groups)+52
-    out=[f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 680 {height}">',
-         f'<rect width="680" height="{height}" rx="24" fill="#f3f5fa"/>',
-         '<rect x="18" y="18" width="644" height="105" rx="16" fill="#ffffff"/>',
-         '<rect x="36" y="36" width="54" height="54" rx="14" fill="#e6ebf6"/>',
-         text(63,70,"FF",22,"#526789","bold","middle"),
-         text(108,59,(result.get("name") or command["name"])[:28],27,"#1e293b","bold"),
-         text(108,85,command["server"]+" · "+command["region"],16,"#65748b"),
-         text(642,44,"RAID PROFILE",11,"#77869c","bold","end"),
-         text(642,104,"FF LOGS  /  rDPS",12,"#65748b","normal","end")]
-    y=140
+    height=132+sum(38+58*len(v) for k,v in groups)+62
+    out=[f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 {height}">',
+         f'<rect width="1024" height="{height}" rx="18" fill="#090b10"/>',
+         text(512,42,(result.get("name") or command["name"])+" · "+command["server"],27,"#f1f5f9","bold","middle"),
+         text(512,67,"FF LOGS  /  RAID PROFILE  ·  "+command["region"],13,"#8996b0","normal","middle")]
+    for x,v in ((70,"副本 / Boss"),(345,"职业"),(475,"Best"),(590,"rDPS"),(670,"Kills"),(780,"全明星积分"),(888,"全明星排名"),(1000,"最快击杀")):
+        out.append(text(x,112,v,15,"#aebadd","bold","end" if x>=475 else "start"))
+    y=128
     for kind,rs in groups:
-        h=60+44*len(rs)
-        out.append(f'<rect x="18" y="{y}" width="644" height="{h}" rx="16" fill="#ffffff"/>')
-        label={"零式":"零式","绝本":"绝境战","极神":"极神"}[kind]
-        out.append(text(36,y+25,label[:34],18,"#1e293b","bold"))
-        for x,v in ((36,"副本"),(260,"职业"),(430,"rDPS"),(544,"Parse"),(640,"击杀记录")):out.append(text(x,y+48,v,12,"#8290a4","normal","end" if x>=430 else "start"))
+        out.append(text(22,y+23,{"绝本":"绝境战","零式":"零式","极神":"极神"}[kind],15,"#8694ae","bold"))
+        y+=38
         for i,r in enumerate(rs):
-            yy=y+67+i*44
-            if i%2==0:out.append(f'<rect x="28" y="{yy-13}" width="624" height="40" rx="7" fill="#f7f9fc"/>')
-            label=_display_encounter(r["encounter"])
-            out.extend([text(36,yy+11,label[:18],15,"#26364c","bold"),text(260,yy+11,_display_job(r["job"]) or "—",14),
-                text(430,yy+11,_fmt(r["rdps"],0),15,"#26364c","normal","end")])
-            if r["state"]=="ranked":
-                out.append(text(544,yy+11,_fmt(r["percent"]),21,_color(r["percent"]),"bold","end"))
-                out.append(text(640,yy+11,("≥" if r.get("partial") else "")+str(r["kills"]),15,"#526178","normal","end"))
-            else:out.append(text(640,yy+11,"暂无记录" if r["state"]=="empty" else "未核实",14,"#8190a3","normal","end"))
-        y+=h+4
-    out.append(text(36,y+19,"公开排名记录 · rDPS 与 Parse 来自同一场",13,"#64748b"))
-    out.append(text(36,y+38,"最新零式 / 极神 · 绝本不限日期 · 0 模型 Token",12,"#8793a6"))
+            yy=y+i*58
+            if i%2==0:out.append(f'<rect x="10" y="{yy}" width="1004" height="54" rx="5" fill="#141a25"/>')
+            accent=_color(r["percent"])
+            badge={"绝本":"绝","零式":"零","极神":"极"}[kind]
+            out.append(f'<rect x="22" y="{yy+8}" width="37" height="37" rx="7" fill="#283244"/>')
+            out.append(text(40.5,yy+33,badge,19,accent,"bold","middle"))
+            out.extend([text(70,yy+33,_display_encounter(r["encounter"])[:19],17,"#dbe2ef","bold"),
+                text(345,yy+33,_display_job(r["job"]) or "—",15,"#b4c2dd"),
+                text(475,yy+33,_fmt(r["percent"]),23,accent,"bold","end"),
+                text(590,yy+33,_fmt(r["rdps"],0),17,"#c5d0f5","bold","end"),
+                text(670,yy+33,("≥" if r.get("partial") else "")+str(r["kills"]),17,"#dbe2ef","bold","end"),
+                text(780,yy+33,_fmt(r.get("star_points"),2),17,"#dbe2ef","bold","end"),
+                text(888,yy+33,_fmt(r.get("star_rank"),0),17,_color(r.get("star_percent")),"bold","end"),
+                text(1000,yy+33,time_label(r.get("fastest")),17,"#c5d0f5","bold","end")])
+        y+=58*len(rs)
+    out.append(text(22,y+23,"公开排名 · Best 与 rDPS 同场 · 全明星为对应历史区域与职业",13,"#8491aa"))
+    out.append(text(22,y+43,"最新零式 / 极神 · 灰色绝本过滤（至少保留一项） · 0 模型 Token",12,"#8491aa"))
     out.append("</svg>")
     return "\n".join(out)
 
@@ -466,7 +493,7 @@ def _profile_answer(command,result):
     name=result.get("name") or command["name"]
     url="https://cn.fflogs.com/character/"+command["region"]+"/"+quote(command["server"],safe="")+"/"+quote(command["name"],safe="")
     out="FF Logs · "+name+" · "+command["server"]+"（0 次模型调用）\n"
-    out+="仅展示已取得公开通关排名的最新零式、最新极神及绝本（不限日期）。按 FF Logs 目录推定当前期，不是国服游戏内解限状态。\n"
+    out+="最新零式、最新极神和历史绝本；隐藏灰色绝本（至少保留一项）。全明星数据缺失时显示 —。\n"
     if result["missing_zones"] or result.get("missing_sections") or result.get("incomplete") or any(r.get("partial") for r in rows):out+="部分排名或目录未核实；≥ 为已取得的记录下限，不等同于所有实际击杀。\n"
     if result.get("missing_sections"):out+="未取得目录："+"、".join(result["missing_sections"])+"。\n"
     if not rows:out+="未取得符合当前高难筛选的公开通关排名。\n"
