@@ -209,14 +209,29 @@ async def public_web_lookup(runtime,owner,event,tools,args,*,prompt=None):
 
 async def direct_web_lookup(runtime,owner,event,tools,name,args):
     if name not in direct_web.NAMES or name not in tools or direct_web.clean(args) is None:return FAIL
+    import time
+    started=time.monotonic()
+    _event(runtime.store,owner,event,"rebuild.cognition.lookup",{"tool":name})
+    result={}
     try:
-        _event(runtime.store,owner,event,"rebuild.cognition.lookup",{"tool":name})
         result=await asyncio.wait_for(tools[name][1](args),timeout=12)
-        if not isinstance(result,dict) or result.get("status")!="selected":return FAIL
-        _event(runtime.store,owner,event,"rebuild.cognition.observed",{"tool":name,"result":result})
-        return result
+        if isinstance(result,dict) and result.get("status")=="selected":
+            _event(runtime.store,owner,event,"rebuild.cognition.observed",{"tool":name,"result":result})
+            _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",{"tool":name,"status":"selected","elapsed_ms":round((time.monotonic()-started)*1000)})
+            return result
+    except TimeoutError:
+        result={"stage":"dispatch","reason":"timeout"}
     except Exception:
-        return FAIL
+        result={"stage":"dispatch","reason":"tool_error"}
+    stages={"arguments","rate_limit","robots","document","resource","browser","dispatch"}
+    reasons={"invalid_arguments","cooldown","robots_denied","unexpected_content_type","no_static_text","deadline","worker_error","resource_denied","resource_limit","timeout","dns_error","tls_error","connection_error","read_error","worker_incomplete","tool_error"}
+    data=result if isinstance(result,dict) else {}
+    stage=data.get("stage")
+    reason=data.get("reason")
+    stage=stage if isinstance(stage,str) and stage in stages else "dispatch"
+    reason=reason if isinstance(reason,str) and (reason in reasons or re.fullmatch(r"http_[1-5][0-9]{2}",reason)) else "tool_error"
+    _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",{"tool":name,"status":"unavailable","stage":stage,"reason":reason,"elapsed_ms":round((time.monotonic()-started)*1000)})
+    return FAIL
 
 async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selector=cp.DEFAULT_PROVIDER, prompts=None):
     """L-layer demand -> relevance check -> read-only lookup -> evidence selection.
