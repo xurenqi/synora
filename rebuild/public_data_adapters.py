@@ -33,7 +33,20 @@ def weather(q,deadline,api,item):
             return 12742*math.asin(math.sqrt(min(1,max(0,h))))<=15
         except (KeyError,TypeError,ValueError):
             return False
-    if len(places)>1 and any(x.get("name")==first.get("name") and not same_area(x) for x in places[1:]):
+    conflicts=[x for x in places[1:] if x.get("name")==first.get("name") and not same_area(x)]
+    # For an unqualified major-city name, a clearly dominant administrative
+    # centre is the ordinary city interpretation, not a same-named hamlet.
+    # Other genuine city conflicts still require clarification.
+    pop=first.get("population")
+    dominant_city=(isinstance(pop,(int,float)) and pop>=1000000
+        and first.get("feature_code") in ("PPLC","PPLA")
+        and bool(first.get("country_code"))
+        and all(x.get("country_code")==first.get("country_code")
+            and x.get("feature_code")=="PPL"
+            and (x.get("population") is None or
+                 isinstance(x.get("population"),(int,float)) and x["population"]<pop/100)
+            for x in conflicts))
+    if conflicts and not dominant_city:
         names=[" / ".join(str(x.get(k,"")) for k in ("name","admin1","country") if x.get(k)) for x in places[:3]]
         return [item("城市名称存在歧义","https://open-meteo.com/","请确认所在地区："+ "；".join(names))]
     lat,lon=float(first["latitude"]),float(first["longitude"])
