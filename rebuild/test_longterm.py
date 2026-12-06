@@ -90,6 +90,28 @@ class LongTermTests(unittest.TestCase):
                     self.assertTrue(finished.wait(3))
 
 
+    def test_optional_write_failure_does_not_rollback_other_write_or_chat(self):
+        for failing in ("memory","teaching"):
+            with self.subTest(failing=failing),tempfile.TemporaryDirectory() as root:
+                ds=Capture("DeepSeek","好。")
+                quote="我长期喜欢读书"
+                q=Capture("Qwen",json.dumps({"note":"长期偏好","chat_context":quote,
+                    "long_term":{"body":"网友长期喜欢读书。","quote":quote}},ensure_ascii=False))
+                chat=Chat(root,[ds,q],independent_environment=True)
+                sid=chat.create("a");tid=uuid.uuid4().hex
+                chat.send("a",sid,tid,"DeepSeek",quote)
+                if failing=="memory":
+                    with patch.object(longterm,"promote",side_effect=OSError("memory unavailable")),patch.object(ace,"teach",wraps=ace.teach) as other:
+                        self.assertIsNotNone(chat.reflect("a",sid,tid,"Qwen")["note"])
+                        other.assert_called_once()
+                else:
+                    with patch.object(ace,"teach",side_effect=OSError("teaching unavailable")):
+                        self.assertIsNotNone(chat.reflect("a",sid,tid,"Qwen")["note"])
+                    with chat.store.transaction(write=False) as db:
+                        self.assertEqual(len(longterm.selected(db,"a")),1)
+                self.assertEqual(chat.history("a",sid)[0]["answer"],"好。")
+                self.assertEqual(len(q.requests),1)
+
     def test_configured_adapter_survives_auxiliary_calls(self):
         # Mock the adapter's network boundary, never use real credentials.
         with tempfile.TemporaryDirectory() as root:
