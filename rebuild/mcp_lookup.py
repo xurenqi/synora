@@ -34,7 +34,7 @@ def _tool(spec,env):
     description=spec["description"]
     params=spec["parameters"]
     parsed=urlsplit(url)
-    if (not NAME.fullmatch(alias) or alias=="memory_search" or not NAME.fullmatch(tool)
+    if (not NAME.fullmatch(alias) or alias in ("memory_search","public_web_search") or not NAME.fullmatch(tool)
         or parsed.scheme!="https" or not parsed.hostname or parsed.username or parsed.password
         or parsed.query or parsed.fragment or not isinstance(description,str)
         or not 0<len(description)<=1000 or spec.get("read_only") is not True
