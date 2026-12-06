@@ -532,7 +532,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         try:
             instruction=cp.text(prompts,"preflight")
             if web.TOOL in tools:
-                instruction+="\n公开联网已获本轮用户许可。仅在确需公开资料且查询合适时输出 web_lookup：{\"allow\":true,\"query\":\"最少搜索关键词\",\"source\":\"github\",\"read_article\":false}。不合适时省略，不联网，不以 need 重新申请同一禁止查询。"+tools[web.TOOL][0]
+                instruction+="\n公开联网已获本轮用户许可。仅在确需公开资料且查询合适时输出 web_lookup：{\"allow\":true,\"query\":\"最少搜索关键词\",\"source\":\"从当前允许来源选择一个\",\"read_article\":false}。不合适时省略，不联网，不以 need 重新申请同一禁止查询。"+tools[web.TOOL][0]
             p=preflight_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,_messages(
                 instruction,{"user_message":prompt,"recent_context":messages[:-1],
                     "known_context":known_context or {}}),event_seq=event,slot="rebuild-cognition-preflight")).text))
