@@ -582,7 +582,7 @@ function renderCognitivePrompts(host){
  const hint=document.createElement('small');hint.textContent='认知形成、认知筛选、长期晋升三段共同组成一次认知更新提示词。切换模型不改变 L 层和提示词版本。';host.append(hint);
 }
 let aceData=null,aceOpen=new Set(),aceBusy=false,aceMessage='';
-function aceReason(reason){return ({shadow:'旁路观察',cold_start:'无可用参数，默认直接交流',evaluation_insufficient:'本地评估尚未达标',uncertain:'预测不明确，默认直接交流',learned:'学习策略选路',close_ab_prefer_b:'A/B 分差不足 10 个百分点，优先前置认知',manual:'手动指定',unsupported_route:'路线尚不可执行',cognition_unavailable:'认知模型不可用',direct_unavailable:'未配置直接交流路线'})[reason]||reason||'未记录';}
+function aceReason(reason){return ({shadow:'旁路观察',cold_start:'无可用参数，默认直接交流',evaluation_insufficient:'本地评估尚未达标',uncertain:'预测不明确，默认直接交流',learned:'学习策略选路',close_ab_prefer_b:'A/B 分差不足 10 个百分点，优先前置认知',web_consent_preflight:'本轮允许联网，优先前置认知',manual:'手动指定',unsupported_route:'路线尚不可执行',cognition_unavailable:'认知模型不可用',direct_unavailable:'未配置直接交流路线'})[reason]||reason||'未记录';}
 function renderACE(host){
  if(!aceData){host.textContent='正在读取自适应认知编排器…';api('/api/ace').then(data=>{aceData=data;if(cognitionTab==='ace')renderCognition();}).catch(e=>{host.textContent='读取失败：'+e.message;});return;}
  const x=aceData,root=document.createElement('div');root.className='aco-page';host.append(root);
