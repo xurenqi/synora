@@ -112,3 +112,75 @@ def stocks(q,deadline,api,item,providers):
     if not isinstance(row,dict) or not row.get("05. price") or not row.get("07. latest trading day"): return []
     summary=f"Alpha Vantage 最近可用交易日报价（非保证实时），股票 {row.get('01. symbol')}，价格 {row.get('05. price')}，开盘 {row.get('02. open')}，最高 {row.get('03. high')}，最低 {row.get('04. low')}，涨跌幅 {row.get('10. change percent')}。"
     return [item("股票报价 "+q,"https://www.alphavantage.co/documentation/",summary,row.get("07. latest trading day"))]
+
+
+# Public, on-demand entertainment lookups. No account collections or user data.
+MEDIA_AGENT="Synora/1.0 (https://github.com/xurenqi/synora)"
+def bangumi(q,deadline,api,item):
+    data=api("https://api.bgm.tv/v0/search/subjects?limit=4",deadline,
+             headers={"User-Agent":"xurenqi/Synora/1.0 (https://github.com/xurenqi/synora)","Content-Type":"application/json"},
+             method="POST",body=json.dumps({"keyword":q,"sort":"match","filter":{"type":[1,2,3,4,6]}},ensure_ascii=False).encode())
+    out=[]
+    kinds={1:"书籍",2:"动画",3:"音乐",4:"游戏",6:"三次元"}
+    for x in data.get("data",[])[:4]:
+        if not isinstance(x,dict) or x.get("nsfw") is not False or type(x.get("id")) is not int or x["id"]<=0: continue
+        rating=x.get("rating") or {}
+        summary=f"Bangumi {kinds.get(x.get('type'),'作品')}；原名：{x.get('name') or '未知'}；播出/发行日期：{x.get('date') or '未知'}；评分：{rating.get('score','未知')}（{rating.get('total','未知')}人）；{str(x.get('summary') or '')[:240]}"
+        out.append(item(x.get("name_cn") or x.get("name"),"https://bgm.tv/subject/"+str(x["id"]),summary,x.get("date")))
+    return out
+
+def xivapi(q,deadline,api,item):
+    # Only a literal name, never user-supplied sheet/field/query expressions.
+    if not re.fullmatch(r"[\w\s.'’\-·・]+",q) or len(q)>100: return []
+    lang="ja" if re.search(r"[\u3040-\u30ff\u3400-\u9fff]",q) else "en"
+    data=api("https://v2.xivapi.com/api/search?"+urlencode({
+        "sheets":"Item,Action","query":'Name~"'+q+'"',"fields":"Name,Description","language":lang,"limit":4
+    }),deadline)
+    out=[]
+    for x in data.get("results",[])[:4]:
+        if not isinstance(x,dict) or x.get("sheet") not in ("Item","Action") or type(x.get("row_id")) is not int or x["row_id"]<0: continue
+        fields=x.get("fields") or {}
+        title=fields.get("Name")
+        if not isinstance(title,str) or not title:continue
+        sheet=x["sheet"];row=x["row_id"]
+        summary=f"FF14 国际服数据；{'道具/装备' if sheet=='Item' else '技能'}；{lang} 名称：{title}；资料行 ID：{row}。"
+        description=fields.get("Description")
+        if isinstance(description,str):summary+=description[:260]
+        out.append(item(title,"https://v2.xivapi.com/api/sheet/"+sheet+"/"+str(row)+"?language="+lang,summary))
+    return out
+
+def musicbrainz(q,deadline,api,item,providers):
+    # Cross-worker, per-deployment limit. Refuse rather than queue or retry.
+    import time
+    from pathlib import Path
+    from filelock import FileLock, Timeout
+    root=providers.get("musicbrainz_rate_dir")
+    if not root: raise RuntimeError("music lookup limiter not configured")
+    stamp=Path(root)/".musicbrainz-last-request"
+    try:
+        with FileLock(str(stamp)+".lock",timeout=0,mode=0o600):
+            now=time.monotonic()
+            try:last=float(stamp.read_text())
+            except FileNotFoundError:last=-1
+            if last>=0 and 0<=now-last<1.1: raise RuntimeError("music lookup rate limited")
+            # Store only timing metadata, not searches, before the request.
+            stamp.write_text(str(now))
+            literal=re.sub(r'([+\-!(){}\[\]^"~*?:\\/|&])',r'\\\1',q)
+            data=api("https://musicbrainz.org/ws/2/recording?"+urlencode({"query":'recording:"'+literal+'"',"fmt":"json","limit":4}),
+                     deadline,headers={"User-Agent":MEDIA_AGENT})
+    except Timeout:raise RuntimeError("music lookup busy") from None
+    out=[]
+    for x in data.get("recordings",[])[:4]:
+        if not isinstance(x,dict) or not isinstance(x.get("id"),str) or not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}",x["id"]):continue
+        title=x.get("title")
+        if not isinstance(title,str) or not title:continue
+        names=[]
+        for credit in (x.get("artist-credit") or [])[:6]:
+            if isinstance(credit,dict):names.append(str(credit.get("name") or (credit.get("artist") or {}).get("name") or "")+str(credit.get("joinphrase") or ""))
+        release_names=[str(y.get("title")) for y in (x.get("releases") or [])[:3] if isinstance(y,dict) and y.get("title")]
+        date=x.get("first-release-date")
+        length=x.get("length")
+        summary=f"MusicBrainz 录音条目；艺人：{''.join(names) or '未知'}；首次发行：{date or '未知'}；时长：{round(length/1000)}秒；" if isinstance(length,(int,float)) else f"MusicBrainz 录音条目；艺人：{''.join(names) or '未知'}；首次发行：{date or '未知'}；"
+        if release_names:summary+="相关发行："+ " / ".join(release_names)
+        out.append(item(title,"https://musicbrainz.org/recording/"+x["id"],summary,date))
+    return out
