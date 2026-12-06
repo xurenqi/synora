@@ -46,6 +46,11 @@ def clean_query(args):
     q=" ".join(q.split())
     if not 1<=len(q)<=160 or re.search(r"https?://|[^\s@]+@[^\s@]+\.[^\s@]+|(?:\d[\s-]?){10,}|(?:^|\s)!|(?:api[_ -]?key|password|bearer|密码|密钥|验证码)\s*[:=：]|(?:sk|ghp|gho|github_pat)-?[A-Za-z0-9_]{18,}",q,re.I):
         return None
+    if source=="weather":
+        # Tolerate common weather/date suffixes in a city query. The original
+        # text has already passed the privacy filter; never infer a location.
+        q=re.sub(r"\s*(?:天气预报|天气情况|天气|降水概率|降雨概率)(?:\s*(?:今天|明天|后天|今日|明日|后日))?$","",q).strip()
+        if not q: return None
     if source=="weather" and (len(q)>60 or not re.fullmatch(r"[\w\s.,'-]+",q) or any(x.isdigit() for x in q)):
         return None
     if source=="fflogs" and not re.fullmatch(r"[A-Za-z0-9]{16}",q): return None
