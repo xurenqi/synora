@@ -1,4 +1,6 @@
 import tempfile
+import json
+import os
 import unittest
 import uuid
 
@@ -63,6 +65,31 @@ class CachePrefixTests(unittest.TestCase):
             self.assertIn("不再输出新的认知需求",a[0]["content"])
             # Legacy final answers use the same stable prefix too.
             self.assertEqual(cognition._context_messages(a,{"need":""},final=True),a)
+
+    def test_preflight_payload_reuses_history_prefix_and_keeps_question_last(self):
+        with tempfile.TemporaryDirectory() as root:
+            log=[]
+            ds=Recorder("DeepSeek",["回答"]*4,log)
+            q=Recorder("Qwen",['{"context":"","need":""}']*3,log)
+            chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=False)
+            owner="owner";session=chat.create(owner)
+            ace.save_settings(chat.store,owner,"manual","A",False)
+            chat.send(owner,session,tid(),ds.name,"初始背景"*100)
+            ace.save_settings(chat.store,owner,"manual","B",False)
+            for prompt in ("甲问","乙问","丙问"):
+                self.assertEqual(chat.send(owner,session,tid(),ds.name,prompt)["state"],"done")
+            self.assertEqual(len(q.requests),3)
+            for before,after in zip(q.requests,q.requests[1:]):
+                self.assertEqual(before[0],after[0])
+                a,b=before[1]["content"],after[1]["content"]
+                old,new=json.loads(a),json.loads(b)
+                self.assertEqual(list(old)[0],"recent_context")
+                self.assertEqual(list(new)[-1],"user_message")
+                self.assertEqual(new["recent_context"][:len(old["recent_context"])],old["recent_context"])
+                self.assertGreater(len(os.path.commonprefix([a,b])),400)
+                self.assertNotEqual(old["user_message"],new["user_message"])
+                self.assertIn("history_scope",new["known_context"])
+            self.assertEqual(log,["DeepSeek"]+["Qwen","DeepSeek"]*3)
 
     def test_character_cap_batch_cut_without_losing_recent_reserve(self):
         pairs=[("u"*100,"a"*100)]*29
