@@ -4,6 +4,7 @@ L0-L2 are owner-managed text shared between that owner's conversations.
 L3 is the existing conversation history, never copied into a second store.
 """
 from __future__ import annotations
+import re
 
 import time
 from synora.context_budget import plan_context
@@ -141,6 +142,10 @@ class Layers:
                 self.base(db,owner)["body"] + "\n\n" + COGNITION_PROTOCOL})
             for item in prefix[1:]:
                 item["content"] = ("我的基本认知：" if item["content"].startswith("L0\n") else "我的身份背景：")+"\n"+item["content"]
+        # A drawing-format hint is added only for relevant user requests and
+        # is included in the ordinary context budget. No extra model call.
+        if re.search(r"(?i)\bsvg\b|矢量图|流程图|电路图|示意图|结构图|架构图",prompt):
+            prefix.append({"role":"system","content":"若用户明确要求绘制图形，可直接输出一个完整的 svg Markdown 代码块（围栏使用 svg 标签），包含 <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\">。使用静态形状、路径、文字和渐变，属性直接写在元素上；不要使用 XML 声明、DOCTYPE、style、script、foreignObject、外部图片或链接。代码完整且尽量简洁，前端可直接预览。纯知识问答无需生成图形。"})
         context = []
         tail = []
         if layers["L2"]["body"] and not first_person:
