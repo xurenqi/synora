@@ -53,14 +53,16 @@ class CachePrefixTests(unittest.TestCase):
             self.assertEqual(a[:2],b[:2])
             self.assertEqual(a[:2],c[:2])
             self.assertEqual(c[:-1],rev[:-2])
-            self.assertIn("背景",b[-2]["content"])
-            self.assertIn("核对",rev[-2]["content"])
+            self.assertEqual(b[:-1],c[:-3])
+            self.assertFalse(any("本轮补充资料" in m["content"] for m in b))
+            self.assertNotIn("核对",rev[-2]["content"])
+            self.assertIn("草稿",rev[-2]["content"])
             self.assertEqual(b[-1]["content"],"乙问")
             self.assertEqual(rev[-1]["content"],"丙问")
             self.assertEqual([m["role"] for m in b[:2]],["system","system"])
             self.assertIn("不再输出新的认知需求",a[0]["content"])
             # Legacy final answers use the same stable prefix too.
-            self.assertEqual(cognition._context_messages(a,{"need":""},final=True)[:-2],a[:-1])
+            self.assertEqual(cognition._context_messages(a,{"need":""},final=True),a)
 
     def test_character_cap_batch_cut_without_losing_recent_reserve(self):
         pairs=[("u"*100,"a"*100)]*29
