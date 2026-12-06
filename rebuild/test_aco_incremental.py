@@ -93,7 +93,7 @@ class IncrementalTests(unittest.TestCase):
             turn=tid();chat.send(owner,session,turn,ds.name,"之前说过什么")
             data=json.loads(q.requests[0][-1]["content"])
             self.assertTrue(any(m["content"]=="先前内容0" for m in data["recent_context"]))
-            self.assertEqual(data["recent_context"],ds.requests[-1][:-2])
+            self.assertEqual(data["recent_context"],ds.requests[-1][:-1])
             self.assertEqual(log,["DeepSeek"]*4+["Qwen","DeepSeek"])
             self.assertEqual(ace.view(chat.store,owner)["samples"][0]["origin"],"teacher_context")
 
