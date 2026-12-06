@@ -701,6 +701,8 @@ function renderCognition(){
    const stamp=document.createElement('div');stamp.className='cognition-meta';stamp.textContent=cognitionTime(n.created)+' · 来源轮次 '+n.turn.slice(0,8);
    card.append(title,stamp);
    if(n.note){const p=document.createElement('p');p.textContent=n.note.body;card.append(p);if(n.note.chat_context){const sub=document.createElement('p');sub.textContent='筛选认知：'+n.note.chat_context;card.append(sub);}
+    if(n.note.memory_revision){const sub=document.createElement('p');sub.textContent='记忆修订提议（实际版本见 L1）：'+n.note.memory_revision.action+' · '+n.note.memory_revision.body;card.append(sub);}
+    if(n.note.prompt_suggestion){const sub=document.createElement('p');const p=n.note.prompt_suggestion;sub.textContent='规则修订建议（未自动生效） · '+p.name+'\n'+p.reason+'\n'+p.change;card.append(sub);}
     card.append(smallButton('补充或修正',()=>{cognitionTab='temporary';renderCognition();const input=cognitionDraft.input;input.value=(input.value?input.value+'\n\n':'')+'关于 '+n.turn.slice(0,8)+' 的补充：';input.focus();}));}
    host.append(card);
   }
