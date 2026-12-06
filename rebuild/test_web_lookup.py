@@ -20,6 +20,18 @@ class PublicWebTests(unittest.TestCase):
         with patch.object(web.socket,"getaddrinfo",return_value=[(2,1,6,"",("169.254.169.254",443))]):
             with self.assertRaises(ValueError): web._public_ips("example.org")
 
+    def test_release_source_allowlist(self):
+        import asyncio
+        invoke=web.configured_tools({"SYNORA_WEB_ENABLED":"1"})[web.TOOL][1]
+        with patch.object(web,"search",return_value={"status":"selected"}) as search:
+            for source in ("wikipedia","auto"):
+                result=asyncio.run(invoke({"query":"public test","source":source}))
+                self.assertEqual(result["status"],"not_configured")
+            search.assert_not_called()
+            self.assertEqual(asyncio.run(invoke({"query":"public test","source":"github"}))["status"],"selected")
+            search.assert_called_once()
+        self.assertEqual(web.configured_tools({"SYNORA_WEB_ENABLED":"1","SYNORA_WEB_SOURCES":"auto"}),{})
+
     def test_search_routing_and_budget(self):
         item={"title":"Public article","url":"https://example.org/article","excerpt":"a"*420}
         with patch.object(web,"_github",return_value=[item,item]) as api,patch.object(web,"_searxng") as search:
