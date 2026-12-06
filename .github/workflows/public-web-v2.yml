@@ -1,7 +1,7 @@
 name: Public web adapters V2 regression
 on:
   push:
-    branches: [feature/public-web-adapters-v2-20261206, fix/weather-preflight-20261206, fix/web-consent-route-20261206, feature/chat-followup-queue-20261206, feature/media-public-search-20261206]
+    branches: [feature/public-web-adapters-v2-20261206, fix/weather-preflight-20261206, fix/web-consent-route-20261206, feature/chat-followup-queue-20261206, feature/media-public-search-20261206, feature/general-exa-search-20261206]
   workflow_dispatch:
 permissions:
   contents: read
@@ -16,7 +16,7 @@ jobs:
       - name: Install existing rebuild dependencies
         run: python -m pip install -r rebuild/requirements.txt
       - name: Run focused regression
-        run: python -m unittest -v rebuild.test_media_public_search rebuild.test_public_data_adapters rebuild.test_web_lookup rebuild.test_ace_dispatch
+        run: python -m unittest -v rebuild.test_exa_public rebuild.test_media_public_search rebuild.test_public_data_adapters rebuild.test_web_lookup rebuild.test_ace_dispatch
 
       - name: Test browser follow-up queue
         run: node --test rebuild/test_followup_queue.cjs
