@@ -25,7 +25,7 @@ TOOL = "public_web_search"
 DESCRIPTION = (
     "查询公开网页或官方公共数据，只读；选择本轮必要的最少关键词。"
     "参数 query（1至160字符），source 选择当前允许的来源，read_article=true/false。"
-    "auto 通用搜索；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query仅城市名）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）。"
+    "auto 通用搜索；github 公开仓库；wikipedia 百科；news 新闻；weather 城市天气（query为城市名，可加英文逗号及两位国家代码，如 Singapore,SG）；fflogs 公开战斗报告（query仅16位报告代码）；stocks 股票最近可用报价（query仅股票代码）。"
     "禁止查询私人联系方式、账号凭据、违法危险操作、规避封禁或访问控制、未公开数据。"
     "不要发送账号身份、完整聊天或长期记忆，不要从历史猜测或复制隐私。"
 )
