@@ -445,7 +445,7 @@ class Chat:
             logging.getLogger(__name__).warning("observation completion skipped: %s",type(exc).__name__)
 
 
-def make_app(chat, verified_identity, origin, settings=None):
+def make_app(chat, verified_identity, origin, settings=None, *, verified_principal=None):
     """WSGI boundary. Authentication is mandatory and supplied by the host.
     No production identity provider, listener or deployment is installed here.
     """
@@ -460,14 +460,26 @@ def make_app(chat, verified_identity, origin, settings=None):
                 ("X-Content-Type-Options","nosniff"),("Referrer-Policy","no-referrer"),
                 ("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")])
             return [data]
-        owner=verified_identity(env)
+        # Legacy owner-only hosts supply a trusted identity callback. The production
+        # Access host supplies a verified subject AND role from its signed token.
+        principal=verified_principal(env) if verified_principal is not None else (verified_identity(env),True)
+        owner,admin=principal if isinstance(principal,tuple) and len(principal)==2 else (None,False)
+        admin=admin is True
         if not isinstance(owner,str) or not owner:
             return response("401 Unauthorized",{"error":"authentication required"})
         path=env.get("PATH_INFO","")
         method=env.get("REQUEST_METHOD","GET")
+        # Positive allowlist for ordinary chat users. New endpoints default to
+        # administrator-only. Check before any handler, body parsing or data read.
+        ordinary=(method=="GET" and (path in ("/","/api/sessions") or path.startswith("/api/history/"))) or (method=="POST" and path in ("/api/sessions","/api/sessions/update","/api/sessions/export","/api/send"))
+        if not admin and not ordinary:
+            return response("403 Forbidden",{"error":"administrator access required"})
         try:
-            if method=="GET" and path=="/":
-                return response("200 OK",index.read_text(encoding="utf-8"),html=True)
+            if method=="GET" and path in ("/","/admin","/admin/"):
+                html=index.read_text(encoding="utf-8")
+                view="admin" if path!="/" else "chat"
+                html=html.replace("<body>",'<body data-view="'+view+'" data-admin="'+("true" if admin else "false")+'">',1)
+                return response("200 OK",html,html=True)
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
             if method=="GET" and path=="/api/ace":
@@ -567,6 +579,8 @@ def make_app(chat, verified_identity, origin, settings=None):
                 if path=="/api/sessions":
                     return response("201 Created",{"id":chat.create(owner,body.get("title","新对话"))})
                 if path=="/api/sessions/export":
+                    if not admin and body.get("include_details",False):
+                        return response("403 Forbidden",{"error":"administrator access required"})
                     return response("200 OK",chat.export_session(owner,body["session"],body.get("include_details",False)))
                 if path=="/api/sessions/update":
                     return response("200 OK",chat.update_session(owner,body["session"],body["action"],body.get("value")))
