@@ -45,7 +45,7 @@ class OnDemandClockTests(unittest.TestCase):
             ace.save_settings(chat.store,owner,"manual","B",False)
             chat.send(owner,s,tid(),ds.name,"现在几点")
             self.assertEqual(log,["DeepSeek","Qwen","DeepSeek"])
-            self.assertEqual(json.loads(ds.requests[-1][-2]["content"].split("\n",1)[1])["lookup"],"")
+            self.assertFalse(any("本轮补充资料" in m["content"] for m in ds.requests[-1]))
             with chat.store.transaction(write=False) as db:
                 self.assertEqual(db.execute("SELECT count(*) FROM events WHERE topic='rebuild.cognition.lookup'").fetchone()[0],0)
 
