@@ -309,12 +309,19 @@ $('reply-cancel').onclick=clearQuote;$('share-cancel').onclick=clearShare;$('sha
 $('share-close').onclick=()=>$('share-dialog').close();
 $('share-copy').onclick=async()=>{try{await navigator.clipboard.writeText($('share-text').value);$('share-status').textContent='已复制';}catch{$('share-text').focus();$('share-text').select();$('share-status').textContent='请手动复制已选文本';}};
 $('share-native').onclick=async()=>{try{await navigator.share({title:'Synora 对话',text:$('share-text').value});}catch(e){if(e.name!=='AbortError')$('share-status').textContent='无法调用系统分享，可以复制文本。';}};
+function cacheRate(u){return typeof u?.cache_hit_ratio==='number'?(u.cache_hit_ratio*100).toFixed(1)+'%':'未知';}
+function usageLine(u){return '输入 '+count(u?.input_tokens)+' / 输出 '+count(u?.output_tokens)+' · 合计 '+count(u?.total_tokens)+' Token';}
+function cacheLine(u){return '缓存命中 '+cacheRate(u)+' · 命中 '+count(u?.cache_hit_tokens)+' / 未命中 '+count(u?.cache_miss_tokens);}
+function modelUsageLines(x){
+ return (x.usage_by_model||[]).flatMap(p=>[(p.provider||'模型')+(p.model?' · '+p.model:'')+' · '+count(p.call_count)+' 次',usageLine(p.usage),cacheLine(p.usage)]);
+}
 function observeText(x){
  const lines=['请求时间：'+stamp(x.requested),'上下文准备：'+stamp(x.assembled),'回复完成：'+stamp(x.finished),'回复耗时：'+seconds(x.elapsed),'模型调用：'+count(x.call_count)];
- if(x.usage){lines.push('输入 / 输出 Token：'+count(x.usage.input_tokens)+' / '+count(x.usage.output_tokens),'总 Token：'+count(x.usage.total_tokens),'缓存命中率：'+(typeof x.usage.cache_hit_ratio==='number'?(x.usage.cache_hit_ratio*100).toFixed(1)+'%':'未知'));}
+ if(x.usage){lines.push('合计：'+usageLine(x.usage),cacheLine(x.usage));}
+ if(x.usage_by_model?.length)lines.push('', '分模型统计',...modelUsageLines(x),'');
  if(x.ace_dispatch)lines.push('ACO 认知路线：'+(x.ace_dispatch.route||'原流程')+' · '+aceReason(x.ace_dispatch.reason));
  if(x.selected_context)lines.push('本轮已选认知：'+x.selected_context);
- for(const p of x.stages||[]){lines.push([stamp(p.started),p.provider,p.label==='ACE 降级'?'ACO 降级':p.label,p.status,p.kind==='model'?seconds(p.elapsed):null].filter(Boolean).join(' · '));if(p.usage)lines.push('  输入 / 输出：'+count(p.usage.input_tokens)+' / '+count(p.usage.output_tokens)+'；完成：'+stamp(p.finished));if(p.detail)lines.push('  '+p.detail);}
+ for(const p of x.stages||[]){lines.push([stamp(p.started),p.provider,p.label==='ACE 降级'?'ACO 降级':p.label,p.status,p.kind==='model'?seconds(p.elapsed):null].filter(Boolean).join(' · '));if(p.usage)lines.push('  '+usageLine(p.usage),'  '+cacheLine(p.usage)+'；完成：'+stamp(p.finished));if(p.detail)lines.push('  '+p.detail);}
  return lines.join('\n');
 }
 function updateObserve(panel,x){
@@ -325,7 +332,8 @@ function updateObserve(panel,x){
  body.replaceChildren();
  if(x.state==='not_started'){body.textContent='请求尚未登记';return;}
  const totals=document.createElement('div');totals.className='observe-totals';
- totals.textContent='请求 '+stamp(x.requested)+'\n完成 '+stamp(x.finished)+' · '+seconds(x.elapsed)+'\n调用 '+count(x.call_count)+' 次 · Token '+count(x.usage?.total_tokens)+'\n输入 '+count(x.usage?.input_tokens)+' / 输出 '+count(x.usage?.output_tokens)+'\n缓存命中 '+(typeof x.usage?.cache_hit_ratio==='number'?(x.usage.cache_hit_ratio*100).toFixed(1)+'%':'未知');
+ totals.textContent=['请求 '+stamp(x.requested),'完成 '+stamp(x.finished)+' · '+seconds(x.elapsed),'合计 · '+count(x.call_count)+' 次',usageLine(x.usage),cacheLine(x.usage)].join('\n');
+ if(x.usage_by_model?.length)totals.textContent+='\n\n分模型统计\n'+modelUsageLines(x).join('\n');
  body.append(totals);
  if(x.ace_dispatch){const el=document.createElement('div');el.className='observe-detail';el.textContent='ACO 认知路线：'+(x.ace_dispatch.route||'原流程')+' · '+aceReason(x.ace_dispatch.reason);body.append(el);}
  if(x.selected_context){const el=document.createElement('div');el.className='observe-detail';el.textContent='本轮已选认知：'+x.selected_context;body.append(el);}
@@ -335,7 +343,7 @@ function updateObserve(panel,x){
   const title=document.createElement('span');title.textContent=(p.provider?p.provider+' · ':'')+(p.label==='ACE 降级'?'ACO 降级':p.label);
   const meta=document.createElement('small');meta.textContent=[stamp(p.started),states[p.status]||p.status,p.kind==='model'?seconds(p.elapsed):null].filter(Boolean).join(' · ');
   line.append(title,meta);body.append(line);
-  if(p.detail||p.usage){const d=document.createElement('div');d.className='observe-detail';d.textContent=p.detail||('输入 '+count(p.usage.input_tokens)+' / 输出 '+count(p.usage.output_tokens)+'；完成 '+stamp(p.finished));body.append(d);}
+  if(p.detail||p.usage){const d=document.createElement('div');d.className='observe-detail';d.textContent=p.detail||(usageLine(p.usage)+'\n'+cacheLine(p.usage)+'；完成 '+stamp(p.finished));body.append(d);}
   if(p.cognition_prompt){const details=document.createElement('details');const title=document.createElement('summary');title.textContent='本次认知提示词与上下文';const prompt=document.createElement('div');prompt.className='observe-detail';prompt.textContent=p.cognition_prompt.instruction;details.append(title,prompt);const ctx=p.cognition_prompt.context;if(ctx){const context=document.createElement('div');context.className='observe-detail';context.textContent='本次输入（可查看部分）：\n'+JSON.stringify(ctx.data,null,2)+(ctx.omitted_fields?.length?'\n未展示的内部草稿或原始资料字段：'+ctx.omitted_fields.join('、'):'');details.append(context);}body.append(details);}
  }
  body.append(smallButton('复制运行详情',()=>copyText(observeText(x))));
