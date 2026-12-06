@@ -358,6 +358,12 @@ def preflight_packet(obj):
         if parsed.mode=="structured" and parsed.need:
             result["need"]=parsed.need[:600]
     result["evidence"]=obj.get("evidence",[])
+    # A weather result already contains the location's time zone and dated
+    # forecasts. A companion clock selection is redundant; keep the explicitly
+    # approved weather lookup without exceeding the single-lookup budget.
+    # Other combinations remain ambiguous and are rejected as before.
+    if approved_web is not None and approved_web["source"]=="weather" and clock is not None and query is None:
+        clock=None
     if sum(x is not None for x in (clock,query,requested_web))>1:
         # Preserve the single lookup budget; ambiguous selections are not executed.
         result["lookup_unavailable"]=True
@@ -532,7 +538,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         try:
             instruction=cp.text(prompts,"preflight")
             if web.TOOL in tools:
-                instruction+="\n公开联网已获本轮用户许可。仅在确需公开资料且查询合适时输出 web_lookup：{\"allow\":true,\"query\":\"最少搜索关键词\",\"source\":\"从当前允许来源选择一个\",\"read_article\":false}。不合适时省略，不联网，不以 need 重新申请同一禁止查询。"+tools[web.TOOL][0]
+                instruction+="\n公开联网已获本轮用户许可。仅在确需公开资料且查询合适时输出 web_lookup：{\"allow\":true,\"query\":\"最少搜索关键词\",\"source\":\"从当前允许来源选择一个\",\"read_article\":false}。天气查询的 query 只写城市名（如 上海 或 Shanghai,CN），日期和天气需求保留在原问题中；天气结果自带当地日期和时区，不再同时填写 time_lookup。其他未选工具字段省略。不合适时省略，不联网，不以 need 重新申请同一禁止查询。"+tools[web.TOOL][0]
             p=preflight_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,_messages(
                 instruction,{"user_message":prompt,"recent_context":messages[:-1],
                     "known_context":known_context or {}}),event_seq=event,slot="rebuild-cognition-preflight")).text))
