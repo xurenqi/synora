@@ -11,12 +11,29 @@ def wikipedia(q,deadline,api,item):
             for x in data.get("pages",[])[:4] if isinstance(x,dict) and x.get("key")]
 
 def weather(q,deadline,api,item):
-    data=api("https://geocoding-api.open-meteo.com/v1/search?"+urlencode({"name":q,"count":3,"language":"zh" if re.search(r"[\u3400-\u9fff]",q) else "en"}),deadline)
+    # Optional explicit ISO country code disambiguates public city searches.
+    name,sep,country=q.rpartition(",")
+    params={"name":q,"count":3,"language":"zh" if re.search(r"[\u3400-\u9fff]",q) else "en"}
+    if sep and name.strip() and re.fullmatch(r"[A-Za-z]{2}",country.strip()):
+        params.update(name=name.strip(),countryCode=country.strip().upper())
+    data=api("https://geocoding-api.open-meteo.com/v1/search?"+urlencode(params),deadline)
     places=data.get("results",[])
     if not places: return []
     # Return candidate names instead of silently selecting an ambiguous city.
     first=places[0]
-    if len(places)>1 and any(x.get("name")==first.get("name") for x in places[1:]):
+    def same_area(other):
+        # Distinguish duplicate nearby geocoding records from genuinely separate places.
+        if not first.get("country_code") or first.get("country_code")!=other.get("country_code"):
+            return False
+        try:
+            import math
+            a,b=math.radians(float(first["latitude"])),math.radians(float(other["latitude"]))
+            delta=math.radians(float(first["longitude"])-float(other["longitude"]))
+            h=math.sin((a-b)/2)**2+math.cos(a)*math.cos(b)*math.sin(delta/2)**2
+            return 12742*math.asin(math.sqrt(min(1,max(0,h))))<=15
+        except (KeyError,TypeError,ValueError):
+            return False
+    if len(places)>1 and any(x.get("name")==first.get("name") and not same_area(x) for x in places[1:]):
         names=[" / ".join(str(x.get(k,"")) for k in ("name","admin1","country") if x.get(k)) for x in places[:3]]
         return [item("城市名称存在歧义","https://open-meteo.com/","请确认所在地区："+ "；".join(names))]
     lat,lon=float(first["latitude"]),float(first["longitude"])
