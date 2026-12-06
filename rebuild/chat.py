@@ -339,6 +339,7 @@ class Chat:
 
     def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False):
         from .web_lookup import TOOL as WEB_TOOL
+        from .direct_web import NAMES as DIRECT_WEB_TOOLS
         if type(web_allowed) is not bool:
             raise ValueError("invalid web permission")
         web_allowed=web_allowed and WEB_TOOL in self.cognitive_tools
@@ -436,7 +437,7 @@ class Chat:
         had_demand=False
         try:
             if self.independent_environment:
-                extras={k:v for k,v in self.cognitive_tools.items() if k!=WEB_TOOL or web_allowed}
+                extras={k:v for k,v in self.cognitive_tools.items() if k not in ({WEB_TOOL}|DIRECT_WEB_TOOLS) or web_allowed}
                 tools=cognition.available_tools(self.store,owner,extras)
                 # Explicit per-turn consent permits, but does not compel, a search.
                 answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"history_scope":history_scope,"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":cp.recognition_view(selected),"recall":cp.recognition_view(remembered)}))
