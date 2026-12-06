@@ -83,3 +83,37 @@ class PublicWebTests(unittest.TestCase):
         p=cognition.preflight_packet({"web_lookup":{"allow":True,"query":"公开项目"},"time_lookup":{}})
         self.assertTrue(p["lookup_unavailable"])
         self.assertNotIn("web_lookup",p)
+
+
+    def test_weather_and_redundant_clock(self):
+        packet={"need":"天气预报","web_lookup":{"allow":True,"query":"上海天气预报 明天","source":"weather","read_article":False},"time_lookup":{"timezone":"Asia/Shanghai"}}
+        p=cognition.preflight_packet(packet)
+        self.assertEqual(p["web_lookup"]["query"],"上海")
+        self.assertNotIn("time_lookup",p)
+        self.assertNotIn("lookup_unavailable",p)
+        denied={**packet,"web_lookup":{**packet["web_lookup"],"allow":False}}
+        self.assertTrue(cognition.preflight_packet(denied)["lookup_unavailable"])
+        self.assertTrue(cognition.preflight_packet({**packet,"history_lookup":{"order":"oldest","query":""}})["lookup_unavailable"])
+        self.assertIsNone(web.clean_query({"source":"weather","query":"name@example.com 天气预报 明天"}))
+        self.assertEqual(web.clean_query({"source":"weather","query":"Shanghai,CN"})["query"],"Shanghai,CN")
+        for consent in (True,False):
+            with self.subTest(consent=consent),tempfile.TemporaryDirectory() as root:
+                log=[];calls=[]
+                async def search(args):
+                    calls.append(args)
+                    return {"source":"weather","status":"selected","results":[{"url":"https://open-meteo.com/","title":"上海天气","excerpt":"明日预报降水概率30%"}]}
+                ds=Recorder("DeepSeek",["正常回复"],log)
+                q=Recorder("Qwen",[json.dumps(packet,ensure_ascii=False)],log)
+                chat=Chat(root,[ds,q],independent_environment=True,cognitive_tools={web.TOOL:(web.DESCRIPTION,search)})
+                owner="a";session=chat.create(owner)
+                ace.save_settings(chat.store,owner,"manual","B",False)
+                turn=tid()
+                out=chat.send(owner,session,turn,"DeepSeek","明天上海会下雨吗？",web_allowed=consent)
+                self.assertEqual(out["state"],"done")
+                self.assertEqual(log,["Qwen","DeepSeek"])
+                self.assertEqual(len(calls),int(consent))
+                if consent:
+                    self.assertEqual(calls[0]["query"],"上海")
+                    self.assertIn("https://open-meteo.com/",str(ds.requests))
+                else:
+                    self.assertNotIn("https://open-meteo.com/",str(ds.requests))
