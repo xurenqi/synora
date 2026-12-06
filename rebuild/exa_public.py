@@ -121,10 +121,10 @@ def parse_fetch(blocks,expected,text_cleaner):
             if body:return body
     return None
 
-def search(q,deadline,item,url_parser,text_cleaner,*,read_article=False,session_factory=Session,candidate_limit=4):
+def search(q,deadline,item,url_parser,text_cleaner,*,read_article=False,session_factory=Session,candidate_limit=4,objective=None):
     session=session_factory(deadline)
     session.initialize()
-    blocks=session.call("web_search_exa",{"query":q,"objective":"Find public relevant primary sources and verifiable facts. Exclude private personal information and unsafe or restricted content.","numResults":min(12,max(1,candidate_limit))})
+    blocks=session.call("web_search_exa",{"query":q,"objective":objective or "Find public relevant primary sources and verifiable facts. Exclude private personal information and unsafe or restricted content.","numResults":min(12,max(1,candidate_limit))})
     results=parse_search(blocks,item,limit=min(12,max(1,candidate_limit)))
     if read_article and time.monotonic()<deadline-1:
         for result in results:
