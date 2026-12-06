@@ -38,6 +38,16 @@ def obj(raw):
 def clip(value,limit=1000):
     return value[:limit] if isinstance(value,str) else None
 
+def sum_usage(usages):
+    # An unreported value remains unknown, including within a model group.
+    def total(key):
+        vals=[u[key] for u in usages]
+        return sum(vals) if vals and all(v is not None for v in vals) else None
+    totals={k:total(k) for k in ("input_tokens","output_tokens","total_tokens","cache_hit_tokens","cache_miss_tokens")}
+    inputs,hit=totals["input_tokens"],totals["cache_hit_tokens"]
+    totals["cache_hit_ratio"]=hit/inputs if inputs and hit is not None else None
+    return totals
+
 def snapshot(chat,owner,session,turn):
     with chat.store.transaction(write=False) as db:
         chat._owner(db,owner,session)
@@ -49,13 +59,14 @@ def snapshot(chat,owner,session,turn):
             return {"state":"not_started","turn":turn,"stages":[]}
         evidence=obj(row["payload"])
         event=row["event"]
-        calls=db.execute("""SELECT c.provider,c.slot,c.status,c.created,c.result,
+        calls=db.execute("""SELECT c.provider,c.model,c.slot,c.status,c.created,c.result,
             timing.finished,timing.elapsed FROM model_calls c
             LEFT JOIN model_call_timing timing ON timing.event_seq=c.event_seq
                 AND timing.provider=c.provider AND timing.slot=c.slot
             WHERE c.event_seq=? ORDER BY c.created,c.slot""",(event,)).fetchall()
         stages=[]
         usages=[]
+        model_usages={}
         prepared={}
         for r in db.execute("""SELECT payload FROM events WHERE actor=?
             AND topic='rebuild.cognition.prompt.used' AND json_extract(payload,'$.chat_event')=?
@@ -69,8 +80,9 @@ def snapshot(chat,owner,session,turn):
                 continue
             usage=normalize_usage(obj(c["result"]).get("usage"))
             usages.append(usage)
+            model_usages.setdefault((c["provider"],c["model"]),[]).append(usage)
             stages.append({"kind":"model","key":c["provider"]+":"+c["slot"],
-                "label":SLOTS[c["slot"]],"provider":c["provider"],"status":c["status"],
+                "label":SLOTS[c["slot"]],"provider":c["provider"],"model":c["model"],"status":c["status"],
                 "started":c["created"],"finished":c["finished"],"elapsed":c["elapsed"],"usage":usage,
                 "cognition_prompt":prepared.get((c["provider"],c["slot"]))})
         # Filter by both the owner and the exact parent event. Only project known fields.
@@ -96,21 +108,16 @@ def snapshot(chat,owner,session,turn):
         stages.sort(key=lambda s:s["started"])
         requested=evidence.get("requested_at")
         requested=requested if type(requested) in (int,float) else row["created"]
-        # Unknown if any executed model call has no actual usage. Never assume zero.
-        def total(key):
-            vals=[u[key] for u in usages]
-            return sum(vals) if vals and all(v is not None for v in vals) else None
-        totals={k:total(k) for k in ("input_tokens","output_tokens","total_tokens","cache_hit_tokens","cache_miss_tokens")}
-        inputs=totals["input_tokens"]
-        hit=totals["cache_hit_tokens"]
-        totals["cache_hit_ratio"]=hit/inputs if inputs and hit is not None else None
+        totals=sum_usage(usages)
+        by_model=[{"provider":provider,"model":model,"call_count":len(group),"usage":sum_usage(group)}
+                  for (provider,model),group in model_usages.items()]
         selection=evidence.get("selected_context_snapshot")
         context=clip(selection.get("body")) if isinstance(selection,dict) else None
         decision=db.execute("SELECT decision FROM rebuild_ace_dispatch WHERE owner=? AND turn=?",(owner,turn)).fetchone()
         return {"ace_dispatch":obj(decision["decision"]) if decision else None,"turn":turn,"state":row["state"],"answer":row["answer"] if row["state"]=="done" else None,
             "provider":row["provider"],"requested":requested,"assembled":row["assembled_at"],
             "finished":finished,"elapsed":max(0,finished-requested) if finished is not None else None,
-            "stages":stages,"call_count":len(usages),"usage":totals,"selected_context":context}
+            "stages":stages,"call_count":len(usages),"usage":totals,"usage_by_model":by_model,"selected_context":context}
 
 # Public activity is a strict projection of recorded events, not model reasoning.
 _PUBLIC_MODEL_LABELS = {
