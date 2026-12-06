@@ -168,7 +168,7 @@ def teach(db,owner,event,window,proposals,route_snapshot):
     for p in proposals:
         if not isinstance(p,dict) or set(p)!={"ref","route"} or not isinstance(p["ref"],str) or not isinstance(p["route"],str): continue
         turn=refs.get(p["ref"]); route=p["route"]
-        if turn is None or route not in known or known[route]!=route_snapshot.get(route) or not _source(db,owner,turn): continue
+        if turn is None or route not in known or known[route]!=route_snapshot.get(route) or not _source(db,owner,turn) or _web_override(db,owner,turn): continue
         # Never replace an existing teacher or human label on a repeat.
         db.execute("INSERT OR IGNORE INTO rebuild_ace_labels VALUES(?,?,1,?,?,?,?,?)",
                    (owner,turn,route,known[route]["revision"],"teacher_context",event,time.time()))
@@ -514,8 +514,12 @@ def record_advice(store,owner,event,provider,slot,result,options,valid):
             db.execute("INSERT OR IGNORE INTO rebuild_ace_advice VALUES(?,?,?,?,?,?,?,?)",
                 (owner,event,provider,slot,route,revision,status,time.time()))
 
+def _web_override(db,owner,turn):
+    row=db.execute("SELECT decision FROM rebuild_ace_dispatch WHERE owner=? AND turn=?",(owner,turn)).fetchone()
+    return bool(row and json.loads(row["decision"]).get("reason")=="web_consent_preflight")
+
 def finish_advice(db,owner,event,turn):
-    if not _source(db,owner,turn): return
+    if not _source(db,owner,turn) or _web_override(db,owner,turn): return
     rows=db.execute("SELECT route,route_revision,slot FROM rebuild_ace_advice WHERE owner=? AND event=? AND status='teacher'",(owner,event)).fetchall()
     distinct={(r["route"],r["route_revision"]) for r in rows}
     # Disagreement remains visible; don't manufacture a training label.
@@ -553,7 +557,7 @@ def save_settings(store,owner,mode,forced,auto_train):
         db.execute("INSERT INTO rebuild_ace_settings VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET mode=excluded.mode,forced=excluded.forced,auto_train=excluded.auto_train",(owner,mode,forced,int(auto_train)))
         return settings(db,owner)
 
-def choose_dispatch(db,owner,turn,prediction,*,cognition_available):
+def choose_dispatch(db,owner,turn,prediction,*,cognition_available,web_allowed=False):
     cfg=settings(db,owner)
     catalogue=routes(db,owner)
     p=prediction["scores"]
@@ -572,6 +576,10 @@ def choose_dispatch(db,owner,turn,prediction,*,cognition_available):
                     and route_kind(catalogue.get("B",{}).get("steps",[]))=="preflight"
                     and round(p["A"]-p["B"],12)<PREFER_B_MARGIN):
                 chosen="B";reason="close_ab_prefer_b"
+        # Explicit web consent needs a preflight opportunity, not a forced
+        # network request. Retain the learned prediction for observation.
+        if web_allowed and cognition_available and route_kind(catalogue.get("B",{}).get("steps",[]))=="preflight":
+            chosen="B";reason="web_consent_preflight"
     item=catalogue.get(chosen)
     kind=route_kind(item["steps"]) if item else None
     if chosen and not kind: reason="unsupported_route"
