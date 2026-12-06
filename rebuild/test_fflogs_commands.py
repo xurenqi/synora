@@ -190,7 +190,7 @@ class FFLogsCommandTests(unittest.TestCase):
                 character["e0"]={"ranks":[{"report":{"code":"b"*16,"fightID":1},"rankPercent":86,"rDPS":12000,"spec":"Scholar"}]}
             return {"data":{"characterData":{"character":character}}}
         r=ff._profile_fetch(request,ff.parse("#fflogs 白银乡 测试角色"),1796500000)
-        self.assertEqual(queried,[1,2,3])
+        self.assertEqual(queried,[1,3,2])
         self.assertEqual([v["kind"] for v in r["rows"]],["零式","绝本"])
         self.assertTrue(r["incomplete"])
         self.assertEqual(r["missing_zones"],[3])
@@ -199,7 +199,7 @@ class FFLogsCommandTests(unittest.TestCase):
         zones=[
             {"id":65,"frozen":False,"name":"Futures Rewritten","difficulties":[],"encounters":[{"id":1079,"name":"Futures Rewritten"}]},
             {"id":59,"frozen":False,"name":"Ultimates (Legacy)","difficulties":[],"encounters":[{"id":1075,"name":"The Epic of Alexander"}]},
-            {"id":43,"frozen":False,"name":"Ultimates (Legacy)","difficulties":[],"encounters":[{"id":1062,"name":"The Epic of Alexander"}]},
+            {"id":43,"frozen":True,"name":"Ultimates (Legacy)","difficulties":[],"encounters":[{"id":1062,"name":"The Epic of Alexander"}]},
         ]
         def rank(code,p,d):
             return {"report":{"code":code,"fightID":1},"rankPercent":p,"rDPS":d,"spec":"Scholar"}
