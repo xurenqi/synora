@@ -17,8 +17,8 @@ def weather(q,deadline,api,item):
     # Return candidate names instead of silently selecting an ambiguous city.
     first=places[0]
     if len(places)>1 and any(x.get("name")==first.get("name") for x in places[1:]):
-        return [item(", ".join(str(x.get(k,"")) for k in ("name","admin1","country")).strip(", "),
-                     "https://open-meteo.com/","地名存在歧义，请先确认城市所在地区") for x in places[:3]]
+        names=[" / ".join(str(x.get(k,"")) for k in ("name","admin1","country") if x.get(k)) for x in places[:3]]
+        return [item("城市名称存在歧义","https://open-meteo.com/","请确认所在地区："+ "；".join(names))]
     lat,lon=float(first["latitude"]),float(first["longitude"])
     if not (-90<=lat<=90 and -180<=lon<=180): return []
     params={"latitude":lat,"longitude":lon,"timezone":"auto","forecast_days":3,
