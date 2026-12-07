@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import jwt
 from synora.runtime import CompatibleProvider
 from .chat import Chat, make_app
-from .model_config import ModelConfig
+from .model_config import ModelConfig, dialogue_sampling
 from .mcp_lookup import configured_tools
 from .web_lookup import configured_tools as configured_web
 from .invites import InviteList
@@ -76,7 +76,7 @@ def configured_providers(env):
     result=[]
     if env.get("DEEPSEEK_API_KEY") and env.get("SYNORA_DEEPSEEK_MODEL"):
         result.append(CompatibleProvider("DeepSeek","https://api.deepseek.com/chat/completions",
-            env["SYNORA_DEEPSEEK_MODEL"],"DEEPSEEK_API_KEY",max_tokens=2048))
+            env["SYNORA_DEEPSEEK_MODEL"],"DEEPSEEK_API_KEY",max_tokens=2048,**dialogue_sampling("DeepSeek")))
     if env.get("DASHSCOPE_API_KEY") and env.get("SYNORA_QWEN_MODEL") and env.get("SYNORA_QWEN_ENDPOINT"):
         result.append(CompatibleProvider("Qwen",qwen_endpoint(env["SYNORA_QWEN_ENDPOINT"]),
             env["SYNORA_QWEN_MODEL"],"DASHSCOPE_API_KEY",max_tokens=2048))
