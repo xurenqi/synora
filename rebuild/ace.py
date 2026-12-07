@@ -24,6 +24,8 @@ PREFER_B_MARGIN=.10
 TEACHING_CONTEXT_LIMIT=32000
 
 def init(store):
+    from . import ace_memory_tasks
+    ace_memory_tasks.init(store)
     shared_policy.init(store)
     with store.transaction() as db:
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_routes(
@@ -481,7 +483,8 @@ def view(store,owner):
             WHERE d.owner=? AND s.owner=? AND o.deleted_at IS NULL AND json_extract(d.decision,'$.kind')='direct_tool'
             GROUP BY json_extract(d.decision,'$.tool')""",(owner,owner))]
         command_recent=[{"turn":k,"dispatch":v} for k,v in dispatches.items() if v.get("kind")=="direct_tool"]
-        return {"system_route":system_route,"command_runs":command_runs,"command_recent":command_recent,"mode":config["mode"],"settings":config,"supported":{k:route_kind(v["steps"]) for k,v in routes(db,owner).items()},"advice":advice,"active_version":active["version"] if active else None,"capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
+        from . import ace_memory_tasks
+        return {"memory_tasks":ace_memory_tasks.view(db,owner),"system_route":system_route,"command_runs":command_runs,"command_recent":command_recent,"mode":config["mode"],"settings":config,"supported":{k:route_kind(v["steps"]) for k,v in routes(db,owner).items()},"advice":advice,"active_version":active["version"] if active else None,"capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
                 "shared_policy":shared_policy.configured(db) is not None,"private_sample_count":sum(r["route"] is not None for r in labels),"sample_count":sum(r["route"] is not None for r in training_labels),"samples":[{k:r[k] for k in ("turn","prompt","revision","route","route_revision","origin","created")} for r in labels[:30]],
                 "versions":versions,"predictions":predictions}
 
