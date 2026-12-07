@@ -153,7 +153,10 @@ class LocalAccounts:
     def change(self,env,old,new):
         old=password(old,new=False);new=password(new);row=self.session(env)
         if not row:raise PermissionError("请重新登录")
-        with self.store.transaction(write=False) as db:
+        with self.store.transaction() as db:
+            now=time.time()
+            if not self._charge(db,"global",40,60,now) or not self._charge(db,row["id"],8,900,now):
+                raise PermissionError("尝试次数过多，请稍后再试")
             record=db.execute("SELECT * FROM rebuild_local_accounts WHERE id=?",(row["id"],)).fetchone()
         if not record or record["revision"]!=row["revision"] or not hmac.compare_digest(
             derive(old,record["salt"],record["iterations"]),record["verifier"]):
@@ -197,11 +200,11 @@ def mount(existing,native,accounts,access_principal,access_origin,local_origin):
     access_host=origin_host(access_origin);local_host=origin_host(local_origin)
     if access_host==local_host:raise ValueError("independent native login origin required")
     login=page("Synora · 账号登录",
-        '<p>使用管理员分配的账号和密码。</p><form id="login">'+field("username","账号",auto="username")+field("password","密码","password","current-password")+'<button>登录</button></form><a href="'+html.escape(access_origin,quote=True)+'/">邮箱登录</a>',
+        '<p>使用管理员分配的账号和密码。</p><form method="post" id="login">'+field("username","账号",auto="username")+field("password","密码","password","current-password")+'<button>登录</button></form><a href="'+html.escape(access_origin,quote=True)+'/">邮箱登录</a>',
         "bind('login',async d=>{await post('/api/account/login',d);location.replace('/');});")
-    account=page("我的账号",'<a href="/">返回聊天</a><form id="change">'+field("old","当前密码","password","current-password")+field("new","新密码（至少12字符）","password","new-password")+'<button>修改密码</button></form><form id="logout"><button>退出登录</button></form>',
+    account=page("我的账号",'<a href="/">返回聊天</a><form method="post" id="change">'+field("old","当前密码","password","current-password")+field("new","新密码（至少12字符）","password","new-password")+'<button>修改密码</button></form><form method="post" id="logout"><button>退出登录</button></form>',
         "bind('change',async d=>{await post('/api/account/change',d);location.replace('/login');});bind('logout',async()=>{await post('/api/account/logout',{});location.replace('/login');});")
-    admin=page("账号密码管理",'<a href="/admin">返回后台</a><p>创建普通账号，不需要邮箱。初始密码请私下交给朋友；密码不可查看，只能重置。</p><form id="create">'+field("username","账号")+field("password","初始密码（至少12字符）","password","new-password")+'<button>创建账号</button></form><hr><h2>已有账号</h2><ul id="list"></ul><form id="reset">'+field("resetname","要重置的账号")+field("resetpassword","新密码（至少12字符）","password","new-password")+'<button>重置密码</button></form><p>密码重置后原会话失效。</p><a href="'+html.escape(local_origin,quote=True)+'/login">朋友密码登录入口</a>',
+    admin=page("账号密码管理",'<a href="/admin">返回后台</a><p>创建普通账号，不需要邮箱。初始密码请私下交给朋友；密码不可查看，只能重置。</p><form method="post" id="create">'+field("username","账号")+field("password","初始密码（至少12字符）","password","new-password")+'<button>创建账号</button></form><hr><h2>已有账号</h2><ul id="list"></ul><form method="post" id="reset">'+field("resetname","要重置的账号")+field("resetpassword","新密码（至少12字符）","password","new-password")+'<button>重置密码</button></form><p>密码重置后原会话失效。</p><a href="'+html.escape(local_origin,quote=True)+'/login">朋友密码登录入口</a>',
         "async function refresh(){let r=await fetch('/api/admin/accounts');let d=await r.json();if(!r.ok)throw Error(d.error||'请求失败');let list=document.getElementById('list');list.replaceChildren();for(let a of d.accounts){let li=document.createElement('li');li.textContent=a.username;list.append(li);}}refresh().catch(e=>status.textContent=e.message);bind('create',async(d,f)=>{await post('/api/admin/accounts',{action:'create',...d});status.textContent='账号已创建';f.reset();await refresh();});bind('reset',async(d,f)=>{await post('/api/admin/accounts',{action:'reset',username:d.resetname,password:d.resetpassword});status.textContent='密码已重置';f.reset();});")
     def request(env,expected):
         if env.get("HTTP_ORIGIN")!=expected:raise PermissionError("请求来源不正确")
