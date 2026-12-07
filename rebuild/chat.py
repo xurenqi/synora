@@ -16,7 +16,7 @@ from pathlib import Path
 from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
 from synora.runtime import Runtime, CompatibleProvider
-from .layers import Layers, selection_message, DEFAULT_L0, history_limit
+from .layers import Layers, selection_message, auxiliary_message, DEFAULT_L0, history_limit
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment, fflogs_commands
@@ -416,7 +416,8 @@ class Chat:
                         logging.getLogger(__name__).warning("ACO memory roll skipped: %s",type(exc).__name__)
                     finally:
                         db.execute("RELEASE ace_memory_roll")
-                plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider)
+                auxiliary=feedback.auxiliary_context(db,owner,session,sampled_at,selector) if self.independent_environment and provider==mt.PROVIDER else None
+                plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary)
                 messages=plan.messages
                 visible=plan.retained_turns
                 history_scope={"total_completed_turns":total,"visible_turns":visible,
@@ -440,6 +441,8 @@ class Chat:
                 inferred=[{"provider":n["provider"],**n["internal_state"]} for n in perspectives if "internal_state" in n]
                 if inferred:
                     evidence["inferred_snapshot"]=inferred
+                if auxiliary is not None and auxiliary_message(auxiliary) in messages:
+                    evidence["auxiliary_context_snapshot"]=auxiliary
                 if selected is not None and selection_message(selected) in messages:
                     evidence["selected_context_snapshot"]=selected
                 if remembered is not None and (self.independent_environment or recall.context(remembered) in messages):
