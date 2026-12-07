@@ -338,6 +338,10 @@ async def classify(runtime, event, prompt, draft, recent, *, final=False, owner=
     except Exception:
         return fmt.Parts("ambiguous")
 
+def _task_reply(reply):
+    from . import ace_memory_tasks
+    return ace_memory_tasks.clean_reply(reply)
+
 async def _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,*,selector,prompts):
     signal=fmt.control_signal(first.text)
     if not signal:return None
@@ -355,7 +359,7 @@ async def _control_reply(runtime,owner,event,provider,messages,prompt,tools,firs
     return answer,True
 
 async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, selector=cp.DEFAULT_PROVIDER, prompts=None, first=None):
-    if first is None: first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
+    if first is None: first=_task_reply(await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
     controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
     if controlled is not None:return controlled
     parts=fmt.inspect(first.text,packet)
@@ -381,7 +385,7 @@ async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, 
     # No internal output is delivered. The original user turn stays last.
     final_messages=_context_messages(messages,{"lookup":context})
     try:
-        final=await model_runtime(runtime,provider,limit=2048,timeout=25).respond(provider,final_messages,event_seq=event,slot="rebuild-chat-final")
+        final=_task_reply(await model_runtime(runtime,provider,limit=2048,timeout=25).respond(provider,final_messages,event_seq=event,slot="rebuild-chat-final"))
         output=final_text(final.text)
         if output is None and not fmt.explicit_signal(final.text) and final.text.strip():
             classified=await classify(runtime,event,prompt,final.text,recent,final=True,owner=owner,selector=selector,prompts=prompts)
@@ -563,7 +567,8 @@ def _context_messages(messages,context,*,final=False,preflight=False):
         heading+=" 当前检索日期："+str(lookup.get("as_of","未知"))+"。来源发布日期、网页更新时间和事件日期不同。若 freshness_status 为 unverified，明确说明未查到可确认的近期资料，不得把旧闻称为最新；即使来源日期较新，也必须核对实际事件时间。"
     if "review_draft" in data:
         heading+="附初答供独立复核，不把初答当作事实；根据原问题和资料重新回答。"
-    return [*messages[:-1],{"role":"user","content":heading+"\n"+json.dumps(data,ensure_ascii=False)},messages[-1]]
+    from . import ace_memory_tasks
+    return [*messages[:-1],{"role":"user","content":heading+"\n"+ace_memory_tasks.isolate(json.dumps(data,ensure_ascii=False))[0]},messages[-1]]
 
 def _direct_public(text):
     # Ordinary language is ordinary language: do not treat lookup keywords as
@@ -580,7 +585,7 @@ async def _regenerate(runtime,owner,event,provider,messages,prompt,context,selec
     try:
         reply=await model_runtime(runtime,provider,limit=2048,timeout=25).respond(
             provider,_context_messages(messages,context,final=True),event_seq=event,slot="rebuild-chat-final")
-        output=_direct_public(reply.text)
+        output=_direct_public(_task_reply(reply).text)
         if output is not None: return output
         return "我暂时没能确认。"
     except Exception:
@@ -591,7 +596,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
     if kind=="legacy":
         return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts)
     if kind=="direct":
-        first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
+        first=_task_reply(await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
         controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
         if controlled is not None:return controlled
         output=_direct_public(first.text)
@@ -645,12 +650,12 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         except Exception:
             _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"evidence_unavailable"})
             combined={"lookup":FAIL,"history_scope":(known_context or {}).get("history_scope")}
-        first=await runtime.respond(provider,_context_messages(messages,combined,final=True,preflight=True),event_seq=event,slot="rebuild-chat")
+        first=_task_reply(await runtime.respond(provider,_context_messages(messages,combined,final=True,preflight=True),event_seq=event,slot="rebuild-chat"))
         # Ordinary preflight stays at two model calls; optional bounded
         # history exploration preserves all evidence and generates only once.
         return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or history is not None or clock is not None or public_web is not None or direct is not None)
     if kind=="postjudge":
-        first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
+        first=_task_reply(await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
         controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
         if controlled is not None:return controlled
         try:
