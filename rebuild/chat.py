@@ -244,9 +244,17 @@ class Chat:
                 result.append(item)
             return result
 
-    def send(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False):
-        with self.store.transaction(write=False) as db:
-            self._owner(db,owner,session)
+    def send(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False):
+        if type(new_session) is not bool:
+            raise ValueError("invalid new session flag")
+        if new_session:
+            # Stable client request ID doubles as the new session ID, so retry
+            # can never create a second session. No DB write until validation.
+            if not owner or session!=request_id or reply_to is not None:
+                raise ValueError("invalid first message")
+        else:
+            with self.store.transaction(write=False) as db:
+                self._owner(db,owner,session)
         lock=self._session_lock(session)
         try:
             lock.acquire()
@@ -254,8 +262,9 @@ class Chat:
             raise Conflict("conversation has a live turn") from None
         try:
             with self.store.transaction() as db:
-                self._recover_pending(db,owner,session)
-            return self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed)
+                if not new_session or db.execute("SELECT 1 FROM rebuild_sessions WHERE id=?",(session,)).fetchone():
+                    self._recover_pending(db,owner,session)
+            return self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session)
         finally:
             lock.release()
 
@@ -344,7 +353,7 @@ class Chat:
             # A cognitive error must not invalidate a committed chat reply.
             logging.getLogger(__name__).warning("automatic feedback skipped: %s",type(exc).__name__)
 
-    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False):
+    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False):
         from .web_lookup import TOOL as WEB_TOOL
         from .direct_web import NAMES as DIRECT_WEB_TOOLS
         if type(web_allowed) is not bool:
@@ -364,6 +373,17 @@ class Chat:
             raise ValueError("invalid message")
         command=ace.recognize_command(prompt)
         with self.store.transaction() as db:
+            if new_session:
+                existing=db.execute("SELECT 1 FROM rebuild_sessions WHERE id=?",(session,)).fetchone()
+                if existing:
+                    self._owner(db,owner,session)
+                    if not db.execute("SELECT 1 FROM rebuild_turns WHERE id=? AND session=?",(request_id,session)).fetchone():
+                        raise Conflict("first message already assigned")
+                else:
+                    # Session and first pending turn commit in the SAME transaction.
+                    title=" ".join(prompt.split())
+                    title=title if len(title)<=24 else title[:23]+"…"
+                    db.execute("INSERT INTO rebuild_sessions VALUES(?,?,?,?)",(session,owner,title,time.time()))
             self._owner(db,owner,session)
             old=db.execute("SELECT * FROM rebuild_turns WHERE id=?",(request_id,)).fetchone()
             if old:
@@ -711,7 +731,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                         return response("403 Forbidden",{"error":"普通用户仅可使用 DeepSeek"})
                     if settings is not None:
                         chat.configure(settings.providers())
-                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False)))
+                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False),new_session=body.get("new_session",False)))
             return response("404 Not Found",{"error":"not found"})
         except PermissionError:
             return response("403 Forbidden",{"error":"operation not permitted"})
