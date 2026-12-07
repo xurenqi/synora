@@ -25,6 +25,7 @@ def public_text(text):
     return fmt.inspect(text,packet).mode=="plain"
 
 def final_text(text):
+    if fmt.control_signal(text): return "我不知道。"
     parts=fmt.inspect(text,packet)
     if parts.mode=="plain":
         return parts.reply
@@ -337,8 +338,27 @@ async def classify(runtime, event, prompt, draft, recent, *, final=False, owner=
     except Exception:
         return fmt.Parts("ambiguous")
 
+async def _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,*,selector,prompts):
+    signal=fmt.control_signal(first.text)
+    if not signal:return None
+    _diagnostic(runtime.store,owner,event,"rebuild.cognition.control",{"signal":signal})
+    if signal=="unknown":return "我不知道。",True
+    # A marker carries no tool parameters or authorization. Reuse the existing
+    # scoped planner once, with only tools already permitted for this turn.
+    if selector not in runtime.providers or selector==provider:return "我不知道。",True
+    context=FAIL
+    try:
+        context=await resolve(runtime,owner,event,prompt,"我需要回忆与本轮问题有关的历史资料。",tools,_recent(messages),selector=selector,prompts=prompts)
+    except Exception:
+        pass
+    if context==FAIL:return "我不知道。",True
+    answer=await _regenerate(runtime,owner,event,provider,messages,prompt,{"lookup":context},selector,prompts)
+    return answer,True
+
 async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, selector=cp.DEFAULT_PROVIDER, prompts=None, first=None):
     if first is None: first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
+    controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
+    if controlled is not None:return controlled
     parts=fmt.inspect(first.text,packet)
     if parts.mode=="plain":
         return first.text,False
@@ -550,6 +570,7 @@ def _direct_public(text):
     # Ordinary language is ordinary language: do not treat lookup keywords as
     # an implicit request. Explicit internal envelopes still need parsing.
     if not isinstance(text,str) or not text.strip() or len(text)>16000: return None
+    if fmt.control_signal(text): return "我不知道。"
     if not fmt.explicit_signal(text): return text
     parts=fmt.inspect(text,packet)
     if parts.mode=="structured" and not parts.need and parts.reply and not fmt.explicit_signal(parts.reply):
@@ -572,6 +593,8 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts)
     if kind=="direct":
         first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
+        controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
+        if controlled is not None:return controlled
         output=_direct_public(first.text)
         if output is not None: return output,False
         # Explicit internal envelope is never shown; reuse the already billed
@@ -629,6 +652,8 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or history is not None or clock is not None or public_web is not None or direct is not None)
     if kind=="postjudge":
         first=await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat")
+        controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
+        if controlled is not None:return controlled
         try:
             p=judgment_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,_messages(
                 cp.text(prompts,"judge"),{"user_message":prompt,"recent_context":messages[:-1],
