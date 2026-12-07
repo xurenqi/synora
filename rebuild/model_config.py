@@ -11,7 +11,7 @@ from synora.runtime import CompatibleProvider, NoRedirect, Reply
 
 
 def dialogue_sampling(name):
-    return {"temperature": 0.85, "thinking": "disabled"} if name == "DeepSeek" else {}
+    return {"temperature": 0.5, "thinking": "disabled"} if name == "DeepSeek" else {}
 
 
 class KeyProvider(CompatibleProvider):
