@@ -28,10 +28,26 @@ class FFLogsCommandTests(unittest.TestCase):
             self.assertEqual(ff.parse(command),expected)
         self.assertEqual(ff.parse("#fflogs 于橘 梦雨宝境 绝本")["name"],"于橘")
         self.assertEqual(ff.parse("#fflogs 于橘 梦雨宝境 绝本")["mode"],"绝本")
-        self.assertEqual(ff.parse("#fflogs 白银乡 梦雨宝境")["name"],"梦雨宝境")
+        self.assertTrue(ff.parse("#fflogs 白银乡 梦雨宝境")["world_ambiguous"])
         self.assertEqual(ff.parse("#fflogs 白银乡 梦羽宝境")["error"],"usage")
-        self.assertEqual(ff.parse("#fflogs 未知新服 测试角色")["server"],"未知新服")
+        self.assertTrue(ff.parse("#fflogs 未知新服 测试角色")["world_ambiguous"])
         self.assertEqual(ff.parse('/fflogs "Test Character" Typhon region=JP')["server"],"Typhon")
+
+    def test_short_world_and_ambiguous_fields(self):
+        expected=ff.parse("#fflogs 梦羽宝境 于橘")
+        for cmd in ("#ff 梦 于橘","#ff 于橘 梦","#fflogs 梦雨宝宝 于橘","#ff 于橘 梦雨宝宝","#FF 梦羽 于橘","#fflgos 梦雨宝宝 于橘"):
+            self.assertEqual(ff.parse(cmd),expected,cmd)
+        for cmd in ("#ff 梦 白银","#ff 梦羽宝境 梦雨宝宝","#ff 白 于橘","#ff 不存在 于橘"):
+            parsed=ff.parse(cmd)
+            self.assertTrue(parsed["world_ambiguous"],cmd)
+            self.assertIn("请填写完整",ff.answer(parsed,{"status":"usage"}))
+        self.assertIsNone(ff.parse("ff 梦 于橘"))
+        with tempfile.TemporaryDirectory() as root:
+            chat=Chat(root,[Recorder("DeepSeek",[],[])],independent_environment=True)
+            sid=chat.create("owner")
+            with patch.object(ff,"fetch",side_effect=AssertionError("ambiguous request must not query API")):
+                result=chat.send("owner",sid,tid(),"DeepSeek","#ff 梦 白银")
+            self.assertIn("请填写完整",result["answer"])
 
     def test_fuzzy_command_prefix_uses_same_matcher(self):
         expected=ff.parse("#fflogs 白银乡 测试角色")
