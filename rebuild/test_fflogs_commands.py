@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from rebuild import fflogs_commands as ff, observe
+from rebuild import fflogs_commands as ff, observe, ace
 from rebuild.chat import Chat
 from rebuild.test_ace_dispatch import Recorder,tid
 
@@ -121,11 +121,26 @@ class FFLogsCommandTests(unittest.TestCase):
                 again=chat.send(owner,session,turn,"DeepSeek",text,web_allowed=True)
                 self.assertEqual(first,again)
                 api.assert_called_once()
-                denied=chat.send(owner,session,tid(),"DeepSeek",text,web_allowed=False)
-                self.assertIn("打开联网",denied["answer"])
-                self.assertEqual(api.call_count,1)
+                turn2=tid()
+                ace.save_settings(chat.store,owner,"manual","C",False)
+                direct=chat.send(owner,session,turn2,"DeepSeek",text,web_allowed=False)
+                self.assertIn("0 次模型调用",direct["answer"])
+                self.assertEqual(api.call_count,2)
+                decision=observe.snapshot(chat,owner,session,turn2)["ace_dispatch"]
+                self.assertEqual((decision["route"],decision["kind"],decision["reason"]),("D","direct_tool","explicit_command"))
+                view=ace.view(chat.store,owner)
+                self.assertEqual(view["system_route"]["route"],"D")
+                self.assertEqual(view["command_runs"][0]["count"],2)
+                self.assertEqual(view["predictions"],[])
+                self.assertEqual(len(view["command_recent"]),2)
+                ace.save_route(chat.store,owner,"D","existing route",["dialogue"],0)
+                turn3=tid()
+                chat.send(owner,session,turn3,"DeepSeek",text,web_allowed=False)
+                self.assertEqual(observe.snapshot(chat,owner,session,turn3)["ace_dispatch"]["route"],"D_tool")
+                self.assertEqual(ace.view(chat.store,owner)["routes"]["D"]["name"],"existing route")
             self.assertEqual(log,[])
             snap=observe.snapshot(chat,owner,session,turn)
+            self.assertEqual(snap["ace_dispatch"]["route"],"D")
             self.assertEqual(snap["provider"],"FF Logs")
             self.assertEqual(snap["call_count"],0)
             self.assertEqual(snap["usage"]["total_tokens"],0)
