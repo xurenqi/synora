@@ -20,6 +20,15 @@ class FFLogsCommandTests(unittest.TestCase):
         for text in ("请查询 fflogs","logs are useful","fflogsapi","你好吗"):
             self.assertIsNone(ff.parse(text))
 
+    def test_fuzzy_command_prefix_uses_same_matcher(self):
+        expected=ff.parse("#fflogs 白银乡 测试角色")
+        for cmd in ("#fflog","#fflgos","＃FFLOG","#fllogs"):
+            self.assertEqual(ff.parse(cmd+" 白银乡 测试角色"),expected)
+        self.assertEqual(ff.parse("/fflog 测试角色 白银乡"),expected)
+        for text in ("fflog 白银乡 测试角色","#weather 白银乡 测试角色","我想了解fflgos","#abc 白银乡 测试角色"):
+            self.assertIsNone(ff.parse(text))
+        self.assertEqual(ff.parse("#fflog 白银乡 https://example.org")["error"],"usage")
+
     def test_projection_hidden_and_missing(self):
         self.assertEqual(ff.project({"hidden":True,"z0":{"rankings":[{"encounter":{"name":"private"}}]}},(73,)),{"status":"hidden"})
         self.assertEqual(ff.project(None,(73,)),{"status":"not_found"})
