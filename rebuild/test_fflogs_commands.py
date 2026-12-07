@@ -20,6 +20,19 @@ class FFLogsCommandTests(unittest.TestCase):
         for text in ("请查询 fflogs","logs are useful","fflogsapi","你好吗"):
             self.assertIsNone(ff.parse(text))
 
+    def test_cn_server_order_and_typo(self):
+        expected=ff.parse("#fflogs 梦羽宝境 测试角色")
+        self.assertEqual(expected["server"],"梦羽宝境")
+        self.assertEqual(expected["name"],"测试角色")
+        for command in ("#fflogs 测试角色 梦羽宝境","#fflogs 测试角色 梦雨宝境","#fflogs 梦雨宝境 测试角色","#fflgos 测试角色 梦雨宝境","/fflogs 梦羽宝境 测试角色","/fflogs 测试角色 梦雨宝境"):
+            self.assertEqual(ff.parse(command),expected)
+        self.assertEqual(ff.parse("#fflogs 于橘 梦雨宝境 绝本")["name"],"于橘")
+        self.assertEqual(ff.parse("#fflogs 于橘 梦雨宝境 绝本")["mode"],"绝本")
+        self.assertEqual(ff.parse("#fflogs 白银乡 梦雨宝境")["name"],"梦雨宝境")
+        self.assertEqual(ff.parse("#fflogs 白银乡 梦羽宝境")["error"],"usage")
+        self.assertEqual(ff.parse("#fflogs 未知新服 测试角色")["server"],"未知新服")
+        self.assertEqual(ff.parse('/fflogs "Test Character" Typhon region=JP')["server"],"Typhon")
+
     def test_fuzzy_command_prefix_uses_same_matcher(self):
         expected=ff.parse("#fflogs 白银乡 测试角色")
         for cmd in ("#fflog","#fflgos","＃FFLOG","#fllogs"):
