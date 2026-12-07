@@ -126,6 +126,26 @@ def perspectives(db, owner):
     return list(latest_by_provider.values())
 
 
+def auxiliary_context(db, owner, session, now, selector=SELECTOR):
+    """One recent interpretation from this session, not a fact or instruction."""
+    row=db.execute("""SELECT c.provider,c.status,c.result,c.created,t.id AS turn,t.created AS source_created
+        FROM model_calls c JOIN rebuild_turns t ON t.event=c.event_seq
+        JOIN rebuild_sessions s ON s.id=t.session
+        WHERE s.owner=? AND s.id=? AND NOT EXISTS (SELECT 1 FROM rebuild_session_options so WHERE so.session=s.id AND so.deleted_at IS NOT NULL)
+        AND t.state='done' AND c.slot=? AND c.provider=?
+        ORDER BY c.event_seq DESC,c.created DESC LIMIT 1""",(owner,session,SLOT,selector)).fetchone()
+    if row is None or not 0 <= now-row["source_created"] <= 3600:
+        return None
+    note=_note(row)
+    if not note:
+        return None
+    body=note["body"]
+    # Obvious self-identification errors must not become dialogue identity.
+    if re.search(r"(?i)我(?:是|叫|的名字是)\s*(?:通义千问|千问|qwen|deepseek|深度求索)",body):
+        return None
+    return {"body":body,"turn":note["turn"],"created":row["source_created"]}
+
+
 def selected_context(db, owner, now, selector=SELECTOR):
     """Only an explicit, recent selection by Qwen reaches dialogue.
 
