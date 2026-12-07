@@ -471,7 +471,17 @@ def view(store,owner):
             ORDER BY t.event DESC LIMIT 20""",(owner,owner))}
         for p in predictions: p["dispatch"]=dispatches.get(p["turn"])
         config=settings(db,owner)
-        return {"mode":config["mode"],"settings":config,"supported":{k:route_kind(v["steps"]) for k,v in routes(db,owner).items()},"advice":advice,"active_version":active["version"] if active else None,"capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
+        system_route=command_route(routes(db,owner))
+        command_runs=[dict(r) for r in db.execute("""SELECT json_extract(d.decision,'$.tool') AS tool, count(*) AS count,
+            sum(CASE WHEN t.state='done' THEN 1 ELSE 0 END) AS completed,
+            coalesce(sum(json_extract(e.payload,'$.elapsed_ms')),0) AS elapsed_ms
+            FROM rebuild_ace_dispatch d JOIN rebuild_turns t ON t.id=d.turn
+            JOIN rebuild_sessions s ON s.id=t.session LEFT JOIN rebuild_session_options o ON o.session=s.id
+            LEFT JOIN events e ON e.topic='rebuild.cognition.lookup.finished' AND e.owner=s.owner AND json_extract(e.payload,'$.chat_event')=t.event
+            WHERE d.owner=? AND s.owner=? AND o.deleted_at IS NULL AND json_extract(d.decision,'$.kind')='direct_tool'
+            GROUP BY json_extract(d.decision,'$.tool')""",(owner,owner))]
+        command_recent=[{"turn":k,"dispatch":v} for k,v in dispatches.items() if v.get("kind")=="direct_tool"]
+        return {"system_route":system_route,"command_runs":command_runs,"command_recent":command_recent,"mode":config["mode"],"settings":config,"supported":{k:route_kind(v["steps"]) for k,v in routes(db,owner).items()},"advice":advice,"active_version":active["version"] if active else None,"capabilities":CAPABILITIES,"routes":routes(db,owner),"calls":calls,
                 "shared_policy":shared_policy.configured(db) is not None,"private_sample_count":sum(r["route"] is not None for r in labels),"sample_count":sum(r["route"] is not None for r in training_labels),"samples":[{k:r[k] for k in ("turn","prompt","revision","route","route_revision","origin","created")} for r in labels[:30]],
                 "versions":versions,"predictions":predictions}
 
@@ -557,9 +567,31 @@ def save_settings(store,owner,mode,forced,auto_train):
         db.execute("INSERT INTO rebuild_ace_settings VALUES(?,?,?,?) ON CONFLICT(owner) DO UPDATE SET mode=excluded.mode,forced=excluded.forced,auto_train=excluded.auto_train",(owner,mode,forced,int(auto_train)))
         return settings(db,owner)
 
-def choose_dispatch(db,owner,turn,prediction,*,cognition_available,web_allowed=False):
+def command_route(catalogue):
+    # Preserve an operator's existing custom D route and trained parameters.
+    key="D"
+    if key in catalogue:
+        key="D_tool"
+        n=2
+        while key in catalogue:
+            key="D_tool"+str(n)
+            n+=1
+    return {"route":key,"name":"指令直接调用","steps":["tool"],"kind":"direct_tool"}
+
+def recognize_command(prompt):
+    from . import fflogs_commands
+    args=fflogs_commands.parse(prompt)
+    return {"tool":"fflogs","args":args} if args is not None else None
+
+def choose_dispatch(db,owner,turn,prediction,*,cognition_available,web_allowed=False,direct_tool=None):
     cfg=settings(db,owner)
     catalogue=routes(db,owner)
+    if direct_tool is not None:
+        if direct_tool!="fflogs":raise ValueError("unknown direct command")
+        route=command_route(catalogue)
+        decision={"mode":cfg["mode"],"route":route["route"],"kind":"direct_tool","reason":"explicit_command","version":None,"scores":{},"revision":0,"steps":route["steps"],"tool":direct_tool}
+        db.execute("INSERT OR IGNORE INTO rebuild_ace_dispatch VALUES(?,?,?)",(owner,turn,json.dumps(decision)))
+        return decision
     p=prediction["scores"]
     chosen=None; reason="shadow"
     if cfg["mode"]=="manual":
