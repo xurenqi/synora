@@ -9,7 +9,7 @@ import re
 import time
 from synora.context_budget import plan_context
 from synora.store import Conflict, encode
-from . import feedback, recall, longterm, cognitive_prompts as cp
+from . import feedback, recall, longterm, ace_memory_tasks as mt, cognitive_prompts as cp
 from .state_space import context as state_context
 
 LAYERS = ("L0", "L1", "L2")
@@ -132,7 +132,7 @@ class Layers:
             self.store._event(db,"rebuild.layer.changed",{"layer":layer,"revision":revision+1},owner)
             return {"body":body,"revision":revision+1}
 
-    def assemble(self, db, owner, recent, prompt, state=None, perspectives=None, remembered=None, selected=None):
+    def assemble(self, db, owner, recent, prompt, state=None, perspectives=None, remembered=None, selected=None, *, task_provider=None):
         """Use the same database snapshot as the caller's history query."""
         layers = self._read(db, owner)
         prefix = [{"role": "system", "content": name + "\n" + layers[name]["body"]}
@@ -140,14 +140,14 @@ class Layers:
         first_person = bool(state is not None and state.get("engine"))
         if first_person:
             prefix.insert(0, {"role":"system","content":
-                self.base(db,owner)["body"] + "\n\n" + COGNITION_PROTOCOL})
+                self.base(db,owner)["body"] + "\n\n" + COGNITION_PROTOCOL + (mt.PROTOCOL if task_provider==mt.PROVIDER else "")})
             for item in prefix[1:]:
                 item["content"] = ("我的基本认知：" if item["content"].startswith("L0\n") else "我的身份背景：")+"\n"+item["content"]
         # A drawing-format hint is added only for relevant user requests and
         # is included in the ordinary context budget. No extra model call.
         if re.search(r"(?i)\bsvg\b|矢量图|流程图|电路图|示意图|结构图|架构图",prompt):
             prefix.append({"role":"system","content":"若用户明确要求绘制图形，可直接输出一个完整的 svg Markdown 代码块（围栏使用 svg 标签），包含 <svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 640 400\">。使用静态形状、路径、文字和渐变，属性直接写在元素上；不要使用 XML 声明、DOCTYPE、style、script、foreignObject、外部图片或链接。代码完整且尽量简洁，前端可直接预览。纯知识问答无需生成图形。"})
-        context = []
+        context = mt.context(db,owner) if first_person and task_provider==mt.PROVIDER else []
         tail = []
         if layers["L2"]["body"] and not first_person:
             context.append({"role": "user", "content":
@@ -185,13 +185,16 @@ class Layers:
             item = state_context(state)
             if item is not None:
                 tail.append(item)
+        # Stored materials are data, not active control syntax. Keep system protocol intact.
+        context=[{**m,"content":mt.isolate(m["content"])[0]} for m in context]
+        tail=[{**m,"content":mt.isolate(m["content"])[0]} for m in tail]
         plan = plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
                             prompt=prompt, budget=BUDGET, history_batch=HISTORY_BATCH)
         if first_person:
             durable=longterm.selected(db,owner)
             if durable:
                 try:
-                    plan=plan_context(prefix=prefix,context=context+[longterm.message(durable)],recent=recent,tail=tail,prompt=prompt,budget=BUDGET, history_batch=HISTORY_BATCH)
+                    plan=plan_context(prefix=prefix,context=context+[{**longterm.message(durable),"content":mt.isolate(longterm.message(durable)["content"])[0]}],recent=recent,tail=tail,prompt=prompt,budget=BUDGET, history_batch=HISTORY_BATCH)
                 except ValueError:
                     pass  # Optional memory must never block a valid chat.
         item = None if first_person else recall.context(remembered)
