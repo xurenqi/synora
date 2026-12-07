@@ -57,6 +57,11 @@ def isolate(text):
         if (any(c in candidate for c in "</>") or normalized.strip()==candidate.strip()) and fmt.keyword_similarity(candidate,"<RECALL/>")>=fmt.KEYWORD_THRESHOLD:
             hit=True
             chunks.append((m.start(),m.end()))
+    # Partial write tags are inert even if the model could complete them.
+    for m in re.finditer(r"[<＜]\s*[/／]?\s*([A-Za-zＡ-Ｚａ-ｚ]{2,12})(?=\s|[/／>＞]|$)(?:[ \t]+(?:L[0123]|TEMP|NEEDS)\b[^<>＜＞\n]{0,100})?",text,re.I):
+        word=unicodedata.normalize("NFKC",m[1])
+        if op_of(word) and (m.end()==len(text) or text[m.end()] not in ">＞"):
+            chunks.append((m.start(),m.end()));hit=True
     if not chunks:return text,False
     out=[];cursor=0
     for start,end in sorted(chunks):
@@ -89,7 +94,8 @@ def parse(text):
         if any(op_of(m[2]) for m in _TAG.finditer(n)):
             public.append(isolate(line)[0]);continue
         public.append(line)
-    return "".join(public).strip(),tasks
+    result="".join(public)
+    return (text if result==text else result.strip()),tasks
 
 def clean_reply(reply):
     from dataclasses import replace
@@ -128,6 +134,9 @@ def capture(db,store,owner,session,turn,event,provider,blocked):
             (owner,session,turn,event,i,mid,t["op"],t["layer"],t["target"],t["body"],"rejected" if reason else "pending",reason,time.time()))
         store._event(db,"rebuild.ace.memory.submitted",{"turn":turn,"id":mid,"layer":t["layer"],"op":t["op"],"status":"rejected" if reason else "pending"},owner)
 
+def l1_id(body):
+    return hashlib.sha256(re.sub(r"\s+","",body).casefold().encode()).hexdigest()[:32]
+
 def history_pair(db,owner,row):
     user=isolate(row["prompt"])[0]
     answer=isolate(row["answer"])[0]
@@ -137,7 +146,7 @@ def history_pair(db,owner,row):
     if tasks:
         answer+="\n【已提交认知任务，仅供回顾】\n"+"\n".join(
             "任务 "+r["id"]+" · "+{"ADD":"新增","REPLACE":"替换","DELETE":"删除"}[r["op"]]+" · "+r["layer"]+
-            (" · 目标 "+r["target"] if r["target"] else "")+" · "+r["body"] for r in tasks)
+            (" · 目标 "+r["target"] if r["target"] else " · 记录ID "+(l1_id(r["body"]) if r["layer"]=="L1" else r["id"]))+" · "+r["body"] for r in tasks)
     return user,answer
 
 def records(db,owner):
@@ -167,7 +176,7 @@ def _apply(db,store,owner,t):
         if layer=="L1":
             if len(active)>=longterm.MAX_ACTIVE:return "pending","capacity"
             # Preserve prior forgotten record tombstones and dedup semantics.
-            mid=hashlib.sha256(re.sub(r"\s+","",body).casefold().encode()).hexdigest()[:32]
+            mid=l1_id(body)
             if db.execute("SELECT 1 FROM rebuild_l1_entries WHERE owner=? AND id=?",(owner,mid)).fetchone():return "done","existing_record"
         else:mid=t["id"]
         rev=1;enabled=1
