@@ -77,6 +77,37 @@ class CognitionTests(unittest.TestCase):
                             self.assertEqual(item["quote"]["author"],"我")
 
 
+    def test_auxiliary_note_is_separate_session_scoped_and_budgeted(self):
+        from rebuild import feedback
+        import time
+        with tempfile.TemporaryDirectory() as root:
+            ds=Sequence("DeepSeek",*["好。"]*4)
+            q=Sequence("Qwen",json.dumps({"note":"此前讨论工作时间，可能希望聊兴趣。","chat_context":"","internal_state":{"properties":{"identity_anchor":"friend"},"body":"不应注入模拟状态"}},ensure_ascii=False))
+            chat=Chat(root,[ds,q],independent_environment=True)
+            owner="a";sid=chat.create(owner);other=chat.create(owner);foreign=chat.create("b")
+            for o in ("a","b"):ace.save_settings(chat.store,o,"manual","A",False)
+            tid=uuid.uuid4().hex
+            chat.send(owner,sid,tid,"DeepSeek","刚下班")
+            chat.reflect(owner,sid,tid,"Qwen")
+            chat.send(owner,sid,uuid.uuid4().hex,"DeepSeek","你叫什么")
+            req=ds.requests[-1]
+            self.assertEqual(req[-1],{"role":"user","content":"你叫什么"})
+            self.assertIn("【辅助理解｜自动认知整理】",req[-2]["content"])
+            self.assertIn("此前讨论工作时间",req[-2]["content"])
+            self.assertNotIn("不应注入模拟状态",req[-2]["content"])
+            self.assertIn("【L3历史对话结束】",req[-3]["content"])
+            self.assertEqual(req[-4],{"role":"assistant","content":"好。"})
+            self.assertIn("默认20字以内",req[1]["content"])
+            with chat.store.transaction(write=False) as db:
+                e=json.loads(db.execute("SELECT payload FROM events WHERE topic='rebuild.chat.requested' ORDER BY seq DESC LIMIT 1").fetchone()["payload"])
+                self.assertEqual(e["auxiliary_context_snapshot"]["turn"],tid)
+                self.assertIsNone(feedback.auxiliary_context(db,owner,sid,time.time()+3601))
+            chat.send(owner,other,uuid.uuid4().hex,"DeepSeek","早")
+            chat.send("b",foreign,uuid.uuid4().hex,"DeepSeek","早")
+            for req in ds.requests[-2:]:
+                self.assertFalse(any("此前讨论工作时间" in m["content"] for m in req))
+            self.assertEqual(len(q.requests),1)
+
     def test_preflight_fresh_evidence_replaces_prior_opinion_with_one_final_call(self):
         cases=[
             ({"context":"我没有实时时钟，无需查询。","need":"","time_lookup":{}},
