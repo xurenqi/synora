@@ -23,25 +23,38 @@ class Reply:
 
 class CompatibleProvider:
     """OpenAI-compatible endpoint configured by the operator, never by a model."""
-    def __init__(self, name, endpoint, model, key_env, *, max_tokens=None, timeout=90):
+    def __init__(self, name, endpoint, model, key_env, *, max_tokens=None, timeout=90, temperature=None, thinking=None):
         url = urlparse(endpoint)
         if url.scheme != "https" or not url.hostname or url.username or url.password or url.fragment:
             raise ValueError("provider requires an HTTPS endpoint")
         if max_tokens is not None and (type(max_tokens) is not int or not 1 <= max_tokens <= 32768):
             raise ValueError("invalid output token limit")
         self.name, self.endpoint, self.model, self.key_env = name, endpoint, model, key_env
+        if temperature is not None and (type(temperature) not in (int,float) or not 0 <= temperature <= 2):
+            raise ValueError("invalid temperature")
+        if thinking is not None and thinking not in ("enabled", "disabled"):
+            raise ValueError("invalid thinking mode")
         self.max_tokens = max_tokens
         self.timeout = timeout
+        self.temperature = temperature
+        self.thinking = thinking
 
     async def complete(self, messages):
         return await asyncio.to_thread(self._complete, messages)
 
-    def _complete(self, messages):
-        key = os.environ[self.key_env]
+    def _payload(self, messages):
         payload = {"model": self.model, "messages": messages, "stream": False}
         if self.max_tokens is not None:
             payload["max_tokens"] = self.max_tokens
-        req = Request(self.endpoint, data=json.dumps(payload).encode(), headers={"Authorization": "Bearer " + key,
+        if self.temperature is not None:
+            payload["temperature"] = self.temperature
+        if self.thinking is not None:
+            payload["thinking"] = {"type": self.thinking}
+        return payload
+
+    def _complete(self, messages):
+        key = os.environ[self.key_env]
+        req = Request(self.endpoint, data=json.dumps(self._payload(messages)).encode(), headers={"Authorization": "Bearer " + key,
                              "Content-Type": "application/json"}, method="POST")
         with build_opener(NoRedirect()).open(req, timeout=self.timeout) as response:
             raw = response.read(8_000_001)
