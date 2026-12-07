@@ -50,8 +50,8 @@ class DispatchTests(unittest.TestCase):
                 self.assertEqual(fmt.control_signal(value),"recall")
         for value in ("RECAL","I recall the story.","这里是 `<RECALL/>` 的示例","我不知道。"):
             self.assertIsNone(fmt.control_signal(value))
-        self.assertEqual(fmt.control_signal("<UNKNOWN/>"),"unknown")
-        self.assertEqual(fmt.control_signal("<RECALL/> <UNKNOWN/>"),"unknown")
+        self.assertIsNone(fmt.control_signal("<UNKNOWN/>"))
+        self.assertEqual(fmt.control_signal("<RECALL/> <UNKNOWN/>"),"recall")
         self.assertAlmostEqual(fmt.keyword_similarity("recall/","<RECALL/>"),7/9)
 
     def test_fuzzy_recall_once_and_no_selector_identity(self):
@@ -63,11 +63,12 @@ class DispatchTests(unittest.TestCase):
                 self.assertEqual(log,["dialogue-model","cognition-model","dialogue-model"])
                 self.assertEqual(len(q),1)
                 self.assertIn("<RECALL/>",ds[0][0]["content"])
+                self.assertNotIn("<UNKNOWN/>",ds[0][0]["content"])
                 self.assertNotIn("cognition-model","\n".join(m["content"] for request in ds for m in request))
+        answer,log,_,_,_=self.run_route("A",["这件事我暂时不清楚。"],[])
+        self.assertEqual((answer,log),("这件事我暂时不清楚。",["dialogue-model"]))
         answer,log,_,_,_=self.run_route("A",["<UNKNOWN/>"],[])
-        self.assertEqual((answer,log),("我不知道。",["dialogue-model"]))
-        answer,log,_,_,_=self.run_route("C",["<UNKNOWN/>"],[])
-        self.assertEqual((answer,log),("我不知道。",["dialogue-model"]))
+        self.assertEqual((answer,log),("<UNKNOWN/>",["dialogue-model"]))
         answer,log,_,_,_=self.run_route("B",["recall/"],['{"context":"","need":""}'])
         self.assertEqual((answer,log),("我不知道。",["cognition-model","dialogue-model"]))
 
