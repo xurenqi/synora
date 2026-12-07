@@ -8,6 +8,55 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
+
+# One bounded, deterministic edit-distance scorer for explicit command channels.
+KEYWORD_THRESHOLD=0.65
+
+def keyword_form(value):
+    return "".join(c for c in unicodedata.normalize("NFKC",value).casefold() if not c.isspace())
+
+def keyword_similarity(value,target):
+    if not isinstance(value,str) or not isinstance(target,str) or len(value)>64 or len(target)>64:
+        return 0.0
+    a,b=keyword_form(value),keyword_form(target)
+    if not a or not b: return 0.0
+    row=list(range(len(b)+1))
+    for i,ca in enumerate(a,1):
+        nxt=[i]
+        for j,cb in enumerate(b,1):
+            nxt.append(min(nxt[-1]+1,row[j]+1,row[j-1]+(ca!=cb)))
+        row=nxt
+    return 1-row[-1]/max(len(a),len(b))
+
+_CONTROL_TOKEN=re.compile(r"(?<![a-z0-9_])(?:<\s*)?[a-z]{4,12}(?:\s*/)?(?:\s*>)?(?![a-z0-9_])",re.I|re.ASCII)
+
+def control_signal(text):
+    """Inspect only model-authored control candidates, not user prompts.
+    Bare words must occupy a line; partial tag syntax can appear beside prose.
+    Never infer a tool name, arguments, or authorization from the signal.
+    """
+    if not isinstance(text,str) or not text.strip() or len(text)>16000:return None
+    s=unicodedata.normalize("NFKC",text)
+    found=set()
+    fenced=False
+    for line in s.splitlines():
+        if line.lstrip().startswith(("\x60\x60\x60","~~~")):
+            fenced=not fenced
+            continue
+        if fenced:continue
+        # Quoted inline code is ordinary discussion, not a control channel.
+        visible=re.sub(r"\x60[^\x60]*\x60","",line)
+        for m in _CONTROL_TOKEN.finditer(visible):
+            candidate=m.group()
+            if not any(c in candidate for c in "</>") and visible.strip()!=candidate.strip():continue
+            scores={k:keyword_similarity(candidate,t) for k,t in (("recall","<RECALL/>"),("unknown","<UNKNOWN/>"))}
+            best=max(scores,key=scores.get)
+            if scores[best]>=KEYWORD_THRESHOLD and list(scores.values()).count(scores[best])==1:
+                found.add(best)
+    # Ambiguous/conflicting control requests terminate rather than launch work.
+    return "unknown" if "unknown" in found else "recall" if "recall" in found else None
+
+
 ALIASES={
     "thought":("想法","我的想法","内部想法","内心想法","内部认知","思考","认知摘要","thought","thoughts","thinking","analysis"),
     "need":("认知需求","我的认知需求","愿望","我的愿望","信息需求","查询需求","need","wish","desire","request","information_need"),
