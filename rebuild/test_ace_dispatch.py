@@ -43,6 +43,34 @@ class DispatchTests(unittest.TestCase):
             self.assertEqual(len(log),snap["call_count"])
             return result["answer"],log,ds.requests,q.requests,snap
 
+    def test_shared_fuzzy_control_markers(self):
+        from rebuild import cognition_format as fmt
+        for value in ("<RECALL/>","recall/","<RECALL","RECALL","我需要想想 recall/","＜ＲＥＣＡＬＬ／＞"):
+            with self.subTest(value=value):
+                self.assertEqual(fmt.control_signal(value),"recall")
+        for value in ("RECAL","I recall the story.","这里是 `<RECALL/>` 的示例","我不知道。"):
+            self.assertIsNone(fmt.control_signal(value))
+        self.assertEqual(fmt.control_signal("<UNKNOWN/>"),"unknown")
+        self.assertEqual(fmt.control_signal("<RECALL/> <UNKNOWN/>"),"unknown")
+        self.assertAlmostEqual(fmt.keyword_similarity("recall/","<RECALL/>"),7/9)
+
+    def test_fuzzy_recall_once_and_no_selector_identity(self):
+        plan='{"allow":true,"tool":"session_history","args":{"order":"oldest","role":"user","query":""}}'
+        for final,expected in (("最终回答。","最终回答。"),("还要想想 recall/","我不知道。")):
+            with self.subTest(final=final):
+                answer,log,ds,q,snap=self.run_route("A",["我需要想想 recall/",final],[plan],"以前聊过什么？")
+                self.assertEqual(answer,expected)
+                self.assertEqual(log,["dialogue-model","cognition-model","dialogue-model"])
+                self.assertEqual(len(q),1)
+                self.assertIn("<RECALL/>",ds[0][0]["content"])
+                self.assertNotIn("cognition-model","\n".join(m["content"] for request in ds for m in request))
+        answer,log,_,_,_=self.run_route("A",["<UNKNOWN/>"],[])
+        self.assertEqual((answer,log),("我不知道。",["dialogue-model"]))
+        answer,log,_,_,_=self.run_route("C",["<UNKNOWN/>"],[])
+        self.assertEqual((answer,log),("我不知道。",["dialogue-model"]))
+        answer,log,_,_,_=self.run_route("B",["recall/"],['{"context":"","need":""}'])
+        self.assertEqual((answer,log),("我不知道。",["cognition-model","dialogue-model"]))
+
     def test_a_direct_natural_question(self):
         answer,log,_,_,snap=self.run_route("A",["我想知道你喜欢什么。"],[])
         self.assertEqual(answer,"我想知道你喜欢什么。")
