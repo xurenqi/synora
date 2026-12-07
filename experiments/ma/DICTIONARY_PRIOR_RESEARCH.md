@@ -1,0 +1,17 @@
+# T17 — Dictionary priors and observed episodes
+
+Actual isolated Python execution in this turn: source Git blob 74ccbbcc17ac82f753f93f1217e1cc99187f38e3. Run python experiments/ma/dictionary_prior.py. Read-only and empty-history checks passed. Earlier experiments were not rerun. No production edits, user data, model API, dependency changes, or deployment.
+
+Public reference: OpenHowNet https://github.com/thunlp/OpenHowNet, https://openhownet.thunlp.org/about_hownet. README reports 237,973 Chinese/English concepts or senses. Its repository software license is MIT; verify dictionary data distribution terms separately before importing or redistributing. No actual OpenHowNet dictionary was imported or trained in this experiment.
+
+Hand-authored six Chinese polysemous surface words, twelve senses, two unique surface forms and two context cues per sense. Randomly assign episode IDs and withhold one sense's episode entirely. Learn observed sense-to-episode counts, then query literal, dictionary-expanded, and context-gated retrieval. The literal baseline is intentionally exact only, not BM25 or a semantic encoder. Context cues and sense labels are supplied by the simulator. The dictionary explicitly maps aliases; success is prior transfer, not emergent language understanding or unseen compositional reasoning. Non-equivalent related words are not expanded by design. 200 seeds, 53 queries per seed, 10,600 queries per condition per strategy; 2,200 each seen/alias/context, 1,200 each ambiguous/conflict/related, 200 each unobserved/unknown. Five conditions reuse seeds and query templates; not independent natural-language datasets. Training observations are synthetic. Noise independently replaces a target ID with another observed episode ID at probability .2.
+
+At 3 observations per available sense, 20% noise:
+| Strategy | Alias hit/wrong/abstain | Context hit/wrong/abstain | Ambiguous wrong/abstain |
+|---|---|---|---|
+| Literal | 0/0/100% | 0/0/100% | 0/100% |
+| Flat | 90.14/1.05/8.82% | 32.77/25.45/41.77% | 61/39% |
+| Gated | 90.14/1.05/8.82% | 90.14/1.05/8.82% | 0/100% |
+Rounding may produce sums slightly different from 100%.
+
+Gated with a clean dictionary: one observation/no noise gives 100% alias/context hit; one observation/20% noise gives 77.95% hit, 22.05% wrong; eight observations/20% noise gives 99.77% hit, 0% wrong, .23% abstain. With a clean dictionary gated mode abstains on all five null types (ambiguous, conflicting, related, unobserved and unknown), partly by construction. The flat mode gets worse on ambiguity as count variations accumulate (80.83% ambiguous wrong at 8 observations). With a deliberately corrupted alias mapping for one sense in each pair, at three observations/20% noise, gated alias hit drops to 45.32%, wrong 42.05%, abstain 12.64%; wrong activation for withheld-sense queries reaches 45%. An empty history always returns no episode, but incorrect prior mapping can retrieve the wrong existing episode. Therefore separation of public knowledge and observed links alone does not guarantee grounding. Dictionary edges should be typed, retain provenance, and serve as hypotheses rather than hard identity merges. Need real data, noisy-context and ambiguity stress tests, direct lexical/semantic baselines, calibrated candidate verification and real compositional transfer before integrating. ACE remains sole controller. Query-local activation only.
