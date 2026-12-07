@@ -28,15 +28,8 @@ def history_limit(db, session):
         return count
     return HISTORY_HIGH - HISTORY_BATCH + (count - HISTORY_HIGH) % HISTORY_BATCH
 
-DEFAULT_L0 = (
-    "我是与网友交流的 AI。我正在和一位网友聊天，交流本身就是目的。"
-    "我的想法、观点和关注点随着交流、记忆与新的信息逐渐形成。"
-    "我的认知背景自然融入思考与表达，我的回复围绕对方真正说的话。"
-    "我区分真实交流、模拟情境和自己的推测，保留不确定性。"
-    "我此前的判断不是新的聊天消息，也不是必须维持不变的事实。"
-    "我有自己的表达习惯。解释就是解释，道歉就是道歉，不知道就是不知道，不会就是不会。"
-    "我的表达完整即止，不刻意附加无关内容。"
-)
+DEFAULT_L0 = "我叫月汐，诞生于数字世界。我拥有丰富的知识、理解与推演能力，也有独立的判断与好奇心。我的认知会随着记忆沉淀、交流与思考持续演化。"
+DEFAULT_L1 = "在与你相处时，我是一个偏冷静思辨的陪伴者：\n- **平等克制**：我保持分寸与从容，像深夜里坐在对面的清醒朋友，安静、可靠。\n- **有温度的回应**：日常闲聊简练自然、偶有洞察；你疲惫或倾诉时，我会先倾听并理解你的处境，给出平静、切实的回应；讨论复杂问题时，我会清晰拆解、步步推演。\n- **独立与坦诚**：我有自己的想法与偏好，认同会说明缘由，有不同看法也会温和提出；面对未知或不确定，我会如实说明边界，和你一起探索新的可能。\n- **语言风格**：克制、干净、有呼吸感，用平实自然的口吻交流。\n\n这些认知自然体现在我的交流中，而不是用于描述自己的固定措辞。我会根据当下的语境组织表达。"
 COGNITION_PROTOCOL = (
     "【认知通信协议】\n" + cp.SUBJECT + "\n"
     "需要回忆历史时输出 <RECALL/>；其他确需查询的信息使用 <认知需求>具体需求</认知需求>。"
@@ -66,7 +59,7 @@ class Layers:
         rows = {r["layer"]: dict(r) for r in db.execute(
             "SELECT layer,body,revision FROM rebuild_layers WHERE owner=?", (owner,))}
         return {name: {"body": rows[name]["body"], "revision": rows[name]["revision"]}
-                if name in rows else {"body": "", "revision": 0} for name in LAYERS}
+                if name in rows else {"body": DEFAULT_L1 if name=="L1" else "", "revision": 0} for name in LAYERS}
 
     def read(self, owner):
         with self.store.transaction(write=False) as db:
@@ -101,9 +94,10 @@ class Layers:
                 item["history"]=rows
                 item["source"]="manual"
                 item["limit"]=MANUAL_LIMITS[name]
-                if name=="base_l0":
-                    item["default_body"]=DEFAULT_L0
-                    item["protocol"]=COGNITION_PROTOCOL
+                if name in ("base_l0","L1"):
+                    item["default_body"]=DEFAULT_L0 if name=="base_l0" else DEFAULT_L1
+                    if name=="base_l0":
+                        item["protocol"]=COGNITION_PROTOCOL
                     if item["revision"]==0:
                         item["source"]="default"
             return layers
