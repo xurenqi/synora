@@ -37,7 +37,6 @@ def control_signal(text):
     """
     if not isinstance(text,str) or not text.strip() or len(text)>16000:return None
     s=unicodedata.normalize("NFKC",text)
-    found=set()
     fenced=False
     for line in s.splitlines():
         if line.lstrip().startswith(("\x60\x60\x60","~~~")):
@@ -49,12 +48,9 @@ def control_signal(text):
         for m in _CONTROL_TOKEN.finditer(visible):
             candidate=m.group()
             if not any(c in candidate for c in "</>") and visible.strip()!=candidate.strip():continue
-            scores={k:keyword_similarity(candidate,t) for k,t in (("recall","<RECALL/>"),("unknown","<UNKNOWN/>"))}
-            best=max(scores,key=scores.get)
-            if scores[best]>=KEYWORD_THRESHOLD and list(scores.values()).count(scores[best])==1:
-                found.add(best)
-    # Ambiguous/conflicting control requests terminate rather than launch work.
-    return "unknown" if "unknown" in found else "recall" if "recall" in found else None
+            if keyword_similarity(candidate,"<RECALL/>")>=KEYWORD_THRESHOLD:
+                return "recall"
+    return None
 
 
 ALIASES={
