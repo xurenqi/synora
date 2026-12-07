@@ -22,11 +22,41 @@ from .search_convergence import Gate, retry_seconds
 from .cognition_format import keyword_similarity, KEYWORD_THRESHOLD
 
 PREFIX=re.compile(r"^\s*([#/＃／]?)(?:fflogs|(?<=[#/＃／])logs)(?=\s|$)",re.I)
-HELP="用法：#fflogs 服务器 角色名 [零式|绝本|极神|zone=编号]；/fflogs 角色名 服务器 [零式|绝本|极神|zone=编号]。国际服可加 region=JP/NA/EU/OC/KR。带空格的角色名用双引号包住。"
+HELP="用法：#fflogs 服务器 角色名 [零式|绝本|极神|zone=编号]。国服角色名和服务器可交换顺序，服务器名支持近似匹配；国际服沿用 #fflogs 服务器 角色名 或 /fflogs 角色名 服务器，加 region=JP/NA/EU/OC/KR。带空格的角色名用双引号包住。"
 REGIONS={"CN","JP","NA","EU","OC","KR"}
 CONFIG="fflogs-client.json"
 TOKEN_URL="https://www.fflogs.com/oauth/token"
 QUERY_URL="https://www.fflogs.com/api/v2/client"
+
+# Mainland China world names, from the public world directory (2026-12).
+# https://ffxiv.consolegameswiki.com/wiki/Servers#Mainland_China
+# No model call or extra upstream request is needed to resolve the command.
+CN_WORLDS=(
+    "拉诺西亚","幻影群岛","神意之地","萌芽池","红玉海","宇宙和音","沃仙曦染","晨曦王座",
+    "潮风亭","神拳痕","白银乡","白金幻象","旅人栈桥","拂晓之间","龙巢神殿","梦羽宝境",
+    "紫水栈桥","延夏","静语庄园","摩杜纳","海猫茶屋","柔风海湾","琥珀原",
+    "水晶塔","银泪湖","太阳海岸","伊修加德","红茶川",
+)
+
+def _cn_pair(server,name):
+    # Exact known names take precedence over fuzzy names. Never modify the
+    # character name, and do not guess when either orientation is plausible.
+    exact=[i for i,v in enumerate((server,name)) if v in CN_WORLDS]
+    if len(exact)==2:raise ValueError()
+    if exact:return (server,name) if exact[0]==0 else (name,server)
+    candidates=[]
+    for i,value in enumerate((server,name)):
+        if len(value)<3:continue
+        scores=[(keyword_similarity(value,w),w) for w in CN_WORLDS]
+        best=max(score for score,_ in scores)
+        if best<KEYWORD_THRESHOLD:continue
+        winners=[w for score,w in scores if score==best]
+        if len(winners)!=1:raise ValueError()
+        candidates.append((i,winners[0]))
+    if len(candidates)>1:raise ValueError()
+    if not candidates:return server,name  # preserve explicit legacy order
+    i,world=candidates[0]
+    return (world,name) if i==0 else (world,server)
 
 def parse(text):
     m=PREFIX.match(text) if isinstance(text,str) else None
@@ -57,6 +87,7 @@ def parse(text):
                 else:raise ValueError()
                 seen.add("zone")
             else:raise ValueError()
+        if region=="CN":server,name=_cn_pair(server,name)
         return {"name":name,"server":server,"region":region,"mode":mode,"zones":zones}
     except (ValueError,TypeError):
         return {"error":"usage"}
