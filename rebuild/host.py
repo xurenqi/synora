@@ -92,4 +92,14 @@ def create_app():
     invites=InviteList(env["SYNORA_DATA_DIR"],env["SYNORA_OWNER_EMAIL"],env.get("SYNORA_GUEST_EMAILS","").split(","))
     identity=AccessAuth(env["SYNORA_ACCESS_ISSUER"],env["SYNORA_ACCESS_AUDIENCE"],env["SYNORA_OWNER_EMAIL"],invites=invites)
     settings=ModelConfig(env["SYNORA_DATA_DIR"],configured_providers(env),qwen_endpoint)
-    return make_app(Chat(env["SYNORA_DATA_DIR"],settings.providers(),independent_environment=True,automatic_feedback=True,cognitive_tools={**configured_tools(env),**configured_web(env)},defer_maintenance=True),identity,origin,settings,verified_principal=identity.authenticate,invites=invites)
+    chat=Chat(env["SYNORA_DATA_DIR"],settings.providers(),independent_environment=True,automatic_feedback=True,cognitive_tools={**configured_tools(env),**configured_web(env)},defer_maintenance=True)
+    existing=make_app(chat,identity,origin,settings,verified_principal=identity.authenticate,invites=invites)
+    local_origin=env.get("SYNORA_LOCAL_ORIGIN","")
+    if not local_origin:
+        return existing
+    from .local_accounts import LocalAccounts, mount, origin_host
+    if origin_host(local_origin)==origin_host(origin):
+        raise ValueError("native login requires a separate HTTPS origin")
+    accounts=LocalAccounts(chat.store)
+    native=make_app(chat,lambda e: None,local_origin,settings,verified_principal=accounts.authenticate)
+    return mount(existing,native,accounts,identity.authenticate,origin,local_origin)
