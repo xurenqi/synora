@@ -974,6 +974,20 @@ function renderACE(host){
  }
  const recent=x.predictions.find(p=>p.dispatch);
  if(recent)routes.append(el('p','aco-note','最近一次：'+routeName(recent.dispatch.route)+' · '+aceReason(recent.dispatch.reason)));
+ const memory=section('认知任务队列','仅交流模型的真实输出可提交；随上下文滚动合并，不额外调用模型。');
+ const mt=x.memory_tasks;
+ if(mt){
+  const labels={L1:'L1 自动长期认知',L2:'L2 参考认知',TEMP:'临时认知',NEEDS:'需求记录'};
+  const operations={ADD:'新增',REPLACE:'替换',DELETE:'删除'};
+  const states={pending:'待处理',done:'已处理',rejected:'未接受'};
+  const reasons={input_isolated:'输入标记已隔离',delete_disabled:'删除暂不开放',operation_disabled:'操作未开放',manual_record:'人工记录不可覆盖',capacity:'容量不足，保留待处理',target_missing:'目标暂不可用',duplicate_target:'目标内容重复',duplicate:'重复任务已合并',unchanged:'内容未变',existing_record:'已有记录',applied:'已写入',retry:'等待下次滚动',superseded:'已有较新版本'};
+  memory.append(el('p','aco-note','删除操作：'+(mt.delete_enabled?'已启用':'暂未开放')+' · 最近 '+mt.tasks.length+' 项任务'));
+  for(const q of mt.tasks){cognitionCard(memory,(states[q.state]||q.state)+' · '+(labels[q.layer]||q.layer)+' · '+(operations[q.op]||q.op),q.body+'\n任务 '+q.id+(q.target?' · 目标 '+q.target:'')+(q.reason?'\n'+(reasons[q.reason]||q.reason):''));}
+  if(!mt.tasks.length)memory.append(el('p','','暂无认知任务。'));
+  const stored=details(memory,'ds-records','已合并的参考、临时与需求认知',mt.records.length+' 条');
+  for(const r of mt.records)cognitionCard(stored,(labels[r.layer]||r.layer)+' · v'+r.revision,r.body+'\n记录 '+r.id);
+  if(!mt.records.length)stored.append(el('p','','暂无已合并条目。长期认知继续在原长期记忆界面查看。'));
+ }
  const advanced=details(root,'advanced','高级设置与学习记录','路线编辑、样本和运行记录');
  const edit=details(advanced,'edit','编辑路线','新增或修改');
  const selector=el('select');for(const k of Object.keys(x.routes))selector.append(new Option(routeName(k),k));selector.append(new Option('新增路线',''));field(edit,'选择要编辑的路线',selector);
