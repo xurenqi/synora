@@ -547,7 +547,7 @@ class Chat:
             logging.getLogger(__name__).warning("observation completion skipped: %s",type(exc).__name__)
 
 
-def make_app(chat, verified_identity, origin, settings=None, *, verified_principal=None, invites=None):
+def make_app(chat, verified_identity, origin, settings=None, *, verified_principal=None, invites=None, account_ui=None):
     """WSGI boundary. Authentication is mandatory and supplied by the host.
     No production identity provider, listener or deployment is installed here.
     """
@@ -580,7 +580,8 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
             if method=="GET" and path in ("/","/admin","/admin/"):
                 html=index.read_text(encoding="utf-8")
                 view="admin" if path!="/" else "chat"
-                html=html.replace("<body>",'<body data-view="'+view+'" data-admin="'+("true" if admin else "false")+'">',1)
+                account_marker=(' data-local-account="true"' if account_ui=="native" and not admin else ' data-local-accounts-admin="true"' if account_ui=="admin" and admin else "")
+                html=html.replace("<body>",'<body data-view="'+view+'" data-admin="'+("true" if admin else "false")+'"'+account_marker+'>',1)
                 return response("200 OK",html,html=True)
             if method=="GET" and path=="/api/admin/invites" and invites is not None:
                 return response("200 OK",invites.view())
