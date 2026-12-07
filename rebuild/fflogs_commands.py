@@ -22,7 +22,7 @@ from .search_convergence import Gate, retry_seconds
 from .cognition_format import keyword_similarity, KEYWORD_THRESHOLD
 
 PREFIX=re.compile(r"^\s*([#/＃／]?)(?:fflogs|(?<=[#/＃／])logs)(?=\s|$)",re.I)
-HELP="用法：#fflogs 服务器 角色名 [零式|绝本|极神|zone=编号]。国服角色名和服务器可交换顺序，服务器名支持近似匹配；国际服沿用 #fflogs 服务器 角色名 或 /fflogs 角色名 服务器，加 region=JP/NA/EU/OC/KR。带空格的角色名用双引号包住。"
+HELP="用法：#ff 或 #fflogs 服务器 角色名 [零式|绝本|极神|zone=编号]。国服角色名和服务器可交换顺序，服务器名支持简称和错字；国际服沿用 #fflogs 服务器 角色名 或 /fflogs 角色名 服务器，加 region=JP/NA/EU/OC/KR。带空格的角色名用双引号包住。"
 REGIONS={"CN","JP","NA","EU","OC","KR"}
 CONFIG="fflogs-client.json"
 TOKEN_URL="https://www.fflogs.com/oauth/token"
@@ -38,32 +38,41 @@ CN_WORLDS=(
     "水晶塔","银泪湖","太阳海岸","伊修加德","红茶川",
 )
 
+class WorldAmbiguity(ValueError):
+    pass
+
+def _world_matches(value):
+    # A substring is a valid abbreviation, including a single unique letter.
+    # For misspellings use the same local edit-distance scorer, with the
+    # command as shared context and actual world-name evidence required.
+    if value in CN_WORLDS:return [value]
+    matches=[]
+    for world in CN_WORLDS:
+        similarity=keyword_similarity(value,world)
+        short=value in world
+        common=len(set(value)&set(world))
+        if not short and not (len(value)>=2 and (similarity>=0.5 or common>=2)):continue
+        score=1.0 if short else similarity
+        matches.append((score,world))
+    if not matches:return []
+    best=max(score for score,_ in matches)
+    return [world for score,world in matches if score==best]
+
 def _cn_pair(server,name):
-    # Exact known names take precedence over fuzzy names. Never modify the
-    # character name, and do not guess when either orientation is plausible.
-    exact=[i for i,v in enumerate((server,name)) if v in CN_WORLDS]
-    if len(exact)==2:raise ValueError()
-    if exact:return (server,name) if exact[0]==0 else (name,server)
-    candidates=[]
-    for i,value in enumerate((server,name)):
-        if len(value)<3:continue
-        scores=[(keyword_similarity(value,w),w) for w in CN_WORLDS]
-        best=max(score for score,_ in scores)
-        if best<KEYWORD_THRESHOLD:continue
-        winners=[w for score,w in scores if score==best]
-        if len(winners)!=1:raise ValueError()
-        candidates.append((i,winners[0]))
-    if len(candidates)>1:raise ValueError()
-    if not candidates:return server,name  # preserve explicit legacy order
-    i,world=candidates[0]
-    return (world,name) if i==0 else (world,server)
+    left,right=_world_matches(server),_world_matches(name)
+    # Do not decide by positional preference when both look like worlds.
+    if (left and right) or len(left)>1 or len(right)>1:
+        raise WorldAmbiguity()
+    if left:return left[0],name
+    if right:return right[0],server
+    raise WorldAmbiguity()
 
 def parse(text):
     m=PREFIX.match(text) if isinstance(text,str) else None
     if not m and isinstance(text,str) and len(text)<=240:
         # Fuzzy recognition requires an explicit command prefix, not prose.
-        candidate=re.match(r"^\s*([#/＃／])([A-Za-z]{3,10})(?=\s|$)",text)
-        if candidate and keyword_similarity(candidate[2],"fflogs")>=KEYWORD_THRESHOLD:m=candidate
+        candidate=re.match(r"^\s*([#/＃／])([A-Za-z]{2,10})(?=\s|$)",text)
+        if candidate and (candidate[2].lower()=="ff" or keyword_similarity(candidate[2],"fflogs")>=KEYWORD_THRESHOLD):m=candidate
     if not m:return None
     try:
         if "\n" in text.strip() or "\r" in text.strip() or len(text)>240:raise ValueError()
@@ -89,6 +98,8 @@ def parse(text):
             else:raise ValueError()
         if region=="CN":server,name=_cn_pair(server,name)
         return {"name":name,"server":server,"region":region,"mode":mode,"zones":zones}
+    except WorldAmbiguity:
+        return {"error":"usage","world_ambiguous":True}
     except (ValueError,TypeError):
         return {"error":"usage"}
 
@@ -239,6 +250,8 @@ def answer(command,result):
               "cooldown":"查询繁忙或处于限流冷却，请稍后再试。","timeout":"FF Logs API 请求超时。",
               "auth_failed":"FF Logs 授权失败，请联系管理员核对配置。","api_error":"FF Logs API 返回查询错误。",
               "invalid_response":"未获得可验证的排名响应。","unavailable":"FF Logs 查询不可用。"}
+    if status=="usage" and command.get("world_ambiguous"):
+        return prefix+"无法确定哪个是服务器名，请填写完整的服务器名称和角色名。\n"+HELP
     if status!="selected":return prefix+messages.get(status,"FF Logs 服务返回 "+status if isinstance(status,str) and re.fullmatch(r"http_[45]\d\d",status) else "查询未完成。")
     if result.get("profile"):return _profile_answer(command,result)
     name=result.get("name") or command["name"]
