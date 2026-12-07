@@ -188,8 +188,16 @@ class Layers:
         # Stored materials are data, not active control syntax. Keep system protocol intact.
         context=[{**m,"content":mt.isolate(m["content"])[0]} for m in context]
         tail=[{**m,"content":mt.isolate(m["content"])[0]} for m in tail]
-        plan = plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
-                            prompt=prompt, budget=BUDGET, history_batch=HISTORY_BATCH)
+        try:
+            plan = plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
+                                prompt=prompt, budget=BUDGET, history_batch=HISTORY_BATCH)
+        except ValueError:
+            if not (first_person and task_provider==mt.PROVIDER and context):raise
+            # New recognition is optional at the character cap; the stored
+            # records remain intact and can return on a shorter request.
+            context=[]
+            plan = plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
+                                prompt=prompt, budget=BUDGET, history_batch=HISTORY_BATCH)
         if first_person:
             durable=longterm.selected(db,owner)
             if durable:
