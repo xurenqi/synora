@@ -32,6 +32,7 @@ def view(chat,owner,session=None,offset=0):
                 latest={"turn":last["id"],"provider":last["provider"],"created":last["created"],
                         "recorded":isinstance(recorded,dict),
                         "selected":evidence.get("selected_context_snapshot"),
+                        "auxiliary":evidence.get("auxiliary_context_snapshot"),
                         "recall":evidence.get("recall_snapshot")}
                 if isinstance(recorded,dict):
                     ids=recorded.get("history_turns",[])
