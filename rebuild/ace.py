@@ -477,7 +477,7 @@ def view(store,owner):
             coalesce(sum(json_extract(e.payload,'$.elapsed_ms')),0) AS elapsed_ms
             FROM rebuild_ace_dispatch d JOIN rebuild_turns t ON t.id=d.turn
             JOIN rebuild_sessions s ON s.id=t.session LEFT JOIN rebuild_session_options o ON o.session=s.id
-            LEFT JOIN events e ON e.topic='rebuild.cognition.lookup.finished' AND e.owner=s.owner AND json_extract(e.payload,'$.chat_event')=t.event
+            LEFT JOIN events e ON e.topic='rebuild.cognition.lookup.finished' AND e.actor=s.owner AND json_extract(e.payload,'$.chat_event')=t.event
             WHERE d.owner=? AND s.owner=? AND o.deleted_at IS NULL AND json_extract(d.decision,'$.kind')='direct_tool'
             GROUP BY json_extract(d.decision,'$.tool')""",(owner,owner))]
         command_recent=[{"turn":k,"dispatch":v} for k,v in dispatches.items() if v.get("kind")=="direct_tool"]
