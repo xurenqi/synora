@@ -19,6 +19,7 @@ from xml.sax.saxutils import escape
 from filelock import FileLock, Timeout
 from . import web_lookup as web
 from .search_convergence import Gate, retry_seconds
+from .cognition_format import keyword_similarity, KEYWORD_THRESHOLD
 
 PREFIX=re.compile(r"^\s*([#/＃／]?)(?:fflogs|(?<=[#/＃／])logs)(?=\s|$)",re.I)
 HELP="用法：#fflogs 服务器 角色名 [零式|绝本|极神|zone=编号]；/fflogs 角色名 服务器 [零式|绝本|极神|zone=编号]。国际服可加 region=JP/NA/EU/OC/KR。带空格的角色名用双引号包住。"
@@ -29,6 +30,10 @@ QUERY_URL="https://www.fflogs.com/api/v2/client"
 
 def parse(text):
     m=PREFIX.match(text) if isinstance(text,str) else None
+    if not m and isinstance(text,str) and len(text)<=240:
+        # Fuzzy recognition requires an explicit command prefix, not prose.
+        candidate=re.match(r"^\s*([#/＃／])([A-Za-z]{3,10})(?=\s|$)",text)
+        if candidate and keyword_similarity(candidate[2],"fflogs")>=KEYWORD_THRESHOLD:m=candidate
     if not m:return None
     try:
         if "\n" in text.strip() or "\r" in text.strip() or len(text)>240:raise ValueError()
