@@ -342,7 +342,6 @@ async def _control_reply(runtime,owner,event,provider,messages,prompt,tools,firs
     signal=fmt.control_signal(first.text)
     if not signal:return None
     _diagnostic(runtime.store,owner,event,"rebuild.cognition.control",{"signal":signal})
-    if signal=="unknown":return "我不知道。",True
     # A marker carries no tool parameters or authorization. Reuse the existing
     # scoped planner once, with only tools already permitted for this turn.
     if selector not in runtime.providers or selector==provider:return "我不知道。",True
