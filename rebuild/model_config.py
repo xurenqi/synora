@@ -10,13 +10,17 @@ from urllib.request import Request, build_opener
 from synora.runtime import CompatibleProvider, NoRedirect, Reply
 
 
+def dialogue_sampling(name):
+    return {"temperature": 0.85, "thinking": "disabled"} if name == "DeepSeek" else {}
+
+
 class KeyProvider(CompatibleProvider):
     def __init__(self,name,endpoint,model,key):
-        super().__init__(name,endpoint,model,"",max_tokens=2048)
+        super().__init__(name,endpoint,model,"",max_tokens=2048,**dialogue_sampling(name))
         self._key=key
 
     def _complete(self,messages):
-        payload={"model":self.model,"messages":messages,"stream":False,"max_tokens":self.max_tokens}
+        payload=self._payload(messages)
         req=Request(self.endpoint,data=json.dumps(payload).encode(),headers={
             "Authorization":"Bearer "+self._key,"Content-Type":"application/json"},method="POST")
         with build_opener(NoRedirect()).open(req,timeout=self.timeout) as response:
