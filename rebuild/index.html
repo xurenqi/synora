@@ -886,7 +886,7 @@ function renderCognitivePrompts(host){
  const hint=document.createElement('small');hint.textContent='认知形成、认知筛选、长期晋升三段共同组成一次认知更新提示词。切换模型不改变 L 层和提示词版本。';host.append(hint);
 }
 let aceData=null,aceOpen=new Set(),aceBusy=false,aceMessage='';
-function aceReason(reason){return ({shadow:'旁路观察',cold_start:'无可用参数，默认直接交流',evaluation_insufficient:'本地评估尚未达标',uncertain:'预测不明确，默认直接交流',learned:'学习策略选路',close_ab_prefer_b:'A/B 分差不足 10 个百分点，优先前置认知',web_consent_preflight:'本轮允许联网，优先前置认知',manual:'手动指定',unsupported_route:'路线尚不可执行',cognition_unavailable:'认知模型不可用',direct_unavailable:'未配置直接交流路线'})[reason]||reason||'未记录';}
+function aceReason(reason){return ({shadow:'旁路观察',cold_start:'无可用参数，默认直接交流',evaluation_insufficient:'本地评估尚未达标',uncertain:'预测不明确，默认直接交流',learned:'学习策略选路',close_ab_prefer_b:'A/B 分差不足 10 个百分点，优先前置认知',web_consent_preflight:'本轮允许联网，优先前置认知',explicit_command:'明确指令，直接调用工具',manual:'手动指定',unsupported_route:'路线尚不可执行',cognition_unavailable:'认知模型不可用',direct_unavailable:'未配置直接交流路线'})[reason]||reason||'未记录';}
 function renderACE(host){
  if(!aceData){host.textContent='正在读取自适应认知编排器…';api('/api/ace').then(data=>{aceData=data;if(cognitionTab==='ace')renderCognition();}).catch(e=>{host.textContent='读取失败：'+e.message;});return;}
  const x=aceData,root=document.createElement('div');root.className='aco-page';host.append(root);
@@ -914,7 +914,7 @@ function renderACE(host){
  const head=el('div','aco-head');head.append(el('h3','','自适应认知编排器'),el('span','aco-badge',modeNames[x.mode]||x.mode));hero.append(head);
  hero.append(el('p','',current?'已选择策略 v'+current.version+'。自动模式按预测选路，不再要求本地评估达标。':'尚未选择训练策略。自动模式默认直接交流 A；手动模式仍可验证已注册路线。'));
  const metrics=el('div','aco-metrics');
- for(const [value,label] of [[x.sample_count,x.shared_policy?'全局学习样本':'有效学习样本'],[current?'v'+current.version:'—','当前策略版本'],[Object.values(x.supported).filter(Boolean).length,'可执行路线']]){
+ for(const [value,label] of [[x.sample_count,x.shared_policy?'全局学习样本':'有效学习样本'],[current?'v'+current.version:'—','当前策略版本'],[Object.values(x.supported).filter(Boolean).length+(x.system_route?1:0),'可执行路线']]){
   const m=el('div','aco-metric');m.append(el('strong','',String(value)),el('small','',label));metrics.append(m);
  }
  hero.append(metrics);root.append(hero,message);
@@ -965,6 +965,13 @@ function renderACE(host){
   if(explanations[x.supported[k]])item.append(el('p','',explanations[x.supported[k]]));
   const flow=el('div','aco-steps');r.steps.forEach((s,i)=>{if(i)flow.append(el('span','aco-arrow','→'));flow.append(el('span','aco-step',stepName(s)));});item.append(flow);routes.append(item);
  }
+ if(x.system_route){
+  const r=x.system_route,item=el('div','aco-route'),title=el('div','aco-head');
+  title.append(el('h4','',r.route+' · '+r.name),el('span','aco-badge','固定调度'));item.append(title);
+  item.append(el('p','','明确查询指令优先处理；不依赖 AI 联网开关、不经过模型预测或训练。'));
+  for(const c of (x.command_runs||[]))item.append(el('p','aco-note',c.tool+' · 指令 '+c.count+' 次 · 已结束 '+c.completed+' 次 · 累计 '+(c.elapsed_ms/1000).toFixed(2)+' 秒 · 0 次模型调用'));
+  routes.append(item);
+ }
  const recent=x.predictions.find(p=>p.dispatch);
  if(recent)routes.append(el('p','aco-note','最近一次：'+routeName(recent.dispatch.route)+' · '+aceReason(recent.dispatch.reason)));
  const advanced=details(root,'advanced','高级设置与学习记录','路线编辑、样本和运行记录');
@@ -987,6 +994,7 @@ function renderACE(host){
  const records=details(advanced,'records','运行及教学记录');
  const counts=x.calls.map(c=>c.slot.replace('rebuild-cognition-','').replace('rebuild-feedback','维护')+' · '+c.status+'：'+c.count).join('\n');
  cognitionCard(records,'实际认知调用',counts||'暂无调用记录。');
+ for(const c of (x.command_recent||[]))cognitionCard(records,'指令 '+c.turn.slice(0,8),c.dispatch.route+' · '+aceReason(c.dispatch.reason)+' · '+c.dispatch.tool);
  const advice=(x.advice||[]).map(c=>c.slot.replace('rebuild-cognition-','')+' · '+(c.route||c.status)+'：'+c.count).join('\n');
  cognitionCard(records,'认知教学建议',advice||'暂无教学记录。');
  for(const p of x.predictions.slice(0,10)){const parts=Object.entries(p.scores).sort((a,b)=>b[1]-a[1]).map(([k,v])=>routeName(k)+' '+(v*100).toFixed(1)+'%');cognitionCard(records,'预测 '+p.turn.slice(0,8),(parts.join('\n')||'没有有效预测')+(p.dispatch?'\n实际选路：'+routeName(p.dispatch.route)+' · '+aceReason(p.dispatch.reason):''));}
