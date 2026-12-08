@@ -1,0 +1,1843 @@
+{
+  "design": "matched previous-ref crossover v1",
+  "calibration_world_pairs": 8,
+  "test_world_pairs": 24,
+  "bootstrap_draws": 1000,
+  "rank_depth": 10,
+  "test_history_size_range": [
+    74,
+    121
+  ],
+  "archive_size": 8,
+  "cases_per_orientation": 11,
+  "scopes": {
+    "archive": {
+      "direct": {
+        "threshold": 1.5558240306737523,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 80,
+          "top1": 0.2857142857142857,
+          "mrr10": 0.2857142857142857,
+          "correct_activation": 0.23809523809523808,
+          "false_activation": 0.0,
+          "precision": 1.0,
+          "coverage": 0.15151515151515152
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0.8333333333333334,
+          "p025": 0.7333333333333333,
+          "p975": 0.9166666666666666
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 80,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.8333333333333334,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 0.8333333333333334
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "one_step": {
+        "threshold": 0.1217475998185911,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 228,
+          "top1": 0.6696428571428571,
+          "mrr10": 0.6770833333333334,
+          "correct_activation": 0.6071428571428571,
+          "false_activation": 0.08333333333333333,
+          "precision": 0.8947368421052632,
+          "coverage": 0.4318181818181818
+        },
+        "both_worlds_top1": {
+          "estimate": 0.5166666666666666,
+          "p025": 0.4583333333333333,
+          "p975": 0.5666666666666667
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0.31666666666666665,
+          "p025": 0.25,
+          "p975": 0.38333333333333336
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 16,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.3333333333333333,
+            "precision": 0.0,
+            "coverage": 0.3333333333333333
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 32,
+            "top1": 0.8958333333333334,
+            "mrr10": 0.9270833333333334,
+            "correct_activation": 0.6666666666666666,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 0.6666666666666666
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 96,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 1.0,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 1.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 84,
+            "top1": 0.8958333333333334,
+            "mrr10": 0.90625,
+            "correct_activation": 0.7916666666666666,
+            "false_activation": null,
+            "precision": 0.9047619047619048,
+            "coverage": 0.875
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "conditional": {
+        "threshold": 0.2442593616641525,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 212,
+          "top1": 0.9136904761904762,
+          "mrr10": 0.9449404761904762,
+          "correct_activation": 0.6071428571428571,
+          "false_activation": 0.0,
+          "precision": 0.9622641509433962,
+          "coverage": 0.4015151515151515
+        },
+        "both_worlds_top1": {
+          "estimate": 0.8333333333333334,
+          "p025": 0.7333333333333333,
+          "p975": 0.9166666666666666
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0.0,
+          "p025": 0.0,
+          "p975": 0.0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 32,
+            "top1": 0.8958333333333334,
+            "mrr10": 0.9479166666666666,
+            "correct_activation": 0.6666666666666666,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 0.6666666666666666
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 96,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 1.0,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 1.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 84,
+            "top1": 0.8958333333333334,
+            "mrr10": 0.90625,
+            "correct_activation": 0.7916666666666666,
+            "false_activation": null,
+            "precision": 0.9047619047619048,
+            "coverage": 0.875
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.8541666666666666,
+            "mrr10": 0.9270833333333334,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "without_inhibition": {
+        "threshold": 0.1217475998185911,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 228,
+          "top1": 0.9136904761904762,
+          "mrr10": 0.9419642857142857,
+          "correct_activation": 0.6071428571428571,
+          "false_activation": 0.08333333333333333,
+          "precision": 0.8947368421052632,
+          "coverage": 0.4318181818181818
+        },
+        "both_worlds_top1": {
+          "estimate": 0.8333333333333334,
+          "p025": 0.7333333333333333,
+          "p975": 0.9166666666666666
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0.0,
+          "p025": 0.0,
+          "p975": 0.0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 16,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.3333333333333333,
+            "precision": 0.0,
+            "coverage": 0.3333333333333333
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 32,
+            "top1": 0.8958333333333334,
+            "mrr10": 0.9270833333333334,
+            "correct_activation": 0.6666666666666666,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 0.6666666666666666
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 96,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 1.0,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 1.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 84,
+            "top1": 0.8958333333333334,
+            "mrr10": 0.90625,
+            "correct_activation": 0.7916666666666666,
+            "false_activation": null,
+            "precision": 0.9047619047619048,
+            "coverage": 0.875
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.8541666666666666,
+            "mrr10": 0.9270833333333334,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "excess": {
+        "threshold": 0.1217475998185911,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 228,
+          "top1": 0.9136904761904762,
+          "mrr10": 0.9419642857142857,
+          "correct_activation": 0.6071428571428571,
+          "false_activation": 0.08333333333333333,
+          "precision": 0.8947368421052632,
+          "coverage": 0.4318181818181818
+        },
+        "both_worlds_top1": {
+          "estimate": 0.8333333333333334,
+          "p025": 0.7333333333333333,
+          "p975": 0.9166666666666666
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0.0,
+          "p025": 0.0,
+          "p975": 0.0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 16,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.3333333333333333,
+            "precision": 0.0,
+            "coverage": 0.3333333333333333
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 32,
+            "top1": 0.8958333333333334,
+            "mrr10": 0.9270833333333334,
+            "correct_activation": 0.6666666666666666,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 0.6666666666666666
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 96,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 1.0,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 1.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 84,
+            "top1": 0.8958333333333334,
+            "mrr10": 0.90625,
+            "correct_activation": 0.7916666666666666,
+            "false_activation": null,
+            "precision": 0.9047619047619048,
+            "coverage": 0.875
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.8541666666666666,
+            "mrr10": 0.9270833333333334,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "rewired": {
+        "threshold": 0.12484402552594423,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 160,
+          "top1": 0.6428571428571429,
+          "mrr10": 0.71875,
+          "correct_activation": 0.3630952380952381,
+          "false_activation": 0.0625,
+          "precision": 0.7625,
+          "coverage": 0.30303030303030304
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0.8333333333333334,
+          "p025": 0.7333333333333333,
+          "p975": 0.9166666666666666
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 12,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.25,
+            "precision": 0.0,
+            "coverage": 0.25
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 16,
+            "top1": 0.5,
+            "mrr10": 0.5520833333333334,
+            "correct_activation": 0.16666666666666666,
+            "false_activation": null,
+            "precision": 0.5,
+            "coverage": 0.3333333333333333
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 96,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 1.0,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 1.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 36,
+            "top1": 0.5,
+            "mrr10": 0.5520833333333334,
+            "correct_activation": 0.1875,
+            "false_activation": null,
+            "precision": 0.5,
+            "coverage": 0.375
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.5,
+            "mrr10": 0.6875,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "v0.2": {
+        "threshold": 0.061712759476256374,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 94,
+          "top1": 0.2857142857142857,
+          "mrr10": 0.2857142857142857,
+          "correct_activation": 0.27976190476190477,
+          "false_activation": 0.0,
+          "precision": 1.0,
+          "coverage": 0.17803030303030304
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0.8333333333333334,
+          "p025": 0.7333333333333333,
+          "p975": 0.9166666666666666
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 94,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.9791666666666666,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 0.9791666666666666
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "v0.2_windows": {
+        "threshold": 0.06501230665686866,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 78,
+          "top1": 0.2916666666666667,
+          "mrr10": 0.2916666666666667,
+          "correct_activation": 0.23214285714285715,
+          "false_activation": 0.0,
+          "precision": 1.0,
+          "coverage": 0.14772727272727273
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0.8333333333333334,
+          "p025": 0.7333333333333333,
+          "p975": 0.9166666666666666
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.020833333333333332,
+            "mrr10": 0.020833333333333332,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 78,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.8125,
+            "false_activation": null,
+            "precision": 1.0,
+            "coverage": 0.8125
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.010416666666666666,
+            "mrr10": 0.010416666666666666,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      }
+    },
+    "open": {
+      "direct": {
+        "threshold": null,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 0,
+          "top1": 0.2857142857142857,
+          "mrr10": 0.2857142857142857,
+          "correct_activation": 0.0,
+          "false_activation": 0.0,
+          "precision": null,
+          "coverage": 0.0
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "one_step": {
+        "threshold": null,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 0,
+          "top1": 0.2857142857142857,
+          "mrr10": 0.2869047619047619,
+          "correct_activation": 0.0,
+          "false_activation": 0.0,
+          "precision": null,
+          "coverage": 0.0
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.004166666666666667,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "conditional": {
+        "threshold": null,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 0,
+          "top1": 0.2857142857142857,
+          "mrr10": 0.2869047619047619,
+          "correct_activation": 0.0,
+          "false_activation": 0.0,
+          "precision": null,
+          "coverage": 0.0
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.004166666666666667,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "without_inhibition": {
+        "threshold": null,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 0,
+          "top1": 0.2857142857142857,
+          "mrr10": 0.2869047619047619,
+          "correct_activation": 0.0,
+          "false_activation": 0.0,
+          "precision": null,
+          "coverage": 0.0
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.004166666666666667,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "excess": {
+        "threshold": null,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 0,
+          "top1": 0.2857142857142857,
+          "mrr10": 0.2869047619047619,
+          "correct_activation": 0.0,
+          "false_activation": 0.0,
+          "precision": null,
+          "coverage": 0.0
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.004166666666666667,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "rewired": {
+        "threshold": null,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 0,
+          "top1": 0.2857142857142857,
+          "mrr10": 0.2857142857142857,
+          "correct_activation": 0.0,
+          "false_activation": 0.0,
+          "precision": null,
+          "coverage": 0.0
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "v0.2": {
+        "threshold": null,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 0,
+          "top1": 0.2857142857142857,
+          "mrr10": 0.2857142857142857,
+          "correct_activation": 0.0,
+          "false_activation": 0.0,
+          "precision": null,
+          "coverage": 0.0
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      },
+      "v0.2_windows": {
+        "threshold": null,
+        "overall": {
+          "n_pos": 336,
+          "n_neg": 192,
+          "fired": 0,
+          "top1": 0.2857142857142857,
+          "mrr10": 0.2861394557823129,
+          "correct_activation": 0.0,
+          "false_activation": 0.0,
+          "precision": null,
+          "coverage": 0.0
+        },
+        "both_worlds_top1": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "excess_minus_method_both_worlds": {
+          "estimate": 0,
+          "p025": 0,
+          "p975": 0
+        },
+        "by_kind": {
+          "accidental": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "conflict": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "familiar_disconnected": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "frequent_valid": {
+            "n_pos": 48,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "global_hub": {
+            "n_pos": 0,
+            "n_neg": 48,
+            "fired": 0,
+            "top1": null,
+            "mrr10": null,
+            "correct_activation": null,
+            "false_activation": 0.0,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "lexical": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 1.0,
+            "mrr10": 1.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "one_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.0,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          },
+          "two_hop": {
+            "n_pos": 96,
+            "n_neg": 0,
+            "fired": 0,
+            "top1": 0.0,
+            "mrr10": 0.001488095238095238,
+            "correct_activation": 0.0,
+            "false_activation": null,
+            "precision": null,
+            "coverage": 0.0
+          }
+        }
+      }
+    }
+  }
+}

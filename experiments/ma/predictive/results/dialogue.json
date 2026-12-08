@@ -1,0 +1,259 @@
+{
+  "sha256": "da8c0f6ba732a3250c0678e33cd2beb40d901730db703964a1dc36a845b056dd",
+  "documents": 22,
+  "key_df": 9,
+  "gold_cue_overlap": {
+    "single-private": [],
+    "second-successor": [],
+    "first-successor": [],
+    "paraphrase-bus": [
+      "把白"
+    ],
+    "paraphrase-photo": [],
+    "frequent-useful": [
+      "缝店",
+      "裁缝",
+      "钥匙"
+    ],
+    "switch-before": [
+      "那只"
+    ],
+    "switch-after": [
+      "室的",
+      "画室",
+      "蓝色",
+      "门口"
+    ],
+    "incidental-next": [
+      "个蓝",
+      "气球",
+      "蓝气"
+    ]
+  },
+  "summary": {
+    "bm25": {
+      "positive": 9,
+      "hits1": 3,
+      "hits3": 5,
+      "mrr3": 0.42592592592592593,
+      "negative": 3,
+      "any_on_negative": 3
+    },
+    "synonym-bm25": {
+      "positive": 9,
+      "hits1": 4,
+      "hits3": 6,
+      "mrr3": 0.537037037037037,
+      "negative": 3,
+      "any_on_negative": 3
+    },
+    "quality-v0.2": {
+      "positive": 9,
+      "hits1": 4,
+      "hits3": 5,
+      "mrr3": 0.5,
+      "negative": 3,
+      "any_on_negative": 3
+    },
+    "predictive": {
+      "positive": 9,
+      "hits1": 3,
+      "hits3": 8,
+      "mrr3": 0.5925925925925926,
+      "negative": 3,
+      "any_on_negative": 3
+    }
+  },
+  "switch_matches_fresh": true,
+  "rankings": {
+    "bm25": {
+      "single-private": [
+        "r81"
+      ],
+      "second-successor": [
+        "r54"
+      ],
+      "first-successor": [
+        "r19"
+      ],
+      "paraphrase-bus": [
+        "r96"
+      ],
+      "paraphrase-photo": [],
+      "frequent-useful": [
+        "r45",
+        "r09",
+        "r11"
+      ],
+      "switch-before": [
+        "r13",
+        "r45",
+        "r76"
+      ],
+      "switch-after": [
+        "r45"
+      ],
+      "incidental-next": [
+        "r87",
+        "r24",
+        "r09"
+      ],
+      "familiar-negative": [
+        "r22",
+        "r49",
+        "r60"
+      ],
+      "topic-boundary-negative": [
+        "r03"
+      ],
+      "novel-negative": [
+        "r13"
+      ]
+    },
+    "synonym-bm25": {
+      "single-private": [
+        "r81"
+      ],
+      "second-successor": [
+        "r54"
+      ],
+      "first-successor": [
+        "r19"
+      ],
+      "paraphrase-bus": [
+        "r96"
+      ],
+      "paraphrase-photo": [
+        "r60"
+      ],
+      "frequent-useful": [
+        "r45",
+        "r09",
+        "r11"
+      ],
+      "switch-before": [
+        "r13",
+        "r45",
+        "r76"
+      ],
+      "switch-after": [
+        "r45"
+      ],
+      "incidental-next": [
+        "r87",
+        "r24",
+        "r09"
+      ],
+      "familiar-negative": [
+        "r36",
+        "r22",
+        "r49"
+      ],
+      "topic-boundary-negative": [
+        "r03",
+        "r36"
+      ],
+      "novel-negative": [
+        "r13"
+      ]
+    },
+    "quality-v0.2": {
+      "single-private": [
+        "r81",
+        "r96",
+        "r24"
+      ],
+      "second-successor": [
+        "r54"
+      ],
+      "first-successor": [
+        "r19"
+      ],
+      "paraphrase-bus": [
+        "r96"
+      ],
+      "paraphrase-photo": [],
+      "frequent-useful": [
+        "r09",
+        "r45",
+        "r11"
+      ],
+      "switch-before": [
+        "r13",
+        "r76",
+        "r45"
+      ],
+      "switch-after": [
+        "r45"
+      ],
+      "incidental-next": [
+        "r87",
+        "r09",
+        "r24"
+      ],
+      "familiar-negative": [
+        "r22",
+        "r60",
+        "r36"
+      ],
+      "topic-boundary-negative": [
+        "r03"
+      ],
+      "novel-negative": [
+        "r13"
+      ]
+    },
+    "predictive": {
+      "single-private": [
+        "r81",
+        "r03",
+        "r46"
+      ],
+      "second-successor": [
+        "r54",
+        "r19",
+        "r72"
+      ],
+      "first-successor": [
+        "r19",
+        "r72"
+      ],
+      "paraphrase-bus": [
+        "r96"
+      ],
+      "paraphrase-photo": [],
+      "frequent-useful": [
+        "r45",
+        "r09",
+        "r11"
+      ],
+      "switch-before": [
+        "r13",
+        "r76",
+        "r45"
+      ],
+      "switch-after": [
+        "r45"
+      ],
+      "incidental-next": [
+        "r87",
+        "r24",
+        "r09"
+      ],
+      "familiar-negative": [
+        "r22",
+        "r49",
+        "r60"
+      ],
+      "topic-boundary-negative": [
+        "r03",
+        "r46"
+      ],
+      "novel-negative": [
+        "r13",
+        "r76",
+        "r45"
+      ]
+    }
+  }
+}

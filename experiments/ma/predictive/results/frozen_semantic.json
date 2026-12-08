@@ -1,0 +1,272 @@
+{
+  "base": "https://huggingface.co/BAAI/bge-small-zh-v1.5/tree/7999e1d3359715c523056ef9478215996d62a620",
+  "upstream_license": "MIT",
+  "assets": {
+    "https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/75c43b069aac4d136ba6bc1122f995fedcfd2781/onnx/model.onnx": "69a0b846f4f116b5e6aabf9546ea6754d02264f3211a13a1bd69b31b8040749a",
+    "https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/75c43b069aac4d136ba6bc1122f995fedcfd2781/tokenizer.json": "48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26"
+  },
+  "runtime": {
+    "python": "3.12.14",
+    "machine": "x86_64",
+    "numpy": "2.2.6",
+    "tokenizers": "0.21.4",
+    "onnxruntime": "1.22.1",
+    "providers": [
+      "CPUExecutionProvider"
+    ],
+    "onnx_threads": 1,
+    "batch_size": 32,
+    "pooling": "L2-normalized FP32 CLS",
+    "query_prefix": "为这个句子生成表示以用于检索相关文章：",
+    "score": "cosine; tie by episode ref"
+  },
+  "texts_labels_sha256": "b88f2c453f8ea91a49eeca8079ffa01a1f641e645fa37b2dd9c5267407dec100",
+  "dialogue_challenge_protocol_sha256": "da8c0f6ba732a3250c0678e33cd2beb40d901730db703964a1dc36a845b056dd",
+  "episodes": 22,
+  "positive_cases": 9,
+  "negative_cases": 3,
+  "metrics": {
+    "positive": 9,
+    "hits1": 5,
+    "hits3": 6,
+    "mrr3": 0.6111111111111112,
+    "negative": 3,
+    "any_on_negative": 3
+  },
+  "cases": [
+    {
+      "case": "single-private",
+      "target": "r03",
+      "target_rank": 4,
+      "top3": [
+        {
+          "ref": "r81",
+          "cosine": 0.672646
+        },
+        {
+          "ref": "r09",
+          "cosine": 0.410955
+        },
+        {
+          "ref": "r46",
+          "cosine": 0.409149
+        }
+      ]
+    },
+    {
+      "case": "second-successor",
+      "target": "r72",
+      "target_rank": 21,
+      "top3": [
+        {
+          "ref": "r54",
+          "cosine": 0.644254
+        },
+        {
+          "ref": "r87",
+          "cosine": 0.449707
+        },
+        {
+          "ref": "r19",
+          "cosine": 0.436521
+        }
+      ]
+    },
+    {
+      "case": "first-successor",
+      "target": "r72",
+      "target_rank": 8,
+      "top3": [
+        {
+          "ref": "r19",
+          "cosine": 0.567837
+        },
+        {
+          "ref": "r09",
+          "cosine": 0.430844
+        },
+        {
+          "ref": "r46",
+          "cosine": 0.390301
+        }
+      ]
+    },
+    {
+      "case": "paraphrase-bus",
+      "target": "r96",
+      "target_rank": 1,
+      "top3": [
+        {
+          "ref": "r96",
+          "cosine": 0.564997
+        },
+        {
+          "ref": "r24",
+          "cosine": 0.45888
+        },
+        {
+          "ref": "r87",
+          "cosine": 0.417453
+        }
+      ]
+    },
+    {
+      "case": "paraphrase-photo",
+      "target": "r60",
+      "target_rank": 1,
+      "top3": [
+        {
+          "ref": "r60",
+          "cosine": 0.612707
+        },
+        {
+          "ref": "r46",
+          "cosine": 0.452681
+        },
+        {
+          "ref": "r09",
+          "cosine": 0.416233
+        }
+      ]
+    },
+    {
+      "case": "frequent-useful",
+      "target": "r09",
+      "target_rank": 1,
+      "top3": [
+        {
+          "ref": "r09",
+          "cosine": 0.723048
+        },
+        {
+          "ref": "r11",
+          "cosine": 0.619841
+        },
+        {
+          "ref": "r32",
+          "cosine": 0.563774
+        }
+      ]
+    },
+    {
+      "case": "switch-before",
+      "target": "r76",
+      "target_rank": 2,
+      "top3": [
+        {
+          "ref": "r13",
+          "cosine": 0.655764
+        },
+        {
+          "ref": "r76",
+          "cosine": 0.529141
+        },
+        {
+          "ref": "r81",
+          "cosine": 0.439383
+        }
+      ]
+    },
+    {
+      "case": "switch-after",
+      "target": "r45",
+      "target_rank": 1,
+      "top3": [
+        {
+          "ref": "r45",
+          "cosine": 0.755871
+        },
+        {
+          "ref": "r46",
+          "cosine": 0.508952
+        },
+        {
+          "ref": "r22",
+          "cosine": 0.456756
+        }
+      ]
+    },
+    {
+      "case": "incidental-next",
+      "target": "r87",
+      "target_rank": 1,
+      "top3": [
+        {
+          "ref": "r87",
+          "cosine": 0.698121
+        },
+        {
+          "ref": "r03",
+          "cosine": 0.413267
+        },
+        {
+          "ref": "r67",
+          "cosine": 0.391258
+        }
+      ]
+    },
+    {
+      "case": "familiar-negative",
+      "target": null,
+      "target_rank": null,
+      "top3": [
+        {
+          "ref": "r22",
+          "cosine": 0.525734
+        },
+        {
+          "ref": "r45",
+          "cosine": 0.522218
+        },
+        {
+          "ref": "r46",
+          "cosine": 0.492602
+        }
+      ]
+    },
+    {
+      "case": "topic-boundary-negative",
+      "target": null,
+      "target_rank": null,
+      "top3": [
+        {
+          "ref": "r87",
+          "cosine": 0.531794
+        },
+        {
+          "ref": "r36",
+          "cosine": 0.444042
+        },
+        {
+          "ref": "r81",
+          "cosine": 0.373487
+        }
+      ]
+    },
+    {
+      "case": "novel-negative",
+      "target": null,
+      "target_rank": null,
+      "top3": [
+        {
+          "ref": "r81",
+          "cosine": 0.373984
+        },
+        {
+          "ref": "r19",
+          "cosine": 0.357296
+        },
+        {
+          "ref": "r54",
+          "cosine": 0.34179
+        }
+      ]
+    }
+  ],
+  "gate": "No abstention threshold; nearest neighbours are returned on every query.",
+  "seconds": {
+    "model_load": 0.4257017630000064,
+    "encode_archive": 0.13164200900001788,
+    "encode_queries_and_rank": 0.1070043810000243
+  }
+}
