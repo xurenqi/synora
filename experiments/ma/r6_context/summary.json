@@ -1,0 +1,885 @@
+{
+  "description": "Synthetic structural context replay, no actual MA or model execution",
+  "checks": {
+    "no_cut_mismatch": true,
+    "budget_respected": true,
+    "visible_contiguous": true,
+    "no_future_evidence": true,
+    "legacy_cut_schedule": true
+  },
+  "summary": {
+    "short:legacy": {
+      "n": 952,
+      "chars": 5703753,
+      "sharedPrefix": 5315831,
+      "historyTurns": 17120,
+      "needs": 864,
+      "visibleAll": 666,
+      "oneRecallUpper": 864,
+      "missingEvidence": 198,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 0,
+      "naiveEarly": 0,
+      "transitions": 944,
+      "avgChars": 5991.33718487395,
+      "avgTurns": 17.983193277310924,
+      "visibleCoverage": 0.7708333333333334,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.9319882891142025
+    },
+    "short:fixed5": {
+      "n": 952,
+      "chars": 3150994,
+      "sharedPrefix": 2093255,
+      "historyTurns": 4680,
+      "needs": 864,
+      "visibleAll": 316,
+      "oneRecallUpper": 864,
+      "missingEvidence": 548,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 912,
+      "naiveEarly": 912,
+      "transitions": 944,
+      "avgChars": 3309.8676470588234,
+      "avgTurns": 4.915966386554622,
+      "visibleCoverage": 0.36574074074074076,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.6643157682940685
+    },
+    "short:fixed10": {
+      "n": 952,
+      "chars": 4066285,
+      "sharedPrefix": 2151112,
+      "historyTurns": 9160,
+      "needs": 864,
+      "visibleAll": 424,
+      "oneRecallUpper": 864,
+      "missingEvidence": 440,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 832,
+      "naiveEarly": 832,
+      "transitions": 944,
+      "avgChars": 4271.3077731092435,
+      "avgTurns": 9.621848739495798,
+      "visibleCoverage": 0.49074074074074076,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.5290116162541485
+    },
+    "short:fixed20": {
+      "n": 952,
+      "chars": 5774933,
+      "sharedPrefix": 2388605,
+      "historyTurns": 17520,
+      "needs": 864,
+      "visibleAll": 704,
+      "oneRecallUpper": 864,
+      "missingEvidence": 160,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 760,
+      "naiveEarly": 360,
+      "transitions": 944,
+      "avgChars": 6066.106092436975,
+      "avgTurns": 18.403361344537814,
+      "visibleCoverage": 0.8148148148148148,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.41361605407370095
+    },
+    "short:batch5_9": {
+      "n": 952,
+      "chars": 3528963,
+      "sharedPrefix": 3070920,
+      "historyTurns": 6520,
+      "needs": 864,
+      "visibleAll": 380,
+      "oneRecallUpper": 864,
+      "missingEvidence": 484,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 880,
+      "naiveEarly": 880,
+      "transitions": 944,
+      "avgChars": 3706.893907563025,
+      "avgTurns": 6.848739495798319,
+      "visibleCoverage": 0.4398148148148148,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.8702046465208051
+    },
+    "short:batch10_19": {
+      "n": 952,
+      "chars": 4888103,
+      "sharedPrefix": 4426368,
+      "historyTurns": 13120,
+      "needs": 864,
+      "visibleAll": 564,
+      "oneRecallUpper": 864,
+      "missingEvidence": 300,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 400,
+      "naiveEarly": 400,
+      "transitions": 944,
+      "avgChars": 5134.561974789916,
+      "avgTurns": 13.781512605042018,
+      "visibleCoverage": 0.6527777777777778,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.9055390199429104
+    },
+    "mixed:legacy": {
+      "n": 952,
+      "chars": 13568747,
+      "sharedPrefix": 12577302,
+      "historyTurns": 17060,
+      "needs": 864,
+      "visibleAll": 666,
+      "oneRecallUpper": 864,
+      "missingEvidence": 198,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 0,
+      "naiveEarly": 0,
+      "transitions": 944,
+      "avgChars": 14252.88550420168,
+      "avgTurns": 17.92016806722689,
+      "visibleCoverage": 0.7708333333333334,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.9269317203718221
+    },
+    "mixed:fixed5": {
+      "n": 952,
+      "chars": 5303209,
+      "sharedPrefix": 2133357,
+      "historyTurns": 4680,
+      "needs": 864,
+      "visibleAll": 316,
+      "oneRecallUpper": 864,
+      "missingEvidence": 548,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 912,
+      "naiveEarly": 912,
+      "transitions": 944,
+      "avgChars": 5570.59768907563,
+      "avgTurns": 4.915966386554622,
+      "visibleCoverage": 0.36574074074074076,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.402276621570072
+    },
+    "mixed:fixed10": {
+      "n": 952,
+      "chars": 8286372,
+      "sharedPrefix": 2320272,
+      "historyTurns": 9160,
+      "needs": 864,
+      "visibleAll": 424,
+      "oneRecallUpper": 864,
+      "missingEvidence": 440,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 832,
+      "naiveEarly": 832,
+      "transitions": 944,
+      "avgChars": 8704.172268907563,
+      "avgTurns": 9.621848739495798,
+      "visibleCoverage": 0.49074074074074076,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.280010600537847
+    },
+    "mixed:fixed20": {
+      "n": 952,
+      "chars": 13863037,
+      "sharedPrefix": 3061048,
+      "historyTurns": 17520,
+      "needs": 864,
+      "visibleAll": 704,
+      "oneRecallUpper": 864,
+      "missingEvidence": 160,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 760,
+      "naiveEarly": 360,
+      "transitions": 944,
+      "avgChars": 14562.013655462184,
+      "avgTurns": 18.403361344537814,
+      "visibleCoverage": 0.8148148148148148,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.2208064509962716
+    },
+    "mixed:batch5_9": {
+      "n": 952,
+      "chars": 6515260,
+      "sharedPrefix": 5298139,
+      "historyTurns": 6520,
+      "needs": 864,
+      "visibleAll": 380,
+      "oneRecallUpper": 864,
+      "missingEvidence": 484,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 880,
+      "naiveEarly": 880,
+      "transitions": 944,
+      "avgChars": 6843.76050420168,
+      "avgTurns": 6.848739495798319,
+      "visibleCoverage": 0.4398148148148148,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.8131891896869811
+    },
+    "mixed:batch10_19": {
+      "n": 952,
+      "chars": 10928900,
+      "sharedPrefix": 9695679,
+      "historyTurns": 13120,
+      "needs": 864,
+      "visibleAll": 564,
+      "oneRecallUpper": 864,
+      "missingEvidence": 300,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 400,
+      "naiveEarly": 400,
+      "transitions": 944,
+      "avgChars": 11479.936974789916,
+      "avgTurns": 13.781512605042018,
+      "visibleCoverage": 0.6527777777777778,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.8871596409519714
+    },
+    "long:legacy": {
+      "n": 952,
+      "chars": 12560132,
+      "sharedPrefix": 7588215,
+      "historyTurns": 6598,
+      "needs": 864,
+      "visibleAll": 384,
+      "oneRecallUpper": 864,
+      "missingEvidence": 480,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 0,
+      "naiveEarly": 0,
+      "transitions": 944,
+      "avgChars": 13193.415966386554,
+      "avgTurns": 6.930672268907563,
+      "visibleCoverage": 0.4444444444444444,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.604150895866381
+    },
+    "long:fixed5": {
+      "n": 952,
+      "chars": 9639178,
+      "sharedPrefix": 2202735,
+      "historyTurns": 4680,
+      "needs": 864,
+      "visibleAll": 316,
+      "oneRecallUpper": 864,
+      "missingEvidence": 548,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 912,
+      "naiveEarly": 912,
+      "transitions": 944,
+      "avgChars": 10125.186974789916,
+      "avgTurns": 4.915966386554622,
+      "visibleCoverage": 0.36574074074074076,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.2285189670737484
+    },
+    "long:fixed10": {
+      "n": 952,
+      "chars": 16757026,
+      "sharedPrefix": 2636200,
+      "historyTurns": 9160,
+      "needs": 864,
+      "visibleAll": 424,
+      "oneRecallUpper": 864,
+      "missingEvidence": 440,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 832,
+      "naiveEarly": 832,
+      "transitions": 944,
+      "avgChars": 17601.918067226892,
+      "avgTurns": 9.621848739495798,
+      "visibleCoverage": 0.49074074074074076,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.15731908514076423
+    },
+    "long:fixed20": {
+      "n": 952,
+      "chars": 20964911,
+      "sharedPrefix": 6219427,
+      "historyTurns": 11919,
+      "needs": 864,
+      "visibleAll": 517,
+      "oneRecallUpper": 864,
+      "missingEvidence": 347,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 760,
+      "naiveEarly": 360,
+      "transitions": 944,
+      "avgChars": 22021.965336134454,
+      "avgTurns": 12.519957983193278,
+      "visibleCoverage": 0.5983796296296297,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.296658879210124
+    },
+    "long:batch5_9": {
+      "n": 952,
+      "chars": 12562823,
+      "sharedPrefix": 9809359,
+      "historyTurns": 6520,
+      "needs": 864,
+      "visibleAll": 380,
+      "oneRecallUpper": 864,
+      "missingEvidence": 484,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 880,
+      "naiveEarly": 880,
+      "transitions": 944,
+      "avgChars": 13196.242647058823,
+      "avgTurns": 6.848739495798319,
+      "visibleCoverage": 0.4398148148148148,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.7808244213900013
+    },
+    "long:batch10_19": {
+      "n": 952,
+      "chars": 15021315,
+      "sharedPrefix": 12180294,
+      "historyTurns": 8206,
+      "needs": 864,
+      "visibleAll": 416,
+      "oneRecallUpper": 864,
+      "missingEvidence": 448,
+      "cutMismatch": 0,
+      "naiveCutMismatch": 400,
+      "naiveEarly": 400,
+      "transitions": 944,
+      "avgChars": 15778.692226890757,
+      "avgTurns": 8.619747899159664,
+      "visibleCoverage": 0.48148148148148145,
+      "onePerfectRecallCeiling": 1,
+      "prefixFraction": 0.8108673574850138
+    }
+  },
+  "cuts": {
+    "short:0": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "short:1": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "short:2": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "short:3": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "short:4": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "short:5": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "short:6": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "short:7": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "mixed:0": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "mixed:1": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "mixed:2": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "mixed:3": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "mixed:4": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "mixed:5": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "mixed:6": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "mixed:7": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "long:0": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "long:1": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "long:2": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "long:3": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "long:4": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "long:5": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "long:6": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ],
+    "long:7": [
+      {
+        "completed": 30,
+        "cut": 20
+      },
+      {
+        "completed": 50,
+        "cut": 40
+      },
+      {
+        "completed": 70,
+        "cut": 60
+      },
+      {
+        "completed": 90,
+        "cut": 80
+      },
+      {
+        "completed": 110,
+        "cut": 100
+      }
+    ]
+  },
+  "detail_count": 17136
+}
