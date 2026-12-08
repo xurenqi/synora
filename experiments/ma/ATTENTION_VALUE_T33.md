@@ -1,0 +1,15 @@
+# T33 — Information value on recorded predictive MA and BGE outputs
+2026-12-08. Independent reanalysis, no model rerun. T31/T32 pretrained NLI blocker not resolved; do not interpret recorded BGE retrieval as an NLI verifier.
+Source Codex branch frozen commit 51a22ea3fd17845e9efe0de9b51298359b1d5644, dialogue.json blob d90a1a7c901215e46fd4eb1a05561ff3204a0ae3 and frozen_semantic.json blob 33b195f7fe10b2f87a3b3e086f53ac771d01fa14, protocol digest da8c0f6ba732a3250c0678e33cd2beb40d901730db703964a1dc36a845b056dd. 22 authored history records, 12 queries, no actual user data. Source text read, then second-reader labels committed separately at 76a61831e44481473654c37f0a89c47767dc5dfd before fetching per-case ranks in this turn. Prior aggregate results and some examples already known, so not blind. Subjective casual-context assumption, not independent users or actual downstream benefit. Strict useful: adds a specific relevant detail; possible: weak useful callback with careful framing; repeat: restates query; other: not credited, not necessarily harmful. Seven strict-positive, nine lenient-positive. No changes to original labels or algorithms. BGE outputs were recorded by Codex from frozen real encoder, not rerun or independently verified here.
+
+| Method | strict H@1 /7 | strict H@3 /7 | lenient H@3 /9 | strict/possible/repeat/other in top3 |
+|---|---:|---:|---:|---|
+| BM25 |1|3|4|3/2/4/10 (19 total)|
+| synonym BM25 |2|4|5|4/2/4/11 (21)|
+| quality v0.2 |2|3|4|3/2/4/12 (21)|
+| predictive MA |1|6|7|7/3/4/13 (27)|
+| BGE |3|5|8|5/4/4/23 (36)|
+
+All five return candidates on all three lenient-negative queries. Predictive returns strictly useful details on two queries BGE misses (whistle/key, mint ice cream/movie tickets); BGE returns one predictive misses (camera fall/purple line). Strict union coverage 7/7, lenient 9/9, but 50 total candidates (8 strict, 4 possible, 4 repeat, 34 other); unequal budget, descriptive coverage upper bound, not a fusion method or downstream recommendation. No claim of significance or generalized advantage. Top1 predictive has only 1/7 strict hit, so candidate generation distinct from attention selection. BGE lenient coverage exceeds predictive. No evidence that actual ACE benefit improves. Actual JS isolate scoring 1ms excluding reads; labels blob 32bcd84106dc8f016ae9a29710bd58ceba69758e; scorer blob 308c4455e53fa3810c3587f50712f721d7264b82, 2345 chars; standalone Node CLI not separately run. Protocol equality, duplicates and count accounting assertions passed. Reproduce: node attention_value_t33.mjs attention_labels_t33.json /path/to/dialogue.json /path/to/frozen_semantic.json (exact blobs enforced).
+
+Next: independently authored multi-context value annotations (same query with different conversational goals), record evidence of actual response/decision gain and intervention harm; compare equal-budget candidate fusion and attention policies only after freezing new labels. Keep MA and ACE independent; no production, ACE, Codex branch, model API changes. No further synthetic NLI training.
