@@ -85,8 +85,37 @@ class BGESmallZhEmbedder:
             providers=["CPUExecutionProvider"],
         )
         self._mem_cache: Dict[str, np.ndarray] = {}
+        # Only one owner's live history per process, no persistence or raw text keys.
+        self._history_owner = None
+        self._history_vectors: Dict[bytes, np.ndarray] = {}
+        self._history_allowed: set[bytes] = set()
         self.total_encoded = 0
         self.total_encode_ms = 0.0
+
+    @staticmethod
+    def _history_key(text):
+        return hashlib.sha256(text.encode("utf-8")).digest()
+
+    def begin_history(self, owner, rows):
+        """Caller holds the unified inference lock. Revalidate the live input set."""
+        self._mem_cache.clear()
+        if owner != self._history_owner:
+            self._history_vectors.clear()
+            self._history_owner = owner
+        by_id = {r["id"]: r for r in rows}
+        allowed = set()
+        for row in rows[-256:]:
+            text = row["text"]
+            allowed.add(self._history_key(text))
+            parent = by_id.get(row["parent"])
+            if parent is not None:
+                allowed.add(self._history_key(parent["text"] + " " + text))
+        self._history_allowed = allowed
+        self._history_vectors = {k:v for k,v in self._history_vectors.items() if k in allowed}
+
+    def end_history(self):
+        self._mem_cache.clear()
+        self._history_allowed.clear()
 
     def encode(
         self,
@@ -96,6 +125,12 @@ class BGESmallZhEmbedder:
         batch_size: int = 32,
     ) -> np.ndarray:
         prefixed = [(BGE_QUERY_PREFIX + t) if is_query else t for t in texts]
+        if not is_query and self._history_allowed:
+            for s in prefixed:
+                if s not in self._mem_cache:
+                    key = self._history_key(s)
+                    if key in self._history_allowed and key in self._history_vectors:
+                        self._mem_cache[s] = self._history_vectors[key]
         missing_idx = [i for i, s in enumerate(prefixed) if s not in self._mem_cache]
         if missing_idx:
             t0 = time.perf_counter()
@@ -118,6 +153,11 @@ class BGESmallZhEmbedder:
                 cls = cls / np.clip(norms, 1e-12, None)
                 for s, v in zip(batch, cls):
                     self._mem_cache[s] = v
+                    if not is_query and self._history_allowed:
+                        key = self._history_key(s)
+                        if key in self._history_allowed:
+                            # Own the vector, not the whole intermediate batch.
+                            self._history_vectors[key] = v.copy()
             self.total_encoded += len(unique_missing)
             self.total_encode_ms += (time.perf_counter() - t0) * 1000.0
         if not prefixed:
