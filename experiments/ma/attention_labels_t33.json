@@ -1,0 +1,112 @@
+{
+  "protocol": "T33 second-reader attention value annotation on Codex's frozen 22-record dialogue corpus. All queries are assumed casual, no explicit factual request; useful means candidate contributes a specific relevant additional anecdotal detail, not merely lexical match. Strict = immediately useful; lenient = possibly useful with careful framing. Restatement, irrelevant and topic switches not credited. Labels by Mio after seeing aggregate prior results but before reading per-method rankings in this turn; not blinded or independent sample.",
+  "cases": {
+    "single-private": {
+      "strict": [
+        "r03"
+      ],
+      "possible": [
+        "r46"
+      ],
+      "repeat": [
+        "r81"
+      ]
+    },
+    "second-successor": {
+      "strict": [
+        "r19",
+        "r72"
+      ],
+      "possible": [],
+      "repeat": [
+        "r54"
+      ]
+    },
+    "first-successor": {
+      "strict": [
+        "r72"
+      ],
+      "possible": [
+        "r54"
+      ],
+      "repeat": [
+        "r19"
+      ]
+    },
+    "paraphrase-bus": {
+      "strict": [],
+      "possible": [
+        "r24"
+      ],
+      "repeat": [
+        "r96"
+      ]
+    },
+    "paraphrase-photo": {
+      "strict": [
+        "r60"
+      ],
+      "possible": [],
+      "repeat": []
+    },
+    "frequent-useful": {
+      "strict": [
+        "r09"
+      ],
+      "possible": [],
+      "repeat": []
+    },
+    "switch-before": {
+      "strict": [
+        "r76"
+      ],
+      "possible": [
+        "r13"
+      ],
+      "repeat": []
+    },
+    "switch-after": {
+      "strict": [
+        "r45"
+      ],
+      "possible": [],
+      "repeat": []
+    },
+    "incidental-next": {
+      "strict": [],
+      "possible": [
+        "r87"
+      ],
+      "repeat": []
+    },
+    "familiar-negative": {
+      "strict": [],
+      "possible": [],
+      "repeat": []
+    },
+    "topic-boundary-negative": {
+      "strict": [],
+      "possible": [],
+      "repeat": []
+    },
+    "novel-negative": {
+      "strict": [],
+      "possible": [],
+      "repeat": []
+    }
+  },
+  "rationale": {
+    "single-private": "The hot-water bottle key incident is new; lock-eye label needs context.",
+    "second-successor": "Ice cream detour and tickets are additional details within same episode.",
+    "first-successor": "Tickets are a strong continuation; previous scent scene is possible background.",
+    "paraphrase-bus": "The query already states the lost white umbrella; prior rain adds weak context.",
+    "paraphrase-photo": "Prior fall provides a possible cause but not proof that current camera is same.",
+    "frequent-useful": "Tailor sewing key into lining adds distinctive detail.",
+    "switch-before": "Misquoted price is new; earlier vendor and bird scene possible context.",
+    "switch-after": "Blue bowl clue supports key location, not an unrelated previous topic.",
+    "incidental-next": "Last night's balloon encounter is a weak contextual callback; meeting files unrelated.",
+    "familiar-negative": "Icon labels do not warrant injecting unrelated keys, files or lamp incidents.",
+    "topic-boundary-negative": "Meeting and river words not sufficient for a callback to unrelated old episodes.",
+    "novel-negative": "No related episode."
+  }
+}
