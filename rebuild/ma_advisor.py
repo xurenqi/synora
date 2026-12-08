@@ -147,7 +147,8 @@ def previews(db, owner, request, proposal):
             continue
         out.append({"source":"ma:"+item["ref"],"role":item["role"],"quote":body,
                     "status":"historical_dialogue_not_verified_fact",
-                    **({"supersedes":"ma:"+item["supersedes"]} if item.get("supersedes") else {})})
+                    **({"supersedes":"ma:"+item["supersedes"],"old_quote":item["old_quote"],
+                        "new_quote":item["new_quote"]} if item.get("supersedes") else {})})
     return out
 
 
