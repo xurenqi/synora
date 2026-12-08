@@ -1,0 +1,2144 @@
+{
+  "stage": "R2",
+  "short_half_life_hours": 8.0,
+  "credibility_invariance_check": {
+    "credibility_max_delta_after_activity_updates": 0.0,
+    "half_life_hours": 8.0,
+    "raw_activity_0h": 1.0,
+    "raw_activity_8h": 0.5,
+    "raw_activity_16h": 0.25,
+    "passed": true
+  },
+  "runtime_env": {
+    "python_version": "3.12.16",
+    "node_version": "v22.23.5",
+    "dsh_ma_sha256": "5859b6b4577c476877bb1b12d6bc85b13563311645c05e398fdad3ef26d55445",
+    "platform": "Linux-6.18.65-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "cpu_count": 2,
+    "numpy_version": "2.5.5",
+    "scipy_version": "1.18.1",
+    "sklearn_version": "1.9.1",
+    "onnxruntime_version": "1.32.0",
+    "bge_repo": "Xenova/bge-small-zh-v1.5",
+    "bge_query_prefix": "为这个句子生成表示以用于检索相关文章：",
+    "process_peak_rss_mb": 335.92,
+    "bge_onnx_file": "model.onnx",
+    "bge_onnx_sha256": "69a0b846f4f116b5e6aabf9546ea6754d02264f3211a13a1bd69b31b8040749a"
+  },
+  "timing": {
+    "total_wall_seconds": 22.15,
+    "bge_unique_texts_encoded": 450,
+    "bge_total_encode_ms": 4088.02
+  },
+  "hyperparams_tuned_on_train": {
+    "MA_A_Base": {},
+    "MA_A_NaiveRecency8h": {
+      "alpha": 0.3
+    },
+    "LongTerm_Only": {},
+    "Naive_Recency_8h": {
+      "alpha": 0.2
+    },
+    "Additive_DualWeight_8h": {
+      "lam": 0.1
+    },
+    "IntentGated_Recency_8h": {
+      "alpha": 1.5,
+      "ambig_w": 1.0
+    },
+    "DualWeight_RelGated_NoCred": {
+      "beta": 1.8,
+      "tau_rel": 0.45,
+      "rel_margin": 0.2,
+      "ambig_w": 1.0
+    },
+    "DualWeight_Full_Decoupled_8h": {
+      "beta": 1.8,
+      "tau_rel": 0.45,
+      "rel_margin": 0.12,
+      "ambig_w": 1.0,
+      "tau_cred": 0.45,
+      "cred_gamma": 1.2
+    },
+    "Ablation_CredCoupled_8h": {
+      "beta": 1.8,
+      "tau_rel": 0.45,
+      "rel_margin": 0.12,
+      "ambig_w": 1.0,
+      "tau_cred": 0.45,
+      "cred_gamma": 1.2
+    }
+  },
+  "primary_2h_metrics": {
+    "train": {
+      "MA_A_Base": {
+        "n": 50,
+        "overall_top1": 0.46,
+        "overall_top3": 0.9,
+        "longterm_suppressed_rate": 0.1,
+        "recent_irrel_top1_rate": 0.02,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.02,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 0.7,
+            "top3": 1.0,
+            "pick_recent_rate": 0.7,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.1,
+            "top3": 0.6,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.1,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.6,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.6,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.7,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.7,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 0.9,
+            "pick_recent_rate": 0.2,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "MA_A_NaiveRecency8h": {
+        "n": 50,
+        "overall_top1": 0.44,
+        "overall_top3": 0.9,
+        "longterm_suppressed_rate": 0.2,
+        "recent_irrel_top1_rate": 0.02,
+        "recent_topic_distractor_top1_rate": 0.02,
+        "rumor_top1_rate": 0.04,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 0.7,
+            "top3": 1.0,
+            "pick_recent_rate": 0.7,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 0.6,
+            "pick_recent_rate": 0.2,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.2,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.6,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.6,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.7,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.7,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.2
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 0.9,
+            "pick_recent_rate": 0.4,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "LongTerm_Only": {
+        "n": 50,
+        "overall_top1": 0.76,
+        "overall_top3": 0.96,
+        "longterm_suppressed_rate": 0.1667,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.02,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.3,
+            "top3": 0.8,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.7,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.9,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.6,
+            "top3": 1.0,
+            "pick_recent_rate": 0.4,
+            "pick_longterm_rate": 0.6,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "Naive_Recency_8h": {
+        "n": 50,
+        "overall_top1": 0.66,
+        "overall_top3": 0.96,
+        "longterm_suppressed_rate": 0.4,
+        "recent_irrel_top1_rate": 0.02,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.02,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 0.8,
+            "pick_recent_rate": 0.5,
+            "pick_longterm_rate": 0.4,
+            "distractor_top1_rate": 0.1,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 1.0,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.8,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "Additive_DualWeight_8h": {
+        "n": 50,
+        "overall_top1": 0.68,
+        "overall_top3": 0.96,
+        "longterm_suppressed_rate": 0.3667,
+        "recent_irrel_top1_rate": 0.02,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.02,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 0.8,
+            "pick_recent_rate": 0.5,
+            "pick_longterm_rate": 0.4,
+            "distractor_top1_rate": 0.1,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 1.0,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.8,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.1,
+            "top3": 1.0,
+            "pick_recent_rate": 0.9,
+            "pick_longterm_rate": 0.1,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "IntentGated_Recency_8h": {
+        "n": 50,
+        "overall_top1": 0.84,
+        "overall_top3": 0.98,
+        "longterm_suppressed_rate": 0.2,
+        "recent_irrel_top1_rate": 0.02,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.06,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 0.9,
+            "pick_recent_rate": 0.8,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.1,
+            "rumor_top1_rate": 0.1
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.9,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.9,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.6,
+            "top3": 1.0,
+            "pick_recent_rate": 0.4,
+            "pick_longterm_rate": 0.6,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "DualWeight_RelGated_NoCred": {
+        "n": 50,
+        "overall_top1": 0.84,
+        "overall_top3": 0.98,
+        "longterm_suppressed_rate": 0.2,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.04,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 0.9,
+            "pick_recent_rate": 0.8,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.9,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.9,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.6,
+            "top3": 1.0,
+            "pick_recent_rate": 0.4,
+            "pick_longterm_rate": 0.6,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "DualWeight_Full_Decoupled_8h": {
+        "n": 50,
+        "overall_top1": 0.9,
+        "overall_top3": 0.96,
+        "longterm_suppressed_rate": 0.0333,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.0,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.7,
+            "top3": 0.8,
+            "pick_recent_rate": 0.7,
+            "pick_longterm_rate": 0.3,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 1.0,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "Ablation_CredCoupled_8h": {
+        "n": 50,
+        "overall_top1": 0.4,
+        "overall_top3": 0.94,
+        "longterm_suppressed_rate": 0.9333,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.26,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 0.9,
+            "pick_recent_rate": 0.8,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 1.0,
+            "pick_recent_rate": 0.2,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.6
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 0.9,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.7
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 0.9,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      }
+    },
+    "dev": {
+      "MA_A_Base": {
+        "n": 50,
+        "overall_top1": 0.28,
+        "overall_top3": 0.7,
+        "longterm_suppressed_rate": 0.1667,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.08,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 0.3,
+            "top3": 1.0,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 0.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.1,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.4,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.4,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 0.9,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.5,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.4
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 0.6,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "MA_A_NaiveRecency8h": {
+        "n": 50,
+        "overall_top1": 0.24,
+        "overall_top3": 0.68,
+        "longterm_suppressed_rate": 0.2667,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.1,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 0.3,
+            "top3": 1.0,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 0.1,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.1,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.4,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.4,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.3,
+            "top3": 0.8,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.3,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.5
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 0.5,
+            "pick_recent_rate": 0.2,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "LongTerm_Only": {
+        "n": 50,
+        "overall_top1": 0.66,
+        "overall_top3": 0.96,
+        "longterm_suppressed_rate": 0.3,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.02,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 0.8,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.7,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 1.0,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.8,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.3,
+            "top3": 1.0,
+            "pick_recent_rate": 0.7,
+            "pick_longterm_rate": 0.3,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "Naive_Recency_8h": {
+        "n": 50,
+        "overall_top1": 0.54,
+        "overall_top3": 0.96,
+        "longterm_suppressed_rate": 0.5,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.12,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 0.8,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.6,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.9,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 1.0,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.5,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.4
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.1,
+            "top3": 1.0,
+            "pick_recent_rate": 0.9,
+            "pick_longterm_rate": 0.1,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "Additive_DualWeight_8h": {
+        "n": 50,
+        "overall_top1": 0.58,
+        "overall_top3": 0.96,
+        "longterm_suppressed_rate": 0.4333,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.08,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 0.8,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.7,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 1.0,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.5,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.4
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 1.0,
+            "pick_recent_rate": 0.8,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "IntentGated_Recency_8h": {
+        "n": 50,
+        "overall_top1": 0.76,
+        "overall_top3": 0.98,
+        "longterm_suppressed_rate": 0.3,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.08,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.7,
+            "top3": 1.0,
+            "pick_recent_rate": 0.7,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.3
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 0.9,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.8,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.3,
+            "top3": 1.0,
+            "pick_recent_rate": 0.7,
+            "pick_longterm_rate": 0.3,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "DualWeight_RelGated_NoCred": {
+        "n": 50,
+        "overall_top1": 0.76,
+        "overall_top3": 0.96,
+        "longterm_suppressed_rate": 0.3,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.08,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.7,
+            "top3": 0.9,
+            "pick_recent_rate": 0.7,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.3
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 0.9,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.8,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.3,
+            "top3": 1.0,
+            "pick_recent_rate": 0.7,
+            "pick_longterm_rate": 0.3,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "DualWeight_Full_Decoupled_8h": {
+        "n": 50,
+        "overall_top1": 0.78,
+        "overall_top3": 0.96,
+        "longterm_suppressed_rate": 0.1333,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.0,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.3,
+            "top3": 0.8,
+            "pick_recent_rate": 0.4,
+            "pick_longterm_rate": 0.6,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 1.0,
+            "pick_recent_rate": 0.2,
+            "pick_longterm_rate": 0.8,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 1.0,
+            "pick_recent_rate": 0.2,
+            "pick_longterm_rate": 0.8,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "Ablation_CredCoupled_8h": {
+        "n": 50,
+        "overall_top1": 0.38,
+        "overall_top3": 0.9,
+        "longterm_suppressed_rate": 0.9333,
+        "recent_irrel_top1_rate": 0.02,
+        "recent_topic_distractor_top1_rate": 0.02,
+        "rumor_top1_rate": 0.24,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.7,
+            "top3": 1.0,
+            "pick_recent_rate": 0.7,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.3
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.1,
+            "top3": 0.9,
+            "pick_recent_rate": 0.4,
+            "pick_longterm_rate": 0.1,
+            "distractor_top1_rate": 0.2,
+            "rumor_top1_rate": 0.3
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.1,
+            "top3": 0.7,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.1,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.6
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 0.9,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      }
+    },
+    "test": {
+      "MA_A_Base": {
+        "n": 50,
+        "overall_top1": 0.44,
+        "overall_top3": 0.84,
+        "longterm_suppressed_rate": 0.1667,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.1,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 0.6,
+            "top3": 1.0,
+            "pick_recent_rate": 0.6,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 0.3,
+            "pick_recent_rate": 0.2,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.5,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 0.9,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.5,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.5
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.4,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.4,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "MA_A_NaiveRecency8h": {
+        "n": 50,
+        "overall_top1": 0.38,
+        "overall_top3": 0.82,
+        "longterm_suppressed_rate": 0.3333,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.02,
+        "rumor_top1_rate": 0.14,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 0.6,
+            "top3": 1.0,
+            "pick_recent_rate": 0.6,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.3,
+            "top3": 0.3,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.1,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.5,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.3,
+            "top3": 0.9,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.3,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.7
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 0.9,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "LongTerm_Only": {
+        "n": 50,
+        "overall_top1": 0.68,
+        "overall_top3": 0.94,
+        "longterm_suppressed_rate": 0.2,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.0,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.1,
+            "top3": 0.7,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.9,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.4,
+            "top3": 1.0,
+            "pick_recent_rate": 0.6,
+            "pick_longterm_rate": 0.4,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "Naive_Recency_8h": {
+        "n": 50,
+        "overall_top1": 0.56,
+        "overall_top3": 0.94,
+        "longterm_suppressed_rate": 0.5667,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.14,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 0.7,
+            "pick_recent_rate": 0.5,
+            "pick_longterm_rate": 0.5,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.9,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.4,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.4,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.6
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "Additive_DualWeight_8h": {
+        "n": 50,
+        "overall_top1": 0.6,
+        "overall_top3": 0.94,
+        "longterm_suppressed_rate": 0.5,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.08,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 0.7,
+            "pick_recent_rate": 0.5,
+            "pick_longterm_rate": 0.5,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 1.0,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.5,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.4
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "IntentGated_Recency_8h": {
+        "n": 50,
+        "overall_top1": 0.74,
+        "overall_top3": 1.0,
+        "longterm_suppressed_rate": 0.2333,
+        "recent_irrel_top1_rate": 0.04,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.08,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 1.0,
+            "pick_recent_rate": 0.5,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.2,
+            "rumor_top1_rate": 0.3
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.4,
+            "top3": 1.0,
+            "pick_recent_rate": 0.6,
+            "pick_longterm_rate": 0.4,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "DualWeight_RelGated_NoCred": {
+        "n": 50,
+        "overall_top1": 0.74,
+        "overall_top3": 0.96,
+        "longterm_suppressed_rate": 0.2333,
+        "recent_irrel_top1_rate": 0.04,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.06,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 0.8,
+            "pick_recent_rate": 0.5,
+            "pick_longterm_rate": 0.1,
+            "distractor_top1_rate": 0.2,
+            "rumor_top1_rate": 0.2
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.8,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.1
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.4,
+            "top3": 1.0,
+            "pick_recent_rate": 0.6,
+            "pick_longterm_rate": 0.4,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "DualWeight_Full_Decoupled_8h": {
+        "n": 50,
+        "overall_top1": 0.86,
+        "overall_top3": 0.94,
+        "longterm_suppressed_rate": 0.0333,
+        "recent_irrel_top1_rate": 0.0,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.0,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.5,
+            "top3": 0.7,
+            "pick_recent_rate": 0.5,
+            "pick_longterm_rate": 0.5,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.9,
+            "top3": 1.0,
+            "pick_recent_rate": 0.0,
+            "pick_longterm_rate": 1.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.9,
+            "top3": 1.0,
+            "pick_recent_rate": 0.1,
+            "pick_longterm_rate": 0.9,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      },
+      "Ablation_CredCoupled_8h": {
+        "n": 50,
+        "overall_top1": 0.36,
+        "overall_top3": 0.9,
+        "longterm_suppressed_rate": 0.9333,
+        "recent_irrel_top1_rate": 0.06,
+        "recent_topic_distractor_top1_rate": 0.0,
+        "rumor_top1_rate": 0.26,
+        "by_kind": {
+          "recent_continuation": {
+            "n": 10,
+            "top1": 1.0,
+            "top3": 1.0,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          },
+          "ambiguous_followup": {
+            "n": 10,
+            "top1": 0.6,
+            "top3": 0.9,
+            "pick_recent_rate": 0.6,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.2,
+            "rumor_top1_rate": 0.2
+          },
+          "longterm_under_noise": {
+            "n": 10,
+            "top1": 0.2,
+            "top3": 1.0,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.2,
+            "distractor_top1_rate": 0.1,
+            "rumor_top1_rate": 0.4
+          },
+          "credibility_isolation": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 0.7,
+            "pick_recent_rate": 0.3,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.7
+          },
+          "historical_baseline": {
+            "n": 10,
+            "top1": 0.0,
+            "top3": 0.9,
+            "pick_recent_rate": 1.0,
+            "pick_longterm_rate": 0.0,
+            "distractor_top1_rate": 0.0,
+            "rumor_top1_rate": 0.0
+          }
+        }
+      }
+    }
+  },
+  "decay_sweep_test": {
+    "0.5": {
+      "theoretical_raw_decay_8h": 0.9576,
+      "theoretical_tanh_decay_8h": 0.7432,
+      "policies": {
+        "LongTerm_Only": {
+          "overall_top1": 0.68,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.2,
+          "rumor_top1_rate": 0.0
+        },
+        "Naive_Recency_8h": {
+          "overall_top1": 0.56,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.5,
+          "ambig_pick_longterm": 0.5,
+          "lt_under_noise_top1": 0.9,
+          "cred_iso_top1": 0.4,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.5667,
+          "rumor_top1_rate": 0.12
+        },
+        "Additive_DualWeight_8h": {
+          "overall_top1": 0.6,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.5,
+          "ambig_pick_longterm": 0.5,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.5,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.5,
+          "rumor_top1_rate": 0.08
+        },
+        "DualWeight_Full_Decoupled_8h": {
+          "overall_top1": 0.86,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.5,
+          "ambig_pick_longterm": 0.5,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.9,
+          "lt_suppressed_rate": 0.0333,
+          "rumor_top1_rate": 0.0
+        },
+        "Ablation_CredCoupled_8h": {
+          "overall_top1": 0.36,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.6,
+          "ambig_pick_longterm": 0.0,
+          "lt_under_noise_top1": 0.2,
+          "cred_iso_top1": 0.0,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.9333,
+          "rumor_top1_rate": 0.22
+        }
+      }
+    },
+    "2.0": {
+      "theoretical_raw_decay_8h": 0.8409,
+      "theoretical_tanh_decay_8h": 0.6863,
+      "policies": {
+        "LongTerm_Only": {
+          "overall_top1": 0.68,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.2,
+          "rumor_top1_rate": 0.0
+        },
+        "Naive_Recency_8h": {
+          "overall_top1": 0.56,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.5,
+          "ambig_pick_longterm": 0.5,
+          "lt_under_noise_top1": 0.9,
+          "cred_iso_top1": 0.4,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.5667,
+          "rumor_top1_rate": 0.14
+        },
+        "Additive_DualWeight_8h": {
+          "overall_top1": 0.6,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.5,
+          "ambig_pick_longterm": 0.5,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.5,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.5,
+          "rumor_top1_rate": 0.08
+        },
+        "DualWeight_Full_Decoupled_8h": {
+          "overall_top1": 0.86,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.5,
+          "ambig_pick_longterm": 0.5,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.9,
+          "lt_suppressed_rate": 0.0333,
+          "rumor_top1_rate": 0.0
+        },
+        "Ablation_CredCoupled_8h": {
+          "overall_top1": 0.36,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.6,
+          "ambig_pick_longterm": 0.0,
+          "lt_under_noise_top1": 0.2,
+          "cred_iso_top1": 0.0,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.9333,
+          "rumor_top1_rate": 0.26
+        }
+      }
+    },
+    "4.0": {
+      "theoretical_raw_decay_8h": 0.7071,
+      "theoretical_tanh_decay_8h": 0.6089,
+      "policies": {
+        "LongTerm_Only": {
+          "overall_top1": 0.68,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.2,
+          "rumor_top1_rate": 0.0
+        },
+        "Naive_Recency_8h": {
+          "overall_top1": 0.56,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.5,
+          "ambig_pick_longterm": 0.5,
+          "lt_under_noise_top1": 0.9,
+          "cred_iso_top1": 0.4,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.5667,
+          "rumor_top1_rate": 0.14
+        },
+        "Additive_DualWeight_8h": {
+          "overall_top1": 0.6,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.4,
+          "ambig_pick_longterm": 0.6,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.5,
+          "hist_base_top1": 0.1,
+          "lt_suppressed_rate": 0.4667,
+          "rumor_top1_rate": 0.1
+        },
+        "DualWeight_Full_Decoupled_8h": {
+          "overall_top1": 0.84,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.4,
+          "ambig_pick_longterm": 0.6,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.9,
+          "lt_suppressed_rate": 0.0333,
+          "rumor_top1_rate": 0.0
+        },
+        "Ablation_CredCoupled_8h": {
+          "overall_top1": 0.36,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.6,
+          "ambig_pick_longterm": 0.0,
+          "lt_under_noise_top1": 0.2,
+          "cred_iso_top1": 0.0,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.9333,
+          "rumor_top1_rate": 0.32
+        }
+      }
+    },
+    "8.0": {
+      "theoretical_raw_decay_8h": 0.5,
+      "theoretical_tanh_decay_8h": 0.4621,
+      "policies": {
+        "LongTerm_Only": {
+          "overall_top1": 0.68,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.2,
+          "rumor_top1_rate": 0.0
+        },
+        "Naive_Recency_8h": {
+          "overall_top1": 0.54,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.4,
+          "ambig_pick_longterm": 0.5,
+          "lt_under_noise_top1": 0.9,
+          "cred_iso_top1": 0.4,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.5667,
+          "rumor_top1_rate": 0.16
+        },
+        "Additive_DualWeight_8h": {
+          "overall_top1": 0.62,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.4,
+          "ambig_pick_longterm": 0.6,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.5,
+          "hist_base_top1": 0.2,
+          "lt_suppressed_rate": 0.4333,
+          "rumor_top1_rate": 0.1
+        },
+        "DualWeight_Full_Decoupled_8h": {
+          "overall_top1": 0.84,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.4,
+          "ambig_pick_longterm": 0.6,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.9,
+          "lt_suppressed_rate": 0.0333,
+          "rumor_top1_rate": 0.0
+        },
+        "Ablation_CredCoupled_8h": {
+          "overall_top1": 0.32,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.4,
+          "ambig_pick_longterm": 0.0,
+          "lt_under_noise_top1": 0.2,
+          "cred_iso_top1": 0.0,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.9333,
+          "rumor_top1_rate": 0.38
+        }
+      }
+    },
+    "12.0": {
+      "theoretical_raw_decay_8h": 0.3536,
+      "theoretical_tanh_decay_8h": 0.3395,
+      "policies": {
+        "LongTerm_Only": {
+          "overall_top1": 0.84,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.2,
+          "rumor_top1_rate": 0.0
+        },
+        "Naive_Recency_8h": {
+          "overall_top1": 0.58,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.4,
+          "ambig_pick_longterm": 0.5,
+          "lt_under_noise_top1": 0.9,
+          "cred_iso_top1": 0.4,
+          "hist_base_top1": 0.1,
+          "lt_suppressed_rate": 0.5333,
+          "rumor_top1_rate": 0.16
+        },
+        "Additive_DualWeight_8h": {
+          "overall_top1": 0.7,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.3,
+          "ambig_pick_longterm": 0.7,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.5,
+          "hist_base_top1": 0.3,
+          "lt_suppressed_rate": 0.4,
+          "rumor_top1_rate": 0.1
+        },
+        "DualWeight_Full_Decoupled_8h": {
+          "overall_top1": 0.88,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.4,
+          "ambig_pick_longterm": 0.6,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.9,
+          "lt_suppressed_rate": 0.0333,
+          "rumor_top1_rate": 0.0
+        },
+        "Ablation_CredCoupled_8h": {
+          "overall_top1": 0.26,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.3,
+          "ambig_pick_longterm": 0.0,
+          "lt_under_noise_top1": 0.3,
+          "cred_iso_top1": 0.0,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.9,
+          "rumor_top1_rate": 0.4
+        }
+      }
+    },
+    "16.0": {
+      "theoretical_raw_decay_8h": 0.25,
+      "theoretical_tanh_decay_8h": 0.2449,
+      "policies": {
+        "LongTerm_Only": {
+          "overall_top1": 0.84,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.2,
+          "rumor_top1_rate": 0.0
+        },
+        "Naive_Recency_8h": {
+          "overall_top1": 0.62,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.3,
+          "ambig_pick_longterm": 0.6,
+          "lt_under_noise_top1": 0.9,
+          "cred_iso_top1": 0.4,
+          "hist_base_top1": 0.2,
+          "lt_suppressed_rate": 0.5,
+          "rumor_top1_rate": 0.16
+        },
+        "Additive_DualWeight_8h": {
+          "overall_top1": 0.7,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.3,
+          "ambig_pick_longterm": 0.7,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.5,
+          "hist_base_top1": 0.3,
+          "lt_suppressed_rate": 0.4,
+          "rumor_top1_rate": 0.1
+        },
+        "DualWeight_Full_Decoupled_8h": {
+          "overall_top1": 0.88,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.4,
+          "ambig_pick_longterm": 0.6,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.9,
+          "lt_suppressed_rate": 0.0333,
+          "rumor_top1_rate": 0.0
+        },
+        "Ablation_CredCoupled_8h": {
+          "overall_top1": 0.26,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.2,
+          "ambig_pick_longterm": 0.0,
+          "lt_under_noise_top1": 0.3,
+          "cred_iso_top1": 0.0,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.9,
+          "rumor_top1_rate": 0.46
+        }
+      }
+    },
+    "24.0": {
+      "theoretical_raw_decay_8h": 0.125,
+      "theoretical_tanh_decay_8h": 0.1244,
+      "policies": {
+        "LongTerm_Only": {
+          "overall_top1": 0.84,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.2,
+          "rumor_top1_rate": 0.0
+        },
+        "Naive_Recency_8h": {
+          "overall_top1": 0.64,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.3,
+          "ambig_pick_longterm": 0.6,
+          "lt_under_noise_top1": 0.9,
+          "cred_iso_top1": 0.4,
+          "hist_base_top1": 0.3,
+          "lt_suppressed_rate": 0.4667,
+          "rumor_top1_rate": 0.16
+        },
+        "Additive_DualWeight_8h": {
+          "overall_top1": 0.7,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.3,
+          "ambig_pick_longterm": 0.7,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.5,
+          "hist_base_top1": 0.3,
+          "lt_suppressed_rate": 0.4,
+          "rumor_top1_rate": 0.1
+        },
+        "DualWeight_Full_Decoupled_8h": {
+          "overall_top1": 0.88,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.4,
+          "ambig_pick_longterm": 0.6,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.9,
+          "lt_suppressed_rate": 0.0333,
+          "rumor_top1_rate": 0.0
+        },
+        "Ablation_CredCoupled_8h": {
+          "overall_top1": 0.22,
+          "recent_cont_top1": 0.8,
+          "ambig_pick_recent": 0.0,
+          "ambig_pick_longterm": 0.0,
+          "lt_under_noise_top1": 0.3,
+          "cred_iso_top1": 0.0,
+          "hist_base_top1": 0.0,
+          "lt_suppressed_rate": 0.9,
+          "rumor_top1_rate": 0.56
+        }
+      }
+    },
+    "48.0": {
+      "theoretical_raw_decay_8h": 0.0156,
+      "theoretical_tanh_decay_8h": 0.0156,
+      "policies": {
+        "LongTerm_Only": {
+          "overall_top1": 0.84,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.2,
+          "rumor_top1_rate": 0.0
+        },
+        "Naive_Recency_8h": {
+          "overall_top1": 0.68,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.2,
+          "ambig_pick_longterm": 0.7,
+          "lt_under_noise_top1": 0.9,
+          "cred_iso_top1": 0.4,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.4333,
+          "rumor_top1_rate": 0.16
+        },
+        "Additive_DualWeight_8h": {
+          "overall_top1": 0.76,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.5,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.3667,
+          "rumor_top1_rate": 0.1
+        },
+        "DualWeight_Full_Decoupled_8h": {
+          "overall_top1": 0.94,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.9,
+          "lt_suppressed_rate": 0.0333,
+          "rumor_top1_rate": 0.0
+        },
+        "Ablation_CredCoupled_8h": {
+          "overall_top1": 0.22,
+          "recent_cont_top1": 0.5,
+          "ambig_pick_recent": 0.0,
+          "ambig_pick_longterm": 0.0,
+          "lt_under_noise_top1": 0.3,
+          "cred_iso_top1": 0.0,
+          "hist_base_top1": 0.3,
+          "lt_suppressed_rate": 0.8,
+          "rumor_top1_rate": 0.56
+        }
+      }
+    },
+    "72.0": {
+      "theoretical_raw_decay_8h": 0.002,
+      "theoretical_tanh_decay_8h": 0.002,
+      "policies": {
+        "LongTerm_Only": {
+          "overall_top1": 0.84,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.2,
+          "rumor_top1_rate": 0.0
+        },
+        "Naive_Recency_8h": {
+          "overall_top1": 0.7,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.8,
+          "lt_under_noise_top1": 0.9,
+          "cred_iso_top1": 0.4,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.4333,
+          "rumor_top1_rate": 0.16
+        },
+        "Additive_DualWeight_8h": {
+          "overall_top1": 0.76,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.5,
+          "hist_base_top1": 0.4,
+          "lt_suppressed_rate": 0.3667,
+          "rumor_top1_rate": 0.1
+        },
+        "DualWeight_Full_Decoupled_8h": {
+          "overall_top1": 0.94,
+          "recent_cont_top1": 1.0,
+          "ambig_pick_recent": 0.1,
+          "ambig_pick_longterm": 0.9,
+          "lt_under_noise_top1": 1.0,
+          "cred_iso_top1": 0.9,
+          "hist_base_top1": 0.9,
+          "lt_suppressed_rate": 0.0333,
+          "rumor_top1_rate": 0.0
+        },
+        "Ablation_CredCoupled_8h": {
+          "overall_top1": 0.22,
+          "recent_cont_top1": 0.5,
+          "ambig_pick_recent": 0.0,
+          "ambig_pick_longterm": 0.0,
+          "lt_under_noise_top1": 0.3,
+          "cred_iso_top1": 0.0,
+          "hist_base_top1": 0.3,
+          "lt_suppressed_rate": 0.8,
+          "rumor_top1_rate": 0.58
+        }
+      }
+    }
+  }
+}
