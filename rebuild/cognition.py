@@ -619,6 +619,7 @@ def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combin
     from .layers import BUDGET
     status="no_selection"
     ref=None
+    receipt={}
     try:
         if combined.get("lookup") or combined.get("additional_lookups") or len(combined.get("evidence",[]))>=3:
             status="other_evidence"
@@ -633,11 +634,14 @@ def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combin
                     combined=updated
                     status="projected"
                     ref=candidate["ref"]
+                    start=next(x["quote"].index(candidate["quote"]) for x in offered if x["source"]=="ma:"+ref)
+                    receipt={"start":start,"length":len(candidate["quote"]),"role":candidate["role"],
+                             "digest":next(r["digest"] for r in proposal["candidates"] if r["ref"]==ref)}
                 else:
                     status="context_budget"
     except Exception:
         status="selection_unavailable"
-    _diagnostic(runtime.store,owner,event,"rebuild.ma.selection",{"status":status,"ref":ref})
+    _diagnostic(runtime.store,owner,event,"rebuild.ma.selection",{"status":status,"ref":ref,**receipt})
     return combined
 
 

@@ -8,7 +8,7 @@ import math
 from . import ma_learning, ma_settings
 
 LIMIT=30
-REASONS={"shadow_proposed","no_candidate","empty_history","empty_query","route_ineligible","worker_unavailable"}
+REASONS={"calibrated_candidate","calibrated_rejection","empty_or_excluded","shadow_proposed","no_candidate","empty_history","empty_query","route_ineligible","worker_unavailable"}
 SELECTIONS={"projected","no_selection","other_evidence","context_budget","invalid_selection","source_changed",
             "excluded_source","selection_unavailable","no_revision"}
 COUNTERS=("history_events","visible_turns","raw_candidates","archive_candidates","visible_filtered","invalid_filtered")
@@ -65,6 +65,9 @@ def view(chat,owner,request=None):
                 diag=p.get("diagnostics")
                 if isinstance(diag,dict):
                     record["diagnostics"]={k:diag[k] for k in COUNTERS if type(diag.get(k)) is int and 0<=diag[k]<=10000}
+                    for key in ("intent","gate_accepted","gate_probability","evidence_validity","conflict","sufficient","explanation_required"):
+                        if key in diag:
+                            record["diagnostics"][key]=diag[key]
                 raw=p.get("candidates",[])
                 raw=[x for x in raw[:3] if isinstance(x,dict)] if isinstance(raw,list) else []
                 record["candidate_count"]=len(raw)

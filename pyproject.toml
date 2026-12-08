@@ -13,6 +13,7 @@ dependencies = ["PyJWT[crypto]>=2.8,<3"]
 [project.optional-dependencies]
 rebuild = ["gunicorn>=23,<24", "PyJWT[crypto]>=2.10,<3", "filelock>=3.16,<4"]
 
+rebuild-ma = ["numpy>=1.26,<3", "onnxruntime>=1.18,<2", "tokenizers>=0.20,<1"]
 rebuild-mcp = ["mcp>=1.29.1,<2"]
 rebuild-web = ["trafilatura>=2.0,<3"]
 
@@ -23,8 +24,9 @@ synora-worker = "synora.chat_worker:main"
 synora-gateway = "synora.owner_gateway:main"
 
 [tool.setuptools]
-packages = ["synora", "rebuild"]
+packages = ["synora", "rebuild", "rebuild.ma_runtime"]
 
 [tool.setuptools.package-data]
 synora = ["*.html"]
-rebuild = ["*.html", "ma_runtime/*.mjs"]
+rebuild = ["*.html"]
+"rebuild.ma_runtime" = ["*.mjs", "*.json", "*.npz"]

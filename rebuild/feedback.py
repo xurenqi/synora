@@ -55,6 +55,7 @@ def _note(row):
     if body.startswith("```"):
         body=re.sub(r"^```(?:json)?\s*|\s*```$","",body,flags=re.I).strip()
     proposal=None
+    ma_reviews=None
     teaching=None
     revision=None
     suggestion=None
@@ -63,13 +64,14 @@ def _note(row):
             packet = json.loads(body)
         except ValueError:
             return None
-        if not isinstance(packet,dict) or set(packet)-{"note","internal_state","chat_context","long_term","ace_routes","memory_revision","prompt_suggestion"}:
+        if not isinstance(packet,dict) or set(packet)-{"note","internal_state","chat_context","long_term","ace_routes","memory_revision","prompt_suggestion","ma_reviews"}:
             return None
         body = packet.get("note")
         if not isinstance(body,str) or not body.strip() or len(body)>MAX_NOTE:
             return None
         internal = _internal(packet.get("internal_state"))
         proposal=packet.get("long_term")
+        ma_reviews=packet.get("ma_reviews")
         teaching=packet.get("ace_routes")
         revision=packet.get("memory_revision")
         suggestion=packet.get("prompt_suggestion")
@@ -83,6 +85,8 @@ def _note(row):
         note["chat_context"] = selected
     if isinstance(proposal,dict) and set(proposal) in ({"body","quote"},{"body","quote","ref"}) and all(isinstance(v,str) and len(v)<=240 for v in proposal.values()):
         note["long_term"]=proposal
+    if isinstance(ma_reviews,list) and len(ma_reviews)<=6:
+        note["ma_reviews"]=ma_reviews
     if isinstance(teaching,list) and len(teaching)<=6:
         note["ace_routes"]=teaching
     if isinstance(revision,dict) and set(revision)=={"id","revision","action","body","quote"}:
@@ -236,6 +240,9 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
         data["context_pool"]=teaching_window[-1].get("_context_pool",{})
         data["ace_routes"]={k:{"name":v["name"],"steps":v["steps"]} for k,v in route_options.items()}
         selection_prompt+=ace.TEACHING_PROTOCOL
+        if any(row.get("ma_source") for row in teaching_window):
+            selection_prompt+="\n仅评价带 ma_source 的轮次。按该轮原问题评价实际引用片段是否有帮助。可选 ma_reviews 数组，每项为 {ref:轮次字符串,rating:1或-1}；无法判断时省略。"
+
     # Stable background precedes changing observations; field meaning and
     # existing parser/receipt structure stay unchanged.
     order=("identity_background","owner_notes","owner_supplement","existing_long_term","ace_routes")

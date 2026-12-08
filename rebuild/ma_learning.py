@@ -112,7 +112,123 @@ def prune(db,owner):
 
 def remove_session(db,owner,session):
     if not exists(db):return
-    for table in ("rebuild_ma_rating","rebuild_ma_offer"):
+    for table in ("rebuild_ma_rating","rebuild_ma_offer", *(("rebuild_ma_fact_feedback",) if fact_table(db) else ())):
         db.execute(f"""DELETE FROM {table} WHERE owner=? AND
             (source_turn IN (SELECT id FROM rebuild_turns WHERE session=?)
             OR request IN (SELECT id FROM rebuild_turns WHERE session=?))""",(owner,session,session))
+
+
+def fact_table(db):
+    return db.execute("SELECT 1 FROM sqlite_master WHERE name='rebuild_ma_fact_feedback'").fetchone()
+
+
+def record_fact(db, owner, request, ref, reward, *, teacher=False):
+    """Explicit factual confirmation or correction of the offered source version."""
+    import time
+    if type(reward) is not int or reward not in ((-1,1) if teacher else (-2,2)):
+        raise ValueError("invalid factual feedback")
+    if not exists(db):
+        raise KeyError("unknown MA offer")
+    offer = db.execute("SELECT * FROM rebuild_ma_offer WHERE owner=? AND request=? AND ref=?",
+                       (owner,request,ref)).fetchone()
+    if not offer or not valid(db,owner,offer):
+        raise KeyError("changed or missing MA source")
+    db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ma_fact_feedback(
+        owner TEXT, request TEXT, ref TEXT, source_turn TEXT, role TEXT, source_digest TEXT,
+        cue_digest TEXT, reward INTEGER, created REAL, source TEXT, PRIMARY KEY(owner,request,ref,source))""")
+    source = "teacher" if teacher else "user"
+    prior = db.execute("SELECT reward FROM rebuild_ma_fact_feedback WHERE owner=? AND request=? AND ref=? AND source=?",
+                       (owner,request,ref,source)).fetchone()
+    if prior:
+        if prior[0] != reward:
+            raise ValueError("conflicting feedback receipt")
+        return {"changed":False}
+    db.execute("INSERT INTO rebuild_ma_fact_feedback VALUES(?,?,?,?,?,?,?,?,?,?)",
+               (owner,request,ref,offer["source_turn"],offer["role"],offer["source_digest"],
+                offer["cue_digest"],reward,time.time(),source))
+    if reward == 2:
+        from . import ma_history_sync
+        ma_history_sync.consolidate(db,owner,request,ref)
+    return {"changed":True}
+
+
+def fact_history(db, owner, rows):
+    if not rows or not fact_table(db):
+        return {}
+    refs = [r["id"] for r in rows]
+    placeholders = ",".join("?" for _ in refs)
+    history = {}
+    for row in db.execute(f"""SELECT f.*,t.prompt,
+            (SELECT COUNT(*) FROM rebuild_turns n JOIN rebuild_sessions s ON n.session=s.id
+             WHERE s.owner=f.owner AND n.created>f.created AND n.state='done') AS age_turns
+        FROM rebuild_ma_fact_feedback f JOIN rebuild_turns t ON t.id=f.request
+        WHERE f.owner=? AND f.ref IN ({placeholders}) ORDER BY f.created""", (owner,*refs)):
+        if valid(db,owner,row):
+            history.setdefault(row["ref"],[]).append(dict(row))
+    return history
+
+
+def fact_weights(records, query, encoder, relevant):
+    if not records:
+        return .75, 1.
+    pos = neg = utility_pos = utility_neg = 0.
+    q = encoder.encode([query], is_query=True)[0]
+    for record in records:
+        reward, age = record["reward"], record["age_turns"]
+        decay = 2 ** (-age/400)
+        if reward == 2:
+            pos += 2*decay
+        elif reward == -2:
+            neg += 3.5*decay
+        sim = float(q @ encoder.encode([record["prompt"]], is_query=True)[0])
+        weight = max(0., (min(1.,sim)-.62)/.38)**1.5 * 2**(-age/100)
+        if reward > 0:
+            utility_pos += reward * weight * relevant
+        else:
+            utility_neg += -reward * weight
+    utility = 1 + .5*(utility_pos-utility_neg)/(4+utility_pos+utility_neg)
+    return (3+pos)/(4+pos+neg), utility
+
+
+def review_sources(db, owner, window):
+    """Bind teacher labels to the actual excerpt and the current source version."""
+    import json
+    if not exists(db):
+        return
+    for turn in window:
+        if not turn["visible_context"]["complete"]:
+            continue
+        source = turn.get("supplemental_evidence")
+        if not source:
+            row = db.execute("""SELECT e.payload FROM events e JOIN rebuild_turns t
+                ON t.event=json_extract(e.payload,'$.chat_event')
+                WHERE e.actor=? AND t.id=? AND e.topic='rebuild.ma.selection'
+                AND json_extract(e.payload,'$.status')='projected' ORDER BY e.seq DESC LIMIT 1""",
+                (owner, turn["turn"])).fetchone()
+            if row:
+                source = json.loads(row[0])
+                if type(source.get("start")) is int and type(source.get("length")) is int:
+                    tid, role = source["ref"].rsplit(":",1)
+                    body = ma_advisor._source(db,owner,tid,role)
+                    if body and hash_body(body)==source.get("digest"):
+                        start=source["start"]
+                        source["quote"]=body[start:start+source["length"]]
+        if not source or not source.get("quote"):
+            continue
+        offer = db.execute("SELECT * FROM rebuild_ma_offer WHERE owner=? AND request=? AND ref=?",
+                           (owner,turn["turn"],source["ref"])).fetchone()
+        if offer and valid(db,owner,offer) and source["quote"] in ma_advisor._source(db,owner,offer["source_turn"],offer["role"]):
+            turn["ma_source"] = {k:source[k] for k in ("ref","role","quote")}
+
+
+def apply_review(db, owner, window, reviews):
+    if not isinstance(reviews,list):
+        return
+    by_ref = {r["ref"]:r for r in window if r.get("ma_source")}
+    for review in reviews:
+        if not isinstance(review,dict) or set(review)!={"ref","rating"}:
+            continue
+        ref, rating = review["ref"], review["rating"]
+        if isinstance(ref,str) and ref in by_ref and type(rating) is int and rating in (-1,1):
+            turn=by_ref.pop(ref)
+            record_fact(db,owner,turn["turn"],turn["ma_source"]["ref"],rating,teacher=True)

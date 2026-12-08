@@ -1176,7 +1176,15 @@ async function openMAFeedback(turn){
     finally{buttons.forEach(b=>b.disabled=false);}
    }));
    function mark(){buttons.forEach((b,i)=>{const selected=item.rating===values[i][0];b.classList.toggle('primary',selected);b.setAttribute('aria-pressed',String(selected));});}
-   mark();controls.append(...buttons);card.append(title,body,controls);host.append(card);
+   mark();controls.append(...buttons);
+   for(const [rating,label] of [[2,'确认事实'],[-2,'事实有误']]){
+    controls.append(smallButton(label,async()=>{
+     try{await api('/api/ma/fact',{request:turn,ref:item.ref,rating});
+      if(epoch===maFeedbackEpoch)statusNode.textContent='事实反馈已保存。';}
+     catch(e){if(epoch===maFeedbackEpoch)statusNode.textContent='未保存：'+e.message;}
+    }));
+   }
+   card.append(title,body,controls);host.append(card);
   }
  }catch(e){if(epoch===maFeedbackEpoch)statusNode.textContent='读取失败：'+e.message;}
 }

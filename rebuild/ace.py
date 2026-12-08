@@ -132,6 +132,15 @@ def teaching_window(db,owner,session,event,selector):
         complete=complete and len(r["prompt"])<=1600 and len(r["answer"])<=800
         row={"ref":str(len(rows)-i),"turn":r["id"],"user":r["prompt"][:1600],"assistant":r["answer"][:800],
              "visible_context":{"complete":False}}
+        dispatch=db.execute("SELECT decision FROM rebuild_ace_dispatch WHERE owner=? AND turn=?",(owner,r["id"])).fetchone()
+        supplemental=json.loads(dispatch[0]).get("ma_projection") if dispatch else None
+        if supplemental:
+            from . import ma_advisor
+            body=ma_advisor._source(db,owner,supplemental["turn"],supplemental["role"])
+            if body is None or ma_advisor._digest(body)!=supplemental["digest"]:
+                complete=False
+            else:
+                row["supplemental_evidence"]={"ref":supplemental["ref"],"role":supplemental["role"],"quote":body[:360]}
         if complete:
             added={}
             keys=[]

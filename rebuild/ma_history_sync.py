@@ -59,3 +59,20 @@ def runner(db,owner):
 
 def refresh(db,owner,*,before):
     return sync(db,owner,ma_advisor.history(db,owner,"",before=before))
+
+
+def consolidate(db, owner, request, ref):
+    """Apply explicit confirmation to the versioned derived DSH graph."""
+    import time
+    refresh(db,owner,before=time.time())
+    row=db.execute("SELECT snapshot,sha256 FROM rebuild_ma_index WHERE owner=?", (owner,)).fetchone()
+    if not row or ma_persistent.digest(row[0])!=row[1]:
+        return
+    state=json.loads(row[0])
+    if not any(r["id"]==ref for r in state["rows"]):
+        return
+    output=ma_persistent.invoke("confirm",state,ref=ref,receipt=request+":"+ref)
+    if output["changed"]:
+        encoded=ma_persistent.encode(output["state"])
+        db.execute("UPDATE rebuild_ma_index SET revision=revision+1,snapshot=?,sha256=? WHERE owner=?",
+                   (encoded,ma_persistent.digest(encoded),owner))

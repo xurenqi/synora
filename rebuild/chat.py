@@ -206,7 +206,7 @@ class Chat:
     def _recover_pending(self, db, owner, session):
         """Only while holding the session lock; never contact the model."""
         self._owner(db,owner,session)
-        rows=db.execute("""SELECT t.id,t.event,t.provider,c.status AS call_status,c.result,
+        rows=db.execute("""SELECT t.id,t.event,t.provider,t.prompt,c.status AS call_status,c.result,
             f.status AS final_status,f.result AS final_result
             FROM rebuild_turns t LEFT JOIN model_calls c ON c.event_seq=t.event
             AND c.provider=t.provider AND c.slot='rebuild-chat'
@@ -227,6 +227,12 @@ class Chat:
                             answer=candidate
                 except (ValueError,TypeError):
                     pass
+            if answer is not None:
+                from . import ma_unified
+                payload=json.loads(db.execute("SELECT payload FROM events WHERE seq=?",(row["event"],)).fetchone()[0])
+                if payload.get("ma_joint_context"):
+                    saved=db.execute("SELECT decision FROM rebuild_ace_dispatch WHERE owner=? AND turn=?",(owner,row["id"])).fetchone()
+                    answer=ma_unified.verified_reply(db,owner,row["id"],row["prompt"],payload,json.loads(saved[0]) if saved else {}) or answer
             state="done" if answer is not None else "uncertain"
             db.execute("UPDATE rebuild_turns SET state=?,answer=? WHERE id=? AND state='pending'",
                 (state,answer,row["id"]))
@@ -317,6 +323,9 @@ class Chat:
             if self.independent_environment and event_data.get("environment_update") is False:
                 observed=None
             teaching_window=ace.teaching_window(db,owner,session,event,selector) if self.independent_environment else []
+            if event_data.get("ma_review_due") and len(teaching_window)==6:
+                from . import ma_learning
+                ma_learning.review_sources(db,owner,teaching_window)
             route_options=ace.routes(db,owner) if teaching_window else {}
             visible_memory=longterm.selected(db,owner)
             messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=visible_memory,prompts=prompts,teaching_window=teaching_window,route_options=route_options)
@@ -345,6 +354,8 @@ class Chat:
                 for name,write in (
                     ("memory",lambda: longterm.revise(db,self.store,owner,turn,revision,visible_memory)
                      if revision is not None else longterm.promote(db,self.store,owner,source,proposal) if source is not None else None),
+                    ("ma_review",lambda: ma_learning.apply_review(db,owner,teaching_window,result["note"].get("ma_reviews"))
+                     if event_data.get("ma_review_due") and len(teaching_window)==6 else None),
                     ("teaching",lambda: ace.teach(db,owner,event,teaching_window,result["note"].get("ace_routes"),route_options)),
                 ):
                     db.execute("SAVEPOINT "+name)
@@ -366,7 +377,19 @@ class Chat:
                 with self.store.transaction(write=False) as db:
                     selector=selector if selector is not None else cp.role(db,owner)
                     providers=runtime.providers if not self.independent_environment else [p for p in runtime.providers if p==selector]
-                    selected=auto_feedback.choose(db,owner,event,providers,reply_provider,prompt,observation)
+                    if observation.get("ma_joint_context"):
+                        # A busy maintenance slot can defer a batch. Resume the oldest
+                        # completed boundary that has no durable provider attempt.
+                        batch=db.execute("""SELECT t.id,t.event FROM rebuild_turns t JOIN events e ON e.seq=t.event
+                            WHERE t.session=? AND t.event<=? AND t.state='done'
+                            AND json_extract(e.payload,'$.ma_review_due')=1 AND NOT EXISTS(
+                                SELECT 1 FROM model_calls c WHERE c.event_seq=t.event AND c.provider=? AND c.slot=?)
+                            ORDER BY t.event LIMIT 1""",(session,event,selector,feedback.SLOT)).fetchone()
+                        selected=selector if batch and selector in providers else None
+                        if selected:
+                            turn_id,event=batch["id"],batch["event"]
+                    else:
+                        selected=auto_feedback.choose(db,owner,event,providers,reply_provider,prompt,observation)
                 if selected is None:
                     return
                 auxiliary=cognition.model_runtime(runtime,selected,limit=768,timeout=25)
@@ -396,6 +419,16 @@ class Chat:
         if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>8000:
             raise ValueError("invalid message")
         command=ace.recognize_command(prompt)
+        # Freeze this account's mode for the current turn. Never mutate shared
+        # Chat flags while processing concurrent users.
+        from . import ma_settings
+        try:
+            ma_shadow,ma_consume,ma_persist,ma_archive_enabled=ma_settings.flags(self,owner,guest=guest)
+        except Exception as exc:
+            ma_shadow=ma_consume=ma_persist=ma_archive_enabled=False
+            logging.getLogger(__name__).warning("MA settings skipped: %s",type(exc).__name__)
+        from . import ma_unified
+        joint_context = bool(self.independent_environment and ma_consume and ma_unified.configured() and command is None)
         with self.store.transaction() as db:
             if new_session:
                 existing=db.execute("SELECT 1 FROM rebuild_sessions WHERE id=?",(session,)).fetchone()
@@ -454,13 +487,15 @@ class Chat:
                 if self.independent_environment:
                     db.execute("SAVEPOINT ace_memory_roll")
                     try:
-                        mt.roll(db,self.store,owner,session,total-len(rows))
+                        mt.roll(db,self.store,owner,session,max(0,total-5) if joint_context else total-len(rows))
                     except Exception as exc:
                         db.execute("ROLLBACK TO ace_memory_roll")
                         logging.getLogger(__name__).warning("ACO memory roll skipped: %s",type(exc).__name__)
                     finally:
                         db.execute("RELEASE ace_memory_roll")
                 auxiliary=feedback.auxiliary_context(db,owner,session,sampled_at,selector) if self.independent_environment and provider==mt.PROVIDER else None
+                if joint_context:
+                    rows=rows[:5]
                 plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary)
                 messages=plan.messages
                 visible=plan.retained_turns
@@ -469,6 +504,12 @@ class Chat:
                     "first_visible_turn":total-visible+1 if visible else None,
                     "complete_history":total==visible}
                 evidence={"session":session,"turn":request_id,"state_revision":state["revision"],"requested_at":requested_at,"memory_task_input_isolated":task_blocked}
+                if joint_context:
+                    evidence["ma_joint_context"]=True
+                    if ma_unified.verbatim(prompt):
+                        evidence["ma_visible_versions"]={r["id"]:hashlib.sha256(r["prompt"].encode()).hexdigest()
+                            for r in rows[:visible]}
+                    evidence["ma_review_due"]=(total+1)%6==0
                 if web_allowed:
                     evidence["web_allowed"]=True
                 evidence["layer_view"]={"history_turns":[r["id"] for r in reversed(rows[:plan.retained_turns])],
@@ -509,38 +550,48 @@ class Chat:
                     logging.getLogger(__name__).warning("ACE prediction skipped: %s",type(exc).__name__)
         if command is not None and dispatch["kind"]=="direct_tool":
             return self._direct_tool_turn(owner,request_id,event,dispatch,command["args"])
-        # Freeze this account's mode for the current turn. Never mutate shared
-        # Chat flags while processing concurrent users.
-        from . import ma_settings
-        try:
-            ma_shadow,ma_consume,ma_persist,ma_archive_enabled=ma_settings.flags(self,owner,guest=guest)
-        except Exception as exc:
-            ma_shadow=ma_consume=ma_persist=ma_archive_enabled=False
-            logging.getLogger(__name__).warning("MA settings skipped: %s",type(exc).__name__)
         # A and direct tools never gain a selector call.
         ma_trial=None
         ma_previews=[]
         if (ma_shadow or ma_consume) and self.independent_environment and command is None:
             try:
-                from . import ma_advisor
-                with self.store.transaction(write=ma_persist) as db:
-                    kwargs={}
-                    if ma_persist:
-                        from . import ma_history_sync
-                        kwargs["runner"]=ma_history_sync.runner(db,owner)
-                        if ma_archive_enabled:
-                            from . import ma_archive
-                            kwargs["archive"]=lambda recent:ma_archive.advise(db,owner,request_id,prompt,
-                                before=sampled_at,recent=recent,visible=evidence["layer_view"]["history_turns"])
-                    proposal=ma_advisor.propose(db,owner,request_id,prompt,dispatch,
-                        before=sampled_at,visible=evidence["layer_view"]["history_turns"],**kwargs)
+                from . import ma_advisor, ma_unified
+                unified = ma_unified.configured() and not task_blocked and dispatch.get("kind") in ("direct","preflight","postjudge")
+                if unified:
+                    visible_ids = evidence["layer_view"]["history_turns"]
+                    with self.store.transaction(write=ma_archive_enabled) as db:
+                        snapshot = ma_unified.prepare(db,owner,request_id,prompt,sampled_at,visible_ids,ma_archive_enabled)
+                    proposal = ma_unified.propose(snapshot,owner,request_id,prompt,dispatch,sampled_at,visible_ids)
+                effective_dispatch, effective_messages = dispatch, messages
+                with self.store.transaction(write=ma_persist or bool(unified and ma_consume)) as db:
+                    if unified and ma_consume:
+                        projected = ma_unified.projection(db,owner,request_id,prompt,proposal,messages)
+                        effective_dispatch = ma_unified.finalize(db,owner,request_id,dispatch,proposal["diagnostics"],
+                                                       selector in runtime.providers,web_allowed)
+                        if projected and effective_dispatch.get("mode")=="auto" and not web_allowed and effective_dispatch.get("route") in ("A","C"):
+                            effective_messages = projected
+                            effective_dispatch = {**effective_dispatch,"ma_projection":proposal["candidates"][0]}
+                            db.execute("UPDATE rebuild_ace_dispatch SET decision=? WHERE owner=? AND turn=?",
+                                       (json.dumps(effective_dispatch),owner,request_id))
+                    if not unified:
+                        kwargs={}
+                        if ma_persist:
+                            from . import ma_history_sync
+                            kwargs["runner"]=ma_history_sync.runner(db,owner)
+                            if ma_archive_enabled:
+                                from . import ma_archive
+                                kwargs["archive"]=lambda recent:ma_archive.advise(db,owner,request_id,prompt,
+                                    before=sampled_at,recent=recent,visible=evidence["layer_view"]["history_turns"])
+                        proposal=ma_advisor.propose(db,owner,request_id,prompt,dispatch,
+                            before=sampled_at,visible=evidence["layer_view"]["history_turns"],**kwargs)
                     if ma_persist and not task_blocked:
                         from . import ma_learning
                         ma_learning.remember_offers(db,owner,request_id,prompt,proposal)
-                    if ma_consume and not task_blocked and dispatch.get("kind") in ("preflight","postjudge"):
+                    if ma_consume and not task_blocked and effective_dispatch.get("kind") in ("preflight","postjudge"):
                         ma_previews=ma_advisor.previews(db,owner,request_id,proposal)
                         if ma_previews:
                             ma_trial=(request_id,proposal)
+                dispatch,messages = effective_dispatch,effective_messages
                 self.store.emit("rebuild.ma.shadow",{
                     "turn":request_id,"route":proposal["route"],"reason":proposal["reason"],
                     "mode":"consume" if ma_consume else "shadow","archive":ma_archive_enabled,
@@ -568,12 +619,17 @@ class Chat:
                 self._completion(db,owner,event,"uncertain")
             return {"state":"uncertain","answer":None}
         with self.store.transaction() as db:
+            grounded=ma_unified.verified_reply(db,owner,request_id,prompt,evidence,dispatch)
+            if grounded is not None:
+                answer=grounded
             db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(answer,request_id))
             self._completion(db,owner,event,"done")
             if self.independent_environment:
                 db.execute("SAVEPOINT ace_memory_capture")
                 try:
-                    mt.capture(db,self.store,owner,session,request_id,event,provider,task_blocked)
+                    mt.capture(db,self.store,owner,session,request_id,event,provider,task_blocked or grounded is not None)
+                    if joint_context:
+                        mt.roll(db,self.store,owner,session,max(0,total+1-5))
                 except Exception as exc:
                     db.execute("ROLLBACK TO ace_memory_capture")
                     logging.getLogger(__name__).warning("ACO memory capture skipped: %s",type(exc).__name__)
@@ -613,7 +669,7 @@ class Chat:
 
     def _schedule_maintenance(self,owner,session,turn,provider,prompt,event,evidence,runtime,selector,prompts,had_demand):
         def work():
-            if self.automatic_feedback and not had_demand:
+            if self.automatic_feedback and (not had_demand or evidence.get("ma_review_due")):
                 self._automatic_feedback(owner,session,turn,provider,prompt,event,evidence,runtime,selector,prompts)
             if self.independent_environment:
                 try:
@@ -777,11 +833,16 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 if path=="/api/ma/settings":
                     from . import ma_settings
                     return response("200 OK",ma_settings.save(chat,owner,body))
-                if path=="/api/ma/rating":
+                if path in ("/api/ma/rating","/api/ma/fact"):
                     from . import ma_settings
                     if not ma_settings.available(chat):raise PermissionError("MA unavailable")
                     if set(body)!={"request","ref","rating"} or not isinstance(body["request"],str) or not ID.fullmatch(body["request"]) or not isinstance(body["ref"],str) or len(body["ref"])>100:
                         raise ValueError("invalid MA feedback")
+                    if path=="/api/ma/fact":
+                        from . import ma_learning
+                        if not ma_settings.flags(chat,owner)[2]:raise ValueError("persistent MA is disabled")
+                        with chat.store.transaction() as db:
+                            return response("200 OK",ma_learning.record_fact(db,owner,body["request"],body["ref"],body["rating"]))
                     return response("200 OK",chat.rate_ma(owner,body["request"],body["ref"],body["rating"]))
                 if path=="/api/ace/settings":
                     return response("200 OK",ace.save_settings(chat.store,owner,body["mode"],body.get("forced"),body["auto_train"]))
