@@ -1,0 +1,15 @@
+# T28 — Raw-text decision scope and cost
+2026-12-08. Independent prototype, not actual MA/ACE. 24 authored Chinese decision cases, 72 records in a shared searchable pool. A/B each 12 cases, same author, constructed basic and paraphrase challenge; not independently annotated or blind, no training or calibration. Query entity and date explicitly supplied; record date and channel are visible metadata. No per-record gold action, polarity, relevance or truth label used at inference. Gold action and risk assigned by author (risk is an input to cost-aware policy and evaluation). Fixed tiny polarity regex, negative first, uncertainty next, positive last; no general negation, entailment or semantic reasoning. Rank by character bigram cosine. Scope filter exact entity substring and date; source filter treats system/field as trusted by channel, not independently verified truth. Conflict or missing polarity triggers check. Cost-aware requires two distinct trusted channels before high-impact proceed (risk>=5); not proof of independent source. No memory defaults to check. Max three transferred records; source-filtered transfer count excludes scanned/discarded records; not equal CPU/token cost. Loss: correct 0, unnecessary check .5, wrong proceed risk, wrong hold 1, plus .05 per selected record. Illustrative costs only.
+
+Actual JS isolate execution 56ms; source readback blob c75f78c2076abd83c66bec61aed20c068a7ab90b, 10470 characters. Removed unused empty-array expression in saved source, otherwise same function; standalone Node wrapper not separately run. Corpus and budget assertions passed.
+
+| Method | A correct /12 | B correct /12 | A/B wrong proceed | A/B checks | A/B loss |
+|---|---:|---:|---|---|---|
+| no memory |4|4|0/0|12/12|4/4|
+| top1 |4|3|3/0|3/9|16.6/6.6|
+| top3 |3|3|2/4|9/6|14.3/18.8|
+| scoped |9|6|2/0|3/10|10.8/4.3|
+| scoped+source |12|6|0/0|4/10|.7/3.65|
+| cost-aware |10|6|0/0|6/10|1.7/3.65|
+
+Scoped+source selects 14/13 records across A/B. All six B misses become check (B01,B02,B06,B07,B09,B10): phrasing outside frozen lexicon, e.g. 复核无误, 准予发布, 闭馆, 暂不可提交. Risk gate no demonstrated benefit: worsens A with two unnecessary checks, unchanged B. B advantage over no-memory loss only .35 under arbitrary chosen cost. Do not claim reliable safety from zero wrong proceed on small constructed set. No explicit source-copy dependence detection or learned verifier; no independently tested confirmation utility (correct proceed counts as outcome, not confidence gain). No natural entity resolution, temporal interpretation, real open history, real user data, BGE, actual ACE or inference API. 72 records form shared pool including A/B; B does not independently test unseen documents at index construction, only different cases and paraphrases. No tuning on B. Next freeze corpus, replace lexical polarity extraction with a generic semantic verifier evaluated on separately authored cases and contradiction/supersession; compare against conservative check baseline at different costs and inspect raw outputs. Avoid further hand-coded synonym patches. No production, ACE or Codex branch changes. T1–T27 not rerun.
