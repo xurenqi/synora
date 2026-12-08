@@ -616,7 +616,7 @@ class Chat:
                     "mode":"consume" if ma_consume else "shadow","archive":ma_archive_enabled,
                     "diagnostics":proposal.get("diagnostics",{}),
                     "offered_refs":[v["source"][3:] for v in ma_previews],
-                    "candidates":[{k:v for k,v in row.items() if k!="digest"}
+                    "candidates":[{k:v for k,v in row.items() if k not in ("digest","old_quote","new_quote")}
                                   for row in proposal["candidates"]]},actor=owner)
             except Exception as exc:
                 ma_trial=None
