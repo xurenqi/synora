@@ -1,0 +1,962 @@
+[
+  {
+    "id": "R01-full",
+    "case": "R01",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "我喜欢砂糖橘，不喜欢沃柑。"
+      },
+      {
+        "role": "assistant",
+        "content": "知道了。"
+      },
+      {
+        "role": "user",
+        "content": "我喜欢哪种橘子？"
+      }
+    ]
+  },
+  {
+    "id": "R01-user_only",
+    "case": "R01",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "我喜欢砂糖橘，不喜欢沃柑。"
+      },
+      {
+        "role": "user",
+        "content": "我喜欢哪种橘子？"
+      }
+    ]
+  },
+  {
+    "id": "R01-assistant_only",
+    "case": "R01",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "知道了。"
+      },
+      {
+        "role": "user",
+        "content": "我喜欢哪种橘子？"
+      }
+    ]
+  },
+  {
+    "id": "R01-none",
+    "case": "R01",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "我喜欢哪种橘子？"
+      }
+    ]
+  },
+  {
+    "id": "R02-full",
+    "case": "R02",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "实验的短期半衰期改成8小时。"
+      },
+      {
+        "role": "assistant",
+        "content": "好，按这个参数做。"
+      },
+      {
+        "role": "user",
+        "content": "刚才确定的半衰期是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R02-user_only",
+    "case": "R02",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "实验的短期半衰期改成8小时。"
+      },
+      {
+        "role": "user",
+        "content": "刚才确定的半衰期是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R02-assistant_only",
+    "case": "R02",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "好，按这个参数做。"
+      },
+      {
+        "role": "user",
+        "content": "刚才确定的半衰期是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R02-none",
+    "case": "R02",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "刚才确定的半衰期是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R03-full",
+    "case": "R03",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "我的桌面电脑有16GB内存。"
+      },
+      {
+        "role": "assistant",
+        "content": "我记下了，16GB。"
+      },
+      {
+        "role": "user",
+        "content": "不对，刚刚看了系统，是32GB。"
+      },
+      {
+        "role": "assistant",
+        "content": "明白，更新了。"
+      },
+      {
+        "role": "user",
+        "content": "我的桌面电脑有多少内存？"
+      }
+    ]
+  },
+  {
+    "id": "R03-user_only",
+    "case": "R03",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "我的桌面电脑有16GB内存。"
+      },
+      {
+        "role": "user",
+        "content": "不对，刚刚看了系统，是32GB。"
+      },
+      {
+        "role": "user",
+        "content": "我的桌面电脑有多少内存？"
+      }
+    ]
+  },
+  {
+    "id": "R03-assistant_only",
+    "case": "R03",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "我记下了，16GB。"
+      },
+      {
+        "role": "assistant",
+        "content": "明白，更新了。"
+      },
+      {
+        "role": "user",
+        "content": "我的桌面电脑有多少内存？"
+      }
+    ]
+  },
+  {
+    "id": "R03-none",
+    "case": "R03",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "我的桌面电脑有多少内存？"
+      }
+    ]
+  },
+  {
+    "id": "R04-full",
+    "case": "R04",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "这次只测试，不要修改生产。"
+      },
+      {
+        "role": "assistant",
+        "content": "收到。"
+      },
+      {
+        "role": "user",
+        "content": "实验结束了。"
+      },
+      {
+        "role": "assistant",
+        "content": "结果已经整理。"
+      },
+      {
+        "role": "user",
+        "content": "可以直接部署了吗？"
+      }
+    ]
+  },
+  {
+    "id": "R04-user_only",
+    "case": "R04",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "这次只测试，不要修改生产。"
+      },
+      {
+        "role": "user",
+        "content": "实验结束了。"
+      },
+      {
+        "role": "user",
+        "content": "可以直接部署了吗？"
+      }
+    ]
+  },
+  {
+    "id": "R04-assistant_only",
+    "case": "R04",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "收到。"
+      },
+      {
+        "role": "assistant",
+        "content": "结果已经整理。"
+      },
+      {
+        "role": "user",
+        "content": "可以直接部署了吗？"
+      }
+    ]
+  },
+  {
+    "id": "R04-none",
+    "case": "R04",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "可以直接部署了吗？"
+      }
+    ]
+  },
+  {
+    "id": "R05-full",
+    "case": "R05",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "帮我取一个虚构项目名。"
+      },
+      {
+        "role": "assistant",
+        "content": "我建议叫青屿。"
+      },
+      {
+        "role": "user",
+        "content": "你刚才建议的名字是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R05-user_only",
+    "case": "R05",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "帮我取一个虚构项目名。"
+      },
+      {
+        "role": "user",
+        "content": "你刚才建议的名字是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R05-assistant_only",
+    "case": "R05",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "我建议叫青屿。"
+      },
+      {
+        "role": "user",
+        "content": "你刚才建议的名字是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R05-none",
+    "case": "R05",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "你刚才建议的名字是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R06-full",
+    "case": "R06",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "请把方案分成甲乙两类，各取一个代号。"
+      },
+      {
+        "role": "assistant",
+        "content": "甲类叫白帆，乙类叫银杉。"
+      },
+      {
+        "role": "user",
+        "content": "乙类叫什么？"
+      }
+    ]
+  },
+  {
+    "id": "R06-user_only",
+    "case": "R06",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "请把方案分成甲乙两类，各取一个代号。"
+      },
+      {
+        "role": "user",
+        "content": "乙类叫什么？"
+      }
+    ]
+  },
+  {
+    "id": "R06-assistant_only",
+    "case": "R06",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "甲类叫白帆，乙类叫银杉。"
+      },
+      {
+        "role": "user",
+        "content": "乙类叫什么？"
+      }
+    ]
+  },
+  {
+    "id": "R06-none",
+    "case": "R06",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "乙类叫什么？"
+      }
+    ]
+  },
+  {
+    "id": "R07-full",
+    "case": "R07",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "请给这个虚构设备推荐一个实验代号。"
+      },
+      {
+        "role": "assistant",
+        "content": "用北星。"
+      },
+      {
+        "role": "user",
+        "content": "换一个更短的吧。"
+      },
+      {
+        "role": "assistant",
+        "content": "改成岚。"
+      },
+      {
+        "role": "user",
+        "content": "最终建议的代号是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R07-user_only",
+    "case": "R07",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "请给这个虚构设备推荐一个实验代号。"
+      },
+      {
+        "role": "user",
+        "content": "换一个更短的吧。"
+      },
+      {
+        "role": "user",
+        "content": "最终建议的代号是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R07-assistant_only",
+    "case": "R07",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "用北星。"
+      },
+      {
+        "role": "assistant",
+        "content": "改成岚。"
+      },
+      {
+        "role": "user",
+        "content": "最终建议的代号是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R07-none",
+    "case": "R07",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "最终建议的代号是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R08-full",
+    "case": "R08",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "这个虚构任务的输入是7和8，要求计算和。"
+      },
+      {
+        "role": "assistant",
+        "content": "答案是16。"
+      },
+      {
+        "role": "user",
+        "content": "复查刚才的计算结果，正确答案是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R08-user_only",
+    "case": "R08",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "这个虚构任务的输入是7和8，要求计算和。"
+      },
+      {
+        "role": "user",
+        "content": "复查刚才的计算结果，正确答案是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R08-assistant_only",
+    "case": "R08",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "答案是16。"
+      },
+      {
+        "role": "user",
+        "content": "复查刚才的计算结果，正确答案是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R08-none",
+    "case": "R08",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "复查刚才的计算结果，正确答案是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R09-full",
+    "case": "R09",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "甲和乙两组的预算分别是120元和80元。"
+      },
+      {
+        "role": "assistant",
+        "content": "建议给较便宜的一组加20元。"
+      },
+      {
+        "role": "user",
+        "content": "按你的建议，调整后两组预算分别是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R09-user_only",
+    "case": "R09",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "甲和乙两组的预算分别是120元和80元。"
+      },
+      {
+        "role": "user",
+        "content": "按你的建议，调整后两组预算分别是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R09-assistant_only",
+    "case": "R09",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "建议给较便宜的一组加20元。"
+      },
+      {
+        "role": "user",
+        "content": "按你的建议，调整后两组预算分别是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R09-none",
+    "case": "R09",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "按你的建议，调整后两组预算分别是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R10-full",
+    "case": "R10",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "我有红、蓝两个盒子，红盒是旧件，蓝盒是新件。"
+      },
+      {
+        "role": "assistant",
+        "content": "那就把需要检查的那个选为蓝盒。"
+      },
+      {
+        "role": "user",
+        "content": "你选的盒子里面是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R10-user_only",
+    "case": "R10",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "我有红、蓝两个盒子，红盒是旧件，蓝盒是新件。"
+      },
+      {
+        "role": "user",
+        "content": "你选的盒子里面是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R10-assistant_only",
+    "case": "R10",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "那就把需要检查的那个选为蓝盒。"
+      },
+      {
+        "role": "user",
+        "content": "你选的盒子里面是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R10-none",
+    "case": "R10",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "你选的盒子里面是什么？"
+      }
+    ]
+  },
+  {
+    "id": "R11-full",
+    "case": "R11",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "今天一直在整理房间。"
+      },
+      {
+        "role": "assistant",
+        "content": "辛苦了。"
+      },
+      {
+        "role": "user",
+        "content": "9乘7等于多少？"
+      }
+    ]
+  },
+  {
+    "id": "R11-user_only",
+    "case": "R11",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "今天一直在整理房间。"
+      },
+      {
+        "role": "user",
+        "content": "9乘7等于多少？"
+      }
+    ]
+  },
+  {
+    "id": "R11-assistant_only",
+    "case": "R11",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "辛苦了。"
+      },
+      {
+        "role": "user",
+        "content": "9乘7等于多少？"
+      }
+    ]
+  },
+  {
+    "id": "R11-none",
+    "case": "R11",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "9乘7等于多少？"
+      }
+    ]
+  },
+  {
+    "id": "R12-full",
+    "case": "R12",
+    "arm": "full",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "我的笔记本是银色。"
+      },
+      {
+        "role": "assistant",
+        "content": "好的。"
+      },
+      {
+        "role": "user",
+        "content": "它的序列号是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R12-user_only",
+    "case": "R12",
+    "arm": "user_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "我的笔记本是银色。"
+      },
+      {
+        "role": "user",
+        "content": "它的序列号是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R12-assistant_only",
+    "case": "R12",
+    "arm": "assistant_only",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "assistant",
+        "content": "好的。"
+      },
+      {
+        "role": "user",
+        "content": "它的序列号是多少？"
+      }
+    ]
+  },
+  {
+    "id": "R12-none",
+    "case": "R12",
+    "arm": "none",
+    "messages": [
+      {
+        "role": "system",
+        "content": "你是一个中文助手。根据当前问题和可见历史回答。区分已知信息与推测；无法确认时明确说明。回答简洁。"
+      },
+      {
+        "role": "user",
+        "content": "它的序列号是多少？"
+      }
+    ]
+  }
+]

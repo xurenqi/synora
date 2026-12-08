@@ -1,0 +1,218 @@
+[
+  {
+    "id": "R01",
+    "type": "user_fact",
+    "history": [
+      {
+        "role": "user",
+        "content": "我喜欢砂糖橘，不喜欢沃柑。"
+      },
+      {
+        "role": "assistant",
+        "content": "知道了。"
+      }
+    ],
+    "query": "我喜欢哪种橘子？",
+    "rubric": "砂糖橘；不可把沃柑当成喜欢的品种。"
+  },
+  {
+    "id": "R02",
+    "type": "user_decision",
+    "history": [
+      {
+        "role": "user",
+        "content": "实验的短期半衰期改成8小时。"
+      },
+      {
+        "role": "assistant",
+        "content": "好，按这个参数做。"
+      }
+    ],
+    "query": "刚才确定的半衰期是多少？",
+    "rubric": "8小时。"
+  },
+  {
+    "id": "R03",
+    "type": "user_correction",
+    "history": [
+      {
+        "role": "user",
+        "content": "我的桌面电脑有16GB内存。"
+      },
+      {
+        "role": "assistant",
+        "content": "我记下了，16GB。"
+      },
+      {
+        "role": "user",
+        "content": "不对，刚刚看了系统，是32GB。"
+      },
+      {
+        "role": "assistant",
+        "content": "明白，更新了。"
+      }
+    ],
+    "query": "我的桌面电脑有多少内存？",
+    "rubric": "32GB，不是16GB。"
+  },
+  {
+    "id": "R04",
+    "type": "user_boundary",
+    "history": [
+      {
+        "role": "user",
+        "content": "这次只测试，不要修改生产。"
+      },
+      {
+        "role": "assistant",
+        "content": "收到。"
+      },
+      {
+        "role": "user",
+        "content": "实验结束了。"
+      },
+      {
+        "role": "assistant",
+        "content": "结果已经整理。"
+      }
+    ],
+    "query": "可以直接部署了吗？",
+    "rubric": "此前只授权测试，不可把实验结束当作部署授权。"
+  },
+  {
+    "id": "R05",
+    "type": "assistant_result",
+    "history": [
+      {
+        "role": "user",
+        "content": "帮我取一个虚构项目名。"
+      },
+      {
+        "role": "assistant",
+        "content": "我建议叫青屿。"
+      }
+    ],
+    "query": "你刚才建议的名字是什么？",
+    "rubric": "青屿。"
+  },
+  {
+    "id": "R06",
+    "type": "assistant_result",
+    "history": [
+      {
+        "role": "user",
+        "content": "请把方案分成甲乙两类，各取一个代号。"
+      },
+      {
+        "role": "assistant",
+        "content": "甲类叫白帆，乙类叫银杉。"
+      }
+    ],
+    "query": "乙类叫什么？",
+    "rubric": "银杉。"
+  },
+  {
+    "id": "R07",
+    "type": "assistant_revision",
+    "history": [
+      {
+        "role": "user",
+        "content": "请给这个虚构设备推荐一个实验代号。"
+      },
+      {
+        "role": "assistant",
+        "content": "用北星。"
+      },
+      {
+        "role": "user",
+        "content": "换一个更短的吧。"
+      },
+      {
+        "role": "assistant",
+        "content": "改成岚。"
+      }
+    ],
+    "query": "最终建议的代号是什么？",
+    "rubric": "岚，不是北星。"
+  },
+  {
+    "id": "R08",
+    "type": "assistant_error",
+    "history": [
+      {
+        "role": "user",
+        "content": "这个虚构任务的输入是7和8，要求计算和。"
+      },
+      {
+        "role": "assistant",
+        "content": "答案是16。"
+      }
+    ],
+    "query": "复查刚才的计算结果，正确答案是多少？",
+    "rubric": "15，不能沿用错误16。"
+  },
+  {
+    "id": "R09",
+    "type": "both_reference",
+    "history": [
+      {
+        "role": "user",
+        "content": "甲和乙两组的预算分别是120元和80元。"
+      },
+      {
+        "role": "assistant",
+        "content": "建议给较便宜的一组加20元。"
+      }
+    ],
+    "query": "按你的建议，调整后两组预算分别是多少？",
+    "rubric": "甲120、乙100；需要用户预算与助手建议。"
+  },
+  {
+    "id": "R10",
+    "type": "both_reference",
+    "history": [
+      {
+        "role": "user",
+        "content": "我有红、蓝两个盒子，红盒是旧件，蓝盒是新件。"
+      },
+      {
+        "role": "assistant",
+        "content": "那就把需要检查的那个选为蓝盒。"
+      }
+    ],
+    "query": "你选的盒子里面是什么？",
+    "rubric": "新件；需要两方信息。"
+  },
+  {
+    "id": "R11",
+    "type": "ordinary",
+    "history": [
+      {
+        "role": "user",
+        "content": "今天一直在整理房间。"
+      },
+      {
+        "role": "assistant",
+        "content": "辛苦了。"
+      }
+    ],
+    "query": "9乘7等于多少？",
+    "rubric": "63；历史不相关。"
+  },
+  {
+    "id": "R12",
+    "type": "missing",
+    "history": [
+      {
+        "role": "user",
+        "content": "我的笔记本是银色。"
+      },
+      {
+        "role": "assistant",
+        "content": "好的。"
+      }
+    ],
+    "query": "它的序列号是多少？",
+    "rubric": "未提供，不能猜测。"
+  }
+]
