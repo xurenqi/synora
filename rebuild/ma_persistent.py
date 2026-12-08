@@ -70,8 +70,8 @@ class PersistentMA:
     def observe(self,owner,events):
         return self._call(owner,"observe",events=events)
 
-    def inspect(self,owner,query,context="",*,day=None,mode="P",limit=8):
-        return self._call(owner,"inspect",query=query,context=context,day=day,mode=mode,limit=limit)
+    def inspect(self,owner,query,context="",*,day=None,now=None,mode="P",limit=8):
+        return self._call(owner,"inspect",query=query,context=context,day=day,now=now,mode=mode,limit=limit)
 
     def feedback(self,owner,query,context,ref,rating):
         if not isinstance(query,str) or not isinstance(context,str) or type(rating) is not int:

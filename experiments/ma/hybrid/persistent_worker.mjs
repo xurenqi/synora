@@ -15,7 +15,7 @@ switch(p.op){
  case 'confirm':
   changed=m.confirmUse(p.ref,p.receipt);result={confirmed:changed,...m.stats()};break;
  case 'inspect':
-  result=m.inspect(p.query,p.context,{day:p.day??m.stats().latestDay,limit:p.limit??8,mode:p.mode??'P'});break;
+  result=m.inspect(p.query,p.context,{day:p.day??m.stats().latestDay,now:p.now??Date.now(),limit:p.limit??8,mode:p.mode??'P'});break;
  case 'stats':result=m.stats();break;
  default:throw Error('unsupported operation');
 }

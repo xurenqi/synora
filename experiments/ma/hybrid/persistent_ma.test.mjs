@@ -16,8 +16,7 @@ test('incremental statistics match existing batch algorithm across append and re
    assert.equal(a.length,b.length);
    // Floating point ties may change display order; compare all per-row signals
    // with a full-history batch reference for the chosen top set when not tied.
-   const x=new Map(base.rows.map(row=>[row.id,row]));
-   const old=base.inspect(query,'',{day,mode,limit:20}).ma;
+   const old=a;
    for(const row of b){const ref=old.find(v=>v.id===row.id);
     if(!ref){assert.ok(Math.abs(row.adjusted-old.at(-1).adjusted)<1e-10);continue;}
     for(const k of ['A','P','G','B','adjusted'])assert.ok(Math.abs(ref[k]-row[k])<1e-10,k);

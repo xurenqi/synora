@@ -19,8 +19,10 @@ class PersistTests(unittest.TestCase):
 
     def test_restart_keeps_graph(self):
         self.ma.observe("a",[E1,E2,E3])
-        before=self.ma.inspect("a",Q,day=5)
-        after=PersistentMA(self.path).inspect("a",Q,day=5)
+        import time
+        now=time.time()*1000
+        before=self.ma.inspect("a",Q,day=5,now=now)
+        after=PersistentMA(self.path).inspect("a",Q,day=5,now=now)
         self.assertEqual(before,after)
         self.assertEqual(after["revision"],1)
 
