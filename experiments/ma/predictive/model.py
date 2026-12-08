@@ -111,7 +111,11 @@ class ResearchMA:
                                 background[successor] = self._read(
                                     self.background_counts[successor], now)
                             # Keep an ubiquitous source's zero residual exact.
-                            numerator -= (count / opportunities) * background[successor]
+                            expected = (count / opportunities) * background[successor]
+                            noise = 8 * max(math.ulp(numerator), math.ulp(expected))
+                            numerator -= expected
+                            if numerator <= noise:
+                                continue
                         if numerator > 0:
                             weight = self.continuation * numerator / (count + self.prior)
                             if weight > 0:
@@ -169,8 +173,8 @@ class ResearchMA:
             delta = max(abs(updated[ref] - z[ref]) for ref in raw)
             z = updated
             if delta <= (1.0 - self.competition) * tolerance:
-                break
-        return z
+                return z
+        raise ArithmeticError("candidate competition exceeded its convergence budget")
 
     def activate(self, text, *, now=0.0, eligible=None, hops=2,
                  association="excess", inhibit=True, limit=3):

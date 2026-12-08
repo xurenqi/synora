@@ -77,6 +77,22 @@ class PredictionTests(unittest.TestCase):
                         fast["daily_scores"][-1]["new"])
         self.assertEqual(fast["direct_recall_after_silence"], ["old"])
 
+    def test_exact_independence_has_no_positive_roundoff_edge(self):
+        m = ResearchMA()
+        m.observe("target", "风铃")
+        for i in range(44):
+            source = "雨棚" if i < 30 else "眼镜"
+            result = "风铃" if i < 15 or 30 <= i < 37 else "木勺"
+            record_pair(m, 0, str(i), source, result)
+        self.assertEqual(m.activate("雨棚", eligible={"target"}), [])
+
+    def test_incomplete_competition_is_reported(self):
+        m = ResearchMA(competition=.999)
+        for ref in ("a", "b"):
+            m.observe(ref, "风铃")
+        with self.assertRaises(ArithmeticError):
+            m.activate("风铃")
+
     def test_competition_is_symmetric_for_identical_candidates(self):
         m = ResearchMA()
         for ref in ("a", "b"):
