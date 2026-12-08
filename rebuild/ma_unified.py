@@ -212,7 +212,7 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         )
         # A correction link describes a specific old/new statement pair.
         # Do not erase or globally downrank the old utterance.
-        if not literal and c["q_curr"] and not c["q_hist"] and links.get(ref):
+        if not literal and not c["q_hist"] and temporal != "historical" and intent != "prior_statement_check" and links.get(ref):
             report.update(conflict="linked_correction", sufficient=False,
                           explanation_required=True, semantic_context_eligible=False)
             # Give B the newer evidence when it is part of the live candidate pool.
@@ -220,12 +220,15 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
                 new_ref = link["new_turn"] + ":user"
                 new = by_id.get(new_ref)
                 if new and new_ref not in visible_refs and new_ref != ref:
-                    if ma_advisor._digest(new["text"]) != link["new_digest"]:
+                    if (ma_advisor._digest(new["text"]) != link["new_digest"]
+                        or link["new_quote"] not in new["text"][:360]
+                        or link["old_quote"] not in c["text"][:360]):
                         continue
                     proposal["candidates"].append(dict(
                         ref=new_ref, turn=link["new_turn"], role="user",
                         score=0.0, gain=0.0, digest=link["new_digest"],
-                        origin="correction", supersedes=ref))
+                        origin="correction", supersedes=ref,
+                        old_quote=link["old_quote"], new_quote=link["new_quote"]))
                     break
         elif not literal and (c["rel_t"] and c["q_curr"] or -2 in ratings):
             report.update(
