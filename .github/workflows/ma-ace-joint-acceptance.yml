@@ -1,0 +1,57 @@
+name: MA ACE joint acceptance
+on:
+  push:
+    branches: [research/ma-ace-unified-20261209]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated test dependencies
+        run: python -m pip install '.[rebuild,rebuild-ma]'
+      - name: New joint regression tests
+        run: python -m unittest -v rebuild.test_ma_joint_memory_tasks rebuild.test_ma_semantic_context rebuild.test_ma_batch_recovery
+      - name: Related integration regression
+        if: always()
+        run: python -m unittest -v rebuild.test_ace_memory_tasks rebuild.test_ace_dispatch rebuild.test_ma_learning rebuild.test_ma_advisor rebuild.test_ma_consumption_e2e rebuild.test_ma_history_sync rebuild.test_ma_persistent rebuild.test_ma_archive rebuild.test_ma_observe
+  bge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install '.[rebuild,rebuild-ma]'
+      - name: Download and verify frozen public model
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/bge/onnx"
+          curl --fail --location --silent --show-error --retry 2 --max-time 180 https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/tokenizer.json -o "$RUNNER_TEMP/bge/tokenizer.json"
+          curl --fail --location --silent --show-error --retry 2 --max-time 180 https://huggingface.co/Xenova/bge-small-zh-v1.5/resolve/main/onnx/model.onnx -o "$RUNNER_TEMP/bge/onnx/model.onnx"
+          cd "$RUNNER_TEMP/bge"
+          sha256sum -c <<'SUMS'
+          48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26  tokenizer.json
+          69a0b846f4f116b5e6aabf9546ea6754d02264f3211a13a1bd69b31b8040749a  onnx/model.onnx
+          SUMS
+      - name: Actual CPU retrieval and SQLite integration
+        run: |
+          export SYNORA_MA_MODEL_CACHE="$RUNNER_TEMP/bge"
+          /usr/bin/time -v python -m unittest -v rebuild.test_ma_unified
