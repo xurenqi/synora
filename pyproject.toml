@@ -27,4 +27,4 @@ packages = ["synora", "rebuild"]
 
 [tool.setuptools.package-data]
 synora = ["*.html"]
-rebuild = ["*.html"]
+rebuild = ["*.html", "ma_runtime/*.mjs"]

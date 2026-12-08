@@ -11,7 +11,7 @@ import subprocess
 from contextlib import closing
 from pathlib import Path
 
-WORKER=Path(__file__).resolve().parents[1]/"experiments"/"ma"/"hybrid"/"persistent_worker.mjs"
+WORKER=Path(__file__).resolve().parent/"ma_runtime"/"persistent_worker.mjs"
 MAX_BYTES=32*1024*1024
 
 def encode(value):

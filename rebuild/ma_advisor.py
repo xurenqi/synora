@@ -8,7 +8,7 @@ from pathlib import Path
 
 MAX_TURNS = 128
 MAX_CANDIDATES = 3
-WORKER = Path(__file__).resolve().parents[1] / 'experiments' / 'ma' / 'hybrid' / 'ace_worker.mjs'
+WORKER = Path(__file__).resolve().parent / 'ma_runtime' / 'ace_worker.mjs'
 
 
 def _digest(body):
