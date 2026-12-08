@@ -1,0 +1,1327 @@
+{
+  "topics": 12,
+  "ages_hours": [
+    0.5,
+    3,
+    6,
+    12,
+    24,
+    72
+  ],
+  "halves_hours": [
+    1,
+    3,
+    6,
+    12
+  ],
+  "results": {
+    "3": {
+      "A:base:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.8333333333333334,
+        "distractor1": 0
+      },
+      "A:recent:1:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:1:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:3:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.875,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:3:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.875,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:6:current": {
+        "n": 24,
+        "top1": 0.4166666666666667,
+        "top3": 1,
+        "distractor1": 0.08333333333333333
+      },
+      "A:gated:6:current": {
+        "n": 24,
+        "top1": 0.4166666666666667,
+        "top3": 1,
+        "distractor1": 0.08333333333333333
+      },
+      "A:recent:12:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:gated:12:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "G:base:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "A:base:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.7916666666666666,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.7083333333333334,
+        "distractor1": 0.08333333333333333
+      },
+      "A:gated:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.7083333333333334,
+        "distractor1": 0
+      },
+      "A:gated:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "G:base:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      }
+    },
+    "6": {
+      "A:base:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.8333333333333334,
+        "distractor1": 0
+      },
+      "A:recent:1:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:1:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:3:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.7083333333333334,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:3:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.7083333333333334,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:6:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.875,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:6:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.875,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:12:current": {
+        "n": 24,
+        "top1": 0.4166666666666667,
+        "top3": 1,
+        "distractor1": 0.08333333333333333
+      },
+      "A:gated:12:current": {
+        "n": 24,
+        "top1": 0.4166666666666667,
+        "top3": 1,
+        "distractor1": 0.08333333333333333
+      },
+      "G:base:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "A:base:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.7916666666666666,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.7083333333333334,
+        "distractor1": 0.08333333333333333
+      },
+      "A:gated:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "G:base:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      }
+    },
+    "12": {
+      "A:base:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.8333333333333334,
+        "distractor1": 0
+      },
+      "A:recent:1:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:1:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:3:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:3:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:6:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.7083333333333334,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:6:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.7083333333333334,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:12:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.875,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:12:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.875,
+        "distractor1": 0.2916666666666667
+      },
+      "G:base:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "A:base:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.7916666666666666,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "G:base:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      }
+    },
+    "24": {
+      "A:base:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.8333333333333334,
+        "distractor1": 0
+      },
+      "A:recent:1:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:1:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:3:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:3:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:6:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:6:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:12:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.7083333333333334,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:12:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.7083333333333334,
+        "distractor1": 0.2916666666666667
+      },
+      "G:base:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "A:base:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "G:base:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      }
+    },
+    "72": {
+      "A:base:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.8333333333333334,
+        "distractor1": 0
+      },
+      "A:recent:1:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:1:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:3:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:3:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:6:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:6:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:recent:12:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:12:current": {
+        "n": 24,
+        "top1": 0.20833333333333334,
+        "top3": 0.625,
+        "distractor1": 0.2916666666666667
+      },
+      "G:base:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "A:base:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0.2916666666666667
+      },
+      "A:gated:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "G:base:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      }
+    },
+    "0.5": {
+      "A:base:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.8333333333333334,
+        "distractor1": 0
+      },
+      "A:recent:1:current": {
+        "n": 24,
+        "top1": 0.4583333333333333,
+        "top3": 1,
+        "distractor1": 0.041666666666666664
+      },
+      "A:gated:1:current": {
+        "n": 24,
+        "top1": 0.4583333333333333,
+        "top3": 1,
+        "distractor1": 0.041666666666666664
+      },
+      "A:recent:3:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:gated:3:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:6:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:gated:6:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:12:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:gated:12:current": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "G:base:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:current": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "A:base:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.7083333333333334,
+        "distractor1": 0.041666666666666664
+      },
+      "A:gated:1:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.7083333333333334,
+        "distractor1": 0
+      },
+      "A:gated:3:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.7083333333333334,
+        "distractor1": 0
+      },
+      "A:gated:6:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "A:recent:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 0.7083333333333334,
+        "distractor1": 0
+      },
+      "A:gated:12:history": {
+        "n": 24,
+        "top1": 0.5,
+        "top3": 1,
+        "distractor1": 0
+      },
+      "G:base:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:1:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:3:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:6:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:recent:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      },
+      "G:gated:12:history": {
+        "n": 24,
+        "top1": 0,
+        "top3": 0,
+        "distractor1": 0
+      }
+    }
+  }
+}
