@@ -10,7 +10,7 @@ import threading
 import time
 from . import exa_public, search_convergence, web_lookup, direct_web
 
-log=logging.getLogger(__name__)
+log=logging.getLogger("gunicorn.error")
 _lock=threading.Lock()
 _started_pid=None
 
@@ -58,4 +58,7 @@ def start(env,tools):
     root=env.get("SYNORA_DATA_DIR")
     requested=set(x.strip() for x in env.get("SYNORA_WEB_SOURCES","github").split(","))
     if root and env.get("SYNORA_EXA_MCP_ENABLED")=="1" and requested.intersection(("auto","bilibili")):
-        threading.Thread(target=_warm_exa,args=(root,),name="synora-tool-startup",daemon=True).start()
+        try:
+            threading.Thread(target=_warm_exa,args=(root,),name="synora-tool-startup",daemon=True).start()
+        except RuntimeError:
+            log.warning("tool_startup exa unavailable thread_error")

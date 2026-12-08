@@ -30,6 +30,7 @@ class StartupTests(unittest.TestCase):
     def test_cooldown_not_bypassed(self):
         with tempfile.TemporaryDirectory() as root:
             gate=startup.search_convergence.Gate(root)
+            self.assertTrue(gate.reserve("mcp.exa.ai",2))
             gate.pause("mcp.exa.ai",600)
             with patch.object(startup.time,"sleep"),patch.object(exa_public._pool,"run") as run:
                 self.assertEqual(startup._warm_exa(root),"cooldown")
