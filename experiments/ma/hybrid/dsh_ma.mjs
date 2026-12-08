@@ -1632,17 +1632,17 @@ function oneLine(s) {
 // Synora MA / DSH isolated integration candidate. No production access.
 // MA signals follow the existing MA Lab v0.2 browser port; DSH scores remain separate.
 const maStop=new Set(['the','and','this','that','with','我们','这个','那个']);
-function maCues(s){return [...new Set((s.toLowerCase().match(/[a-z0-9]+|[\u3400-\u9fff]+/g)||[]).flatMap(w=>/^[\u3400-\u9fff]/.test(w)?Array.from({length:Math.max(0,w.length-1)},(_,i)=>w.slice(i,i+2)):[w]).filter(w=>w.length>=2&&!maStop.has(w)))].sort().slice(0,32)}
-function maSignals(rows,query,context,day,h=30){
- const words=rows.map(r=>maCues(r.text)), n=rows.length, index=new Map(rows.map((r,i)=>[r.id,i]));
- const known=new Set([...maCues(query),...maCues(context)]), df=new Map();
- for(const ws of words)for(const w of ws)df.set(w,(df.get(w)||0)+1);
+export function maCues(s){return [...new Set((s.toLowerCase().match(/[a-z0-9]+|[\u3400-\u9fff]+/g)||[]).flatMap(w=>/^[\u3400-\u9fff]/.test(w)?Array.from({length:Math.max(0,w.length-1)},(_,i)=>w.slice(i,i+2)):[w]).filter(w=>w.length>=2&&!maStop.has(w)))].sort().slice(0,32)}
+export function maSignals(rows,query,context,day,h=30,cache=null){
+ const words=cache?cache.words:rows.map(r=>maCues(r.text)), n=rows.length, index=cache?cache.ids:new Map(rows.map((r,i)=>[r.id,i]));
+ const known=new Set([...maCues(query),...maCues(context)]), df=cache?cache.df:new Map();
+ if(!cache)for(const ws of words)for(const w of ws)df.set(w,(df.get(w)||0)+1);
  const idf=w=>Math.log((n+1)/((df.get(w)||0)+.5));
  const avg=words.reduce((s,w)=>s+w.length,0)/Math.max(1,n)||1;
  const bm=words.map(ws=>2.2*ws.reduce((s,w)=>s+(known.has(w)?idf(w):0),0)/(1+1.2*(.25+.75*ws.length/avg)));
  const norm=a=>{const z=a.reduce((s,v)=>s+v,0);return z?a.map(v=>v/z):a.map(()=>0)};
- const seed=norm(bm), uniform=rows.map(()=>n?1/n:0), children=rows.map(()=>[]), count=new Map(), pairs=new Map();
- rows.forEach((r,j)=>{const i=index.get(r.parent);if(i===undefined||i>=j)return;children[i].push(j);if(!words[j].length)return;const w=2**(-(day-r.day)/h);for(const x of words[i]){count.set(x,(count.get(x)||0)+w);if(!pairs.has(x))pairs.set(x,new Map());for(const y of words[j]){const m=pairs.get(x);m.set(y,(m.get(y)||0)+w/words[j].length)}}});
+ const seed=norm(bm), uniform=rows.map(()=>n?1/n:0), children=cache?cache.children:rows.map(()=>[]), count=new Map(), pairs=new Map();
+ if(!cache)rows.forEach((r,j)=>{const i=index.get(r.parent);if(i===undefined||i>=j)return;children[i].push(j);if(!words[j].length)return;const w=2**(-(day-r.day)/h);for(const x of words[i]){count.set(x,(count.get(x)||0)+w);if(!pairs.has(x))pairs.set(x,new Map());for(const y of words[j]){const m=pairs.get(x);m.set(y,(m.get(y)||0)+w/words[j].length)}}});
  function advance(a){const b=rows.map(()=>0);children.forEach((cs,i)=>{for(const j of cs)b[j]+=a[i]/cs.length});return b}
  function project(a){const m=new Map();words.forEach((ws,i)=>{for(const w of ws)m.set(w,(m.get(w)||0)+a[i]/ws.length)});return m}
  const bg=project(uniform);
@@ -1651,7 +1651,7 @@ function maSignals(rows,query,context,day,h=30){
  const A=seed.map((v,i)=>v+f.walk[i]),G=words.map((ws,i)=>A[i]>0?ws.reduce((s,w)=>s+(known.has(w)?0:(f.m.get(w)||0)-(nullf.m.get(w)||0)),0):0);
  let active=new Map();for(const w of known)if(df.has(w))active.set(w,idf(w));const total=[...active.values()].reduce((s,v)=>s+v,0);if(total)for(const [w,v] of active)active.set(w,v/total);
  const mass=new Map(active), paths=new Map([...active].map(([w,v])=>[w,{v,path:[w]}]));let trace=new Map(paths);
- for(let k=0;k<2;k++){const next=new Map(),nt=new Map();for(const [x,v] of active){for(const [y,c] of pairs.get(x)||[]){const weight=.7*c/((count.get(x)||0)+2),con=v*weight;if(!(con>0))continue;next.set(y,(next.get(y)||0)+con);const p=trace.get(x),pv=p.v*weight;if(pv>(nt.get(y)?.v||0))nt.set(y,{v:pv,path:[...p.path,y]})}}for(const [y,v] of next){mass.set(y,(mass.get(y)||0)+v);if(nt.get(y).v>(paths.get(y)?.v||0))paths.set(y,nt.get(y))}active=next;trace=nt}
+ for(let k=0;k<2;k++){const next=new Map(),nt=new Map();for(const [x,v] of active){for(const [y,c] of (cache?cache.outgoing(x,day):pairs.get(x)||[])){const weight=.7*c/((cache?cache.countAt(x,day):count.get(x)||0)+2),con=v*weight;if(!(con>0))continue;next.set(y,(next.get(y)||0)+con);const p=trace.get(x),pv=p.v*weight;if(pv>(nt.get(y)?.v||0))nt.set(y,{v:pv,path:[...p.path,y]})}}for(const [y,v] of next){mass.set(y,(mass.get(y)||0)+v);if(nt.get(y).v>(paths.get(y)?.v||0))paths.set(y,nt.get(y))}active=next;trace=nt}
  return rows.map((r,i)=>{let best=null;for(const w of words[i]){const p=paths.get(w);if(p&&(!best||p.v*idf(w)>best.v))best={v:p.v*idf(w),path:p.path}}const P=words[i].reduce((s,w)=>s+(mass.get(w)||0)*idf(w),0)/Math.sqrt(Math.max(1,words[i].length));return {...r,B:bm[i],A:A[i],G:G[i],P,path:best?.path||[],direct:seed[i],via:f.walk[i]}});
 }
 const maClone=x=>JSON.parse(JSON.stringify(x));
@@ -1673,7 +1673,7 @@ export class HybridMA {
   if(!['B','A','G','P'].includes(mode)||!Number.isInteger(limit)||limit<1||limit>20||!Number.isFinite(day)||day<(this.rows.at(-1)?.day??0)||!Number.isFinite(now))throw Error('invalid inspection');
   if(typeof query!=='string'||typeof context!=='string')throw Error('invalid cue');
   const st=maClone(this.dsh),key=maKey(query,context);
-  const scores=maSignals(this.rows,query,context,day);
+  const scores=maSignals(this.rows,query,context,day,30,this.index??null);
   const ma=scores.filter(r=>r[mode]>1e-12).map(r=>{const rating=this.ratings.find(v=>v.key===key&&v.id===r.id)?.rating??0;return {...r,rating,base:r[mode],adjusted:r[mode]*(1+rating*.5)};}).sort((a,b)=>b.adjusted-a.adjusted||a.id.localeCompare(b.id)).slice(0,limit);
   const mapRow=r=>({id:r.item.id,text:r.item.text,refs:this.links.filter(l=>l.dshId===r.item.id).map(l=>l.ref),score:r.score,stabilityHours:r.item.stabilityHours,retention:retentionOf(r.item,now),ring:r.ring??null});
   return {ma,dshDirect:retrieve(st,query,{n:limit,now}).map(mapRow),dshRipple:ripple(st,{text:query,n:Math.min(5,limit),now}).map(mapRow)};

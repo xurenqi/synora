@@ -1,0 +1,28 @@
+name: MA persistent research
+on:
+  push:
+    branches: [research/ma-dsh-integration-20261208]
+    paths:
+      - 'experiments/ma/hybrid/persistent*'
+      - 'experiments/ma/hybrid/dsh_ma.mjs'
+      - 'rebuild/ma_persistent.py'
+      - 'rebuild/test_ma_persistent.py'
+      - '.github/workflows/ma-persistent-research.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test experiments/ma/hybrid/persistent_ma.test.mjs
+      - run: python -m unittest rebuild.test_ma_persistent -v
