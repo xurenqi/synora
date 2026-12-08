@@ -49,6 +49,8 @@ class Selector:
 @unittest.skipUnless(shutil.which("node") and ma_advisor.WORKER.is_file(),"requires Node checkout")
 class MAConsumptionTests(unittest.TestCase):
     def setUp(self):
+        self.seed_fixture()
+    def seed_fixture(self):
         root=tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
         self.ds=Dialogue();self.q=Selector()
@@ -73,6 +75,9 @@ class MAConsumptionTests(unittest.TestCase):
         return result["answer"],(len(self.ds.requests)-start[0],len(self.q.requests)-start[1])
     def test_b_paired_consume_without_extra_calls(self):
         self.assertEqual(self.run_turn(enabled=False),("我不知道。",(1,1)))
+        # Independent matched history: the baseline question/reply must not
+        # enter the treatment arm's candidate pool.
+        self.seed_fixture()
         self.assertEqual(self.run_turn(),("记得："+MEM,(1,1)))
         final=self.ds.requests[-1]
         self.assertEqual(final[-1]["content"],CUE)
