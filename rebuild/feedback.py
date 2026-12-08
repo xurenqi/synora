@@ -242,7 +242,7 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
     if teaching_window:
         data["recent_dialogue"]=[{k:v for k,v in row.items() if k not in ("turn","_context_pool")} for row in teaching_window]
         data["context_pool"]=teaching_window[-1].get("_context_pool",{})
-        data["ace_routes"]={k:{"name":v["name"],"steps":v["steps"]} for k,v in route_options.items()}
+        data["ace_routes"]={k:{"name":v["name"],"steps":v["steps"],"revision":v["revision"]} for k,v in route_options.items()}
         selection_prompt+=ace.TEACHING_PROTOCOL
         if any(row.get("ma_source") for row in teaching_window):
             selection_prompt+="\n仅评价带 ma_source 的轮次。按该轮原问题评价实际引用片段是否有帮助。可选 ma_reviews 数组，每项为 {ref:轮次字符串,rating:1或-1}；无法判断时省略。若该轮用户明确纠正同一主体的同一事项，且 ma_source 是旧用户原话，可另给 ma_corrections 数组，每项 {ref:轮次字符串,old_quote:旧片段原话,new_quote:该轮用户纠正原话}。仅记录明确事实替代，不把临时情况、评价或不同事项当作纠正；不确定则省略。"
