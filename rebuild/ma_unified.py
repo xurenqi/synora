@@ -145,6 +145,7 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
     )
     with _LOCK:
         encoder, params = _models(configured())
+        encoder.begin_history(owner, rows)
         try:
             case = signals(rows, [packet], encoder, ma_res=raw)[0]
             ranked, probability, accepted = assess(case, params)
@@ -173,7 +174,7 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
                 else:
                     report["gate_policy"] = "1to1"
         finally:
-            encoder._mem_cache.clear()
+            encoder.end_history()
     report.update(
         raw_candidates=len(ranked), gate_probability=probability, gate_accepted=accepted
     )
