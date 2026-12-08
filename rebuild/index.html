@@ -221,7 +221,7 @@ body[data-view="admin"] .composer{padding-top:0}
 <dialog id="fflogs-dialog"><form method="dialog"><h2>FF Logs 查询设置</h2><p>在 <a href="https://www.fflogs.com/api/clients/" target="_blank" rel="noopener noreferrer">FF Logs 官方网站</a> 创建 V2 Public Client。此凭据仅用于公开战绩查询，不需要绑定角色。</p><p id="fflogs-config-state" role="status"></p><label>Client ID<input id="fflogs-id" autocomplete="off" maxlength="256"></label><label>Client Secret<input id="fflogs-secret" type="password" autocomplete="off" maxlength="256"></label><p>凭据只保存在服务器，已保存的内容不会回显。查询示例：#fflogs 白银乡 角色名；开启联网后使用。</p><div class="dialog-actions"><button type="button" id="fflogs-save" class="primary">保存</button><button>关闭</button></div></form></dialog>
 <dialog id="invite-dialog"><h2>用户管理</h2><small>管理员身份固定；邀请用户仅能使用自己的聊天空间。撤销不删除聊天记录。</small><form id="invite-form"><label for="invite-email">朋友的邮箱</label><input id="invite-email" type="email" maxlength="254" autocomplete="off" required placeholder="name@example.com"><footer><button type="submit" class="primary">添加白名单</button></footer></form><div id="invite-list"></div><p id="invite-sync-state"></p><details><summary>Cloudflare 自动同步设置</summary><p><small>只需配置一次限定本应用 Access 策略编辑权限的 API Token。未配置时，需另外在 Cloudflare 的邮箱名单中添加朋友。</small></p><form id="invite-token-form"><label for="invite-token">Cloudflare API Token（不回显）</label><input id="invite-token" type="password" autocomplete="new-password" maxlength="512" required placeholder="一次性配置专用令牌"><footer><button type="submit">保存并同步</button></footer></form><button id="invite-sync" type="button">重新同步</button></details><p id="invite-status" role="status"></p><footer><button id="invite-close">关闭</button></footer></dialog>
 <dialog id="config"><h2>模型设置</h2><small>连接你的模型服务。密钥仅在保存时提交，不会回显。</small><form id="config-form"><label for="config-provider">供应商</label><select id="config-provider"><option>DeepSeek</option></select><label><input type="checkbox" id="config-enabled" checked> 启用</label><label for="config-model">模型 ID</label><input id="config-model" maxlength="128" autocomplete="off" placeholder="供应商实际模型 ID"><div id="config-custom-endpoint"><label for="config-endpoint">自定义 Chat Completions 地址</label><input id="config-endpoint" type="url" autocomplete="off" maxlength="300" placeholder="https://.../compatible-mode/v1/chat/completions"></div><label for="config-key">API 密钥</label><input id="config-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="首次配置请填写"><p id="config-status" role="status"></p><footer><button type="button" id="config-close">关闭</button><button class="primary" type="submit">保存</button></footer></form></dialog>
-<dialog id="ma-feedback-dialog"><h2>MA 联想反馈</h2><small>以下是本轮检索的候选，不代表模型实际采用。评价关联是否有帮助，不评价整条回复。</small><div id="ma-feedback-list"></div><p id="ma-feedback-status" role="status"></p><footer><button id="ma-feedback-close">关闭</button></footer></dialog>
+<dialog id="ma-feedback-dialog"><h2>MA 联想详情</h2><small>区分候选、认知选择、回答上下文；模型是否真正依赖资料只能通过验证或人工评价判断。</small><div id="ma-feedback-list"></div><p id="ma-feedback-status" role="status"></p><footer><button id="ma-feedback-close">关闭</button></footer></dialog>
 <dialog id="cognition-dialog"><h2>认知管理</h2><small>手动认知与自动认知并存，历史证据不改写。保存后用于后续交流，不额外调用模型。</small><div id="cognition-tabs" class="cognition-tabs"></div><div id="cognition-body"></div><p id="cognition-status" role="status"></p><footer><button id="cognition-close">关闭</button></footer></dialog>
 <dialog id="feedback-dialog"><h2>共享认知</h2><small>共享判断及自行推断的内部状态，可以保留分歧。推断不等于真实感受。</small><p id="feedback-note" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><small id="feedback-source"></small><p id="feedback-status" role="status"></p><footer><button id="feedback-manage" class="primary">管理认知</button><button id="feedback-close">关闭</button></footer><small>认知由系统按需自动更新，此处仅供查看。</small></dialog>
 <dialog id="state-dialog"><h2>状态空间</h2><small>像编辑笔记一样描述环境和内部状态。只有保存后的内容参与对话。</small><div id="state-empty" class="state-empty">还没有状态。可以从一个示例开始，也可以自由添加。</div><div class="state-actions"><button id="state-template">使用示例</button><button id="state-add">＋ 状态块</button><button id="state-preview-button">当前值</button></div><div id="state-preview" class="state-preview" hidden></div><div id="state-blocks"></div><details style="margin-top:12px"><summary>历史版本</summary><label for="state-history">选择版本</label><select id="state-history"><option value="">选择版本查看</option></select><button id="state-load" style="margin-top:8px">载入为草稿</button></details><p id="state-status" role="status"></p><footer><button id="state-close">关闭</button><button id="state-save" class="primary">保存</button></footer><small>保存不调用模型；自动变化规则在展开属性设置后可编辑。历史版本载入后保存会创建新版本。</small></dialog>
@@ -682,7 +682,7 @@ function bubble(who,content,cls,meta={}){
  const actions=document.createElement('div');actions.className='message-actions';
  const check=document.createElement('input');check.type='checkbox';check.className='message-select';check.setAttribute('aria-label','选择分享消息');check.dataset.key=messageKey(m);check.hidden=!sharing;check.checked=chosen.has(messageKey(m));check.onchange=()=>selectShare(m,check.checked);
  actions.append(check,messageButton('复制',()=>copyText(m.body)),messageButton('回复',()=>setQuote(m)),messageButton('分享',()=>shareMode(m)));
- if(canManage&&maAvailable&&meta.role==='ai')actions.append(messageButton('联想反馈',()=>openMAFeedback(m.turn)));
+ if(canManage&&maAvailable&&meta.role==='ai')actions.append(messageButton('联想详情',()=>openMAFeedback(m.turn)));
  d.append(actions);}
  $('messages').append(d);return d;
 }
@@ -1116,18 +1116,55 @@ function renderACE(host){
  const sel=el('select');sel.append(new Option('停用样本',''));for(const k of Object.keys(x.routes))sel.append(new Option(routeName(k),k));sel.value=sample.route||'';field(item,'正确路线',sel);item.append(btn('保存样本修正',()=>act('/api/ace/correct',{turn:sample.turn,route:sel.value||null,revision:sample.revision},'样本已修正。')));samples.append(item);}
  const caps=details(advanced,'caps','能力标识（开发参考）');caps.append(el('p','',Object.entries(x.capabilities).map(([k,v])=>k+'：'+v).join('\n')));
 }
+const maReasons={shadow_proposed:'已产生候选',no_candidate:'没有可用候选',empty_history:'没有可用历史',empty_query:'空查询',route_ineligible:'路线不适用',worker_unavailable:'引擎不可用',unknown:'原因未记录'};
+const maSelection={projected:'已加入回答上下文',no_selection:'认知模型未选择',other_evidence:'优先使用其他资料',context_budget:'上下文预算不足',invalid_selection:'选择不合法',source_changed:'原文已变化',excluded_source:'来源不适用',selection_unavailable:'选择不可用',no_revision:'无需重新生成',unknown:'未记录选择'};
+function maRecord(host,r,showCandidates=true){
+ const card=document.createElement('section');card.className='cognition-card';
+ const title=document.createElement('strong');title.textContent=r.recorded?(maReasons[r.reason]||'原因未记录'):'没有 MA 回执';
+ const meta=document.createElement('p');meta.className='cognition-meta';
+ meta.textContent=[new Date(r.created*1000).toLocaleString(),r.route?'路线 '+r.route:'',r.mode?({shadow:'仅观察',consume:'参与回答',off:'关闭'}[r.mode]):'当时模式未记录',r.state==='done'?'回答完成':r.state==='pending'?'处理中':'回答未确认'].filter(Boolean).join(' · ');
+ card.append(title,meta);
+ if(r.query){const q=document.createElement('p');q.textContent='本轮：'+r.query;q.style.overflowWrap='anywhere';card.append(q);}
+ const line=document.createElement('p');
+ if(!r.recorded)line.textContent='可能未启用、未运行或回执缺失，不推断原因。';
+ else line.textContent='候选 '+r.candidate_count+' · 交给认知模型 '+(r.offered_count??'未记录')+' · '+(maSelection[r.selection]||'未记录选择')+(r.generation==='completed'?' · 后续生成调用完成':r.selection==='projected'?' · 生成未确认':'');
+ card.append(line);
+ if(r.diagnostics){const d=r.diagnostics,n=document.createElement('small');n.textContent='历史事件 '+(d.history_events??'—')+' · 引擎原始候选 '+(d.raw_candidates??'—')+' · 已在上下文 '+(d.visible_filtered??'—')+' 项被过滤 · 无效/重复 '+(d.invalid_filtered??'—')+' · 旧历史候选 '+(d.archive_candidates??'—');card.append(n);}
+ if(showCandidates){
+  for(const item of r.candidates){
+   const p=document.createElement('p');p.textContent=(item.role==='user'?'用户':'助手')+' · '+(item.origin==='archive'?'旧历史':item.origin==='recent'?'近期图':'来源未记录')+' · A='+String(item.score??'—')+' / G='+String(item.gain??'—')+(item.projected?' · 已加入回答上下文':item.offered===true?' · 已提供认知选择':item.offered===false?' · 未提供认知选择':'')+'\n'+item.quote;p.style.whiteSpace='pre-wrap';p.style.overflowWrap='anywhere';card.append(p);
+  }
+  if(r.candidate_count>r.candidates.length){const n=document.createElement('small');n.textContent='部分原文已变化、删除或不可显示，仅保留历史计数。';card.append(n);}
+ }
+ host.append(card);return card;
+}
+async function renderMAObservations(host){
+ const panel=document.createElement('section');panel.className='aco-panel';host.append(panel);
+ const title=document.createElement('h3');title.textContent='MA 运行观察 · 最近 30 轮';
+ const hint=document.createElement('small');hint.textContent='A 为激活排序分（含已有显式反馈调整），G 为预测增益，不是准确率。旧版回执没有逐级过滤数据时标记未记录。投影不等于最终回答实际采用。';
+ const list=document.createElement('div');let epoch=0;
+ async function refresh(){const e=++epoch;list.textContent='正在读取…';try{
+  const data=await api('/api/ma/observation');if(e!==epoch||!panel.isConnected)return;list.replaceChildren();
+  const counts=document.createElement('div');counts.className='cognition-meta';
+  counts.textContent='记录 '+data.counts.turns+' 轮 · MA 执行 '+data.counts.attempted+' · 有候选 '+data.counts.with_candidates+' · 已投影 '+data.counts.projected+' · 无候选 '+data.counts.no_candidate+' · 无回执 '+data.counts.unknown;list.append(counts);
+  if(!data.records.length){const n=document.createElement('p');n.textContent='暂无聊天记录。';list.append(n);}
+  for(const r of data.records){const card=maRecord(list,r);if(r.candidate_count>0)card.append(smallButton('联想详情与反馈',()=>openMAFeedback(r.turn)));}
+ }catch(e){if(panel.isConnected)list.textContent='读取失败：'+e.message;}}
+ panel.append(title,hint,smallButton('刷新观察记录',refresh),list);await refresh();
+}
 let maFeedbackEpoch=0;
 async function openMAFeedback(turn){
  if(!canManage||!maAvailable)return;
  const epoch=++maFeedbackEpoch,dialog=$('ma-feedback-dialog'),host=$('ma-feedback-list'),statusNode=$('ma-feedback-status');
  host.replaceChildren();statusNode.textContent='正在读取…';if(!dialog.open)dialog.showModal();
  try{
-  const data=await api('/api/ma/feedback/'+turn);
+  const [data,observation]=await Promise.all([api('/api/ma/feedback/'+turn),api('/api/ma/observation/'+turn)]);
   if(epoch!==maFeedbackEpoch||!dialog.open)return;
+  if(observation.records.length)maRecord(host,observation.records[0],false);
   statusNode.textContent=data.options.length?'':'本轮没有可评价的联想候选。';
   for(const item of data.options){
    const card=document.createElement('section');card.className='cognition-card';
-   const title=document.createElement('strong');title.textContent=item.role==='user'?'历史用户发言':'历史助手发言';
+   const title=document.createElement('strong');const receipt=observation.records[0]?.candidates.find(x=>x.ref===item.ref);title.textContent=(item.role==='user'?'历史用户发言':'历史助手发言')+(receipt?' · A='+String(receipt.score??'—')+' / G='+String(receipt.gain??'—')+(receipt.projected?' · 已投影':''):'');
    const body=document.createElement('p');body.textContent=item.quote;body.style.overflowWrap='anywhere';
    const controls=document.createElement('div');controls.className='aco-actions';
    const values=[[1,'有帮助'],[-1,'不相关'],[0,'撤销评价']];
@@ -1169,6 +1206,7 @@ async function renderMA(host){
     select.value=saved.mode;archive.checked=saved.archive;update();msg.textContent='已保存，下次对话生效。';}
    catch(e){msg.textContent='未保存：'+e.message;}finally{save.disabled=false;}
   });save.className='primary';card.append(select,label,desc,save,msg);
+  await renderMAObservations(host);
  }catch(e){note.textContent='读取失败：'+e.message;}
 }
 function renderCognition(){

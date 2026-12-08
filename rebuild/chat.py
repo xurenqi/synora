@@ -543,6 +543,9 @@ class Chat:
                             ma_trial=(request_id,proposal)
                 self.store.emit("rebuild.ma.shadow",{
                     "turn":request_id,"route":proposal["route"],"reason":proposal["reason"],
+                    "mode":"consume" if ma_consume else "shadow","archive":ma_archive_enabled,
+                    "diagnostics":proposal.get("diagnostics",{}),
+                    "offered_refs":[v["source"][3:] for v in ma_previews],
                     "candidates":[{k:v for k,v in row.items() if k!="digest"}
                                   for row in proposal["candidates"]]},actor=owner)
             except Exception as exc:
@@ -686,6 +689,12 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
             if method=="GET" and path=="/api/ma/status":
                 from . import ma_settings
                 return response("200 OK",ma_settings.view(chat,owner))
+            if method=="GET" and (path=="/api/ma/observation" or path.startswith("/api/ma/observation/")):
+                from . import ma_observe, ma_settings
+                if not ma_settings.available(chat):raise PermissionError("MA unavailable")
+                request=None if path=="/api/ma/observation" else path.rsplit("/",1)[-1]
+                if request is not None and not ID.fullmatch(request):raise ValueError("invalid MA request")
+                return response("200 OK",ma_observe.view(chat,owner,request))
             if method=="GET" and path.startswith("/api/ma/feedback/"):
                 from . import ma_settings
                 if not ma_settings.available(chat):raise PermissionError("MA unavailable")

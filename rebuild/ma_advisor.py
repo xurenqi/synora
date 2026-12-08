@@ -58,13 +58,17 @@ def run_worker(packet):
 
 def propose(db, owner, request, query, dispatch, *, before, visible=(), runner=run_worker, archive=None):
     route = dispatch.get('route')
+    diagnostics = dict(history_events=0,visible_turns=len(set(visible)),raw_candidates=0,
+                       archive_candidates=0,visible_filtered=0,invalid_filtered=0)
     def result(reason, candidates=()):
-        return dict(owner=owner, request=request, route=route, reason=reason, candidates=list(candidates))
+        return dict(owner=owner, request=request, route=route, reason=reason, candidates=list(candidates),
+                    diagnostics=dict(diagnostics))
     if dispatch.get('kind') not in ('direct', 'preflight', 'postjudge'):
         return result('route_ineligible')
     if not isinstance(query, str) or not query.strip():
         return result('empty_query')
     events = history(db, owner, request, before=before)
+    diagnostics["history_events"]=len(events)
     if not events and archive is None:
         return result('empty_history')
     by_ref = {e['id']:e for e in events}
@@ -72,6 +76,7 @@ def propose(db, owner, request, query, dispatch, *, before, visible=(), runner=r
     try:
         raw = runner(dict(events=events, query=query, day=before/86400)) if events else {"candidates":[]}
         candidates=list(raw["candidates"])
+        diagnostics["raw_candidates"]=len(candidates)
         remote=[]
         if archive is not None:
             try:
@@ -81,6 +86,7 @@ def propose(db, owner, request, query, dispatch, *, before, visible=(), runner=r
                     extra=archive(events)
                     for event in extra["events"]:
                         if event["id"] not in by_ref:by_ref[event["id"]]=event
+                    diagnostics["archive_candidates"]=len(extra["candidates"])
                     remote=[v for v in extra["candidates"] if v["ref"] in by_ref and
                             v["ref"].rsplit(":",1)[0] not in excluded][:1]
                 except Exception:
@@ -93,15 +99,19 @@ def propose(db, owner, request, query, dispatch, *, before, visible=(), runner=r
         for item in remote+candidates:
             ref = item['ref']
             if not isinstance(ref, str) or ref not in by_ref or ref in seen:
+                diagnostics["invalid_filtered"]+=1
                 continue
             turn, role = ref.rsplit(':', 1)
             if turn in excluded:
+                diagnostics["visible_filtered"]+=1
                 continue
             score, gain = item['score'], item['gain']
             if not all(type(v) in (int, float) and math.isfinite(v) for v in (score, gain)) or score<=0:
+                diagnostics["invalid_filtered"]+=1
                 continue
             seen.add(ref)
             out.append(dict(ref=ref, turn=turn, role=role, score=score, gain=gain,
+                            origin="archive" if any(v is item for v in remote) else "recent",
                             digest=_digest(by_ref[ref]['text'])))
             if len(out)==MAX_CANDIDATES:
                 break
