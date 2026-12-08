@@ -146,7 +146,8 @@ def previews(db, owner, request, proposal):
         if decision["status"]!="accepted" or not body.strip() or mt.isolate(body)[1] or longterm.SENSITIVE.search(body):
             continue
         out.append({"source":"ma:"+item["ref"],"role":item["role"],"quote":body,
-                    "status":"historical_dialogue_not_verified_fact"})
+                    "status":"historical_dialogue_not_verified_fact",
+                    **({"supersedes":"ma:"+item["supersedes"]} if item.get("supersedes") else {})})
     return out
 
 
