@@ -121,6 +121,17 @@ def init(store):
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_memory_roll(
             owner TEXT NOT NULL,session TEXT NOT NULL,cut INTEGER NOT NULL,PRIMARY KEY(owner,session))""")
 
+def _joint_delete(db, owner, event):
+    row=db.execute("SELECT payload FROM events WHERE seq=? AND actor=? AND topic='rebuild.chat.requested'",(event,owner)).fetchone()
+    return bool(row and json.loads(row["payload"]).get("ma_joint_context") is True)
+
+def protocol(joint=False):
+    if not joint:return PROTOCOL
+    return PROTOCOL.replace("DELETE 暂不可用。","删除 <DELETE TEMP 记录ID/>；仅可删除 TEMP、NEEDS、L2 中自动认知条目，保留历史版本。")
+
+def _delete_allowed(db,owner,event,layer):
+    return ALLOW_DELETE or (layer in ("TEMP","NEEDS","L2") and _joint_delete(db,owner,event))
+
 def capture(db,store,owner,session,turn,event,provider,blocked):
     """Only a completed real DS dialogue receipt can submit tasks."""
     if provider!=PROVIDER:return
@@ -133,7 +144,7 @@ def capture(db,store,owner,session,turn,event,provider,blocked):
     if not row or row["status"]!="done":return
     _,tasks=parse(json.loads(row["result"])["text"])
     for i,t in enumerate(tasks):
-        reason="input_isolated" if blocked else "delete_disabled" if t["op"]=="DELETE" and not ALLOW_DELETE else ""
+        reason="input_isolated" if blocked else "delete_disabled" if t["op"]=="DELETE" and not _delete_allowed(db,owner,event,t["layer"]) else ""
         mid=hashlib.sha256((turn+":"+str(i)).encode()).hexdigest()[:32]
         db.execute("INSERT OR IGNORE INTO rebuild_ace_memory_tasks VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (owner,session,turn,event,i,mid,t["op"],t["layer"],t["target"],t["body"],"rejected" if reason else "pending",reason,time.time()))
@@ -169,7 +180,7 @@ def context(db,owner):
 
 def _apply(db,store,owner,t):
     op,layer,target,body=t["op"],t["layer"],t["target"],t["body"]
-    if op not in OPS or layer not in LAYERS or (op=="DELETE" and not ALLOW_DELETE):
+    if op not in OPS or layer not in LAYERS or (op=="DELETE" and not _delete_allowed(db,owner,t["event"],layer)):
         return "rejected","operation_disabled"
     if layer=="L1":
         rows=longterm.entries(db,owner)
@@ -209,7 +220,7 @@ def _apply(db,store,owner,t):
 def roll(db,store,owner,session,cut):
     """Only nominal history-window cuts trigger application. No model calls."""
     old=db.execute("SELECT cut FROM rebuild_ace_memory_roll WHERE owner=? AND session=?",(owner,session)).fetchone()
-    if cut<=(old["cut"] if old else 0):return
+    if cut<(old["cut"] if old else 0) or cut<=0:return
     eligible=db.execute("""SELECT q.* FROM rebuild_ace_memory_tasks q JOIN
         (SELECT id FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created,rowid LIMIT ?) t
         ON t.id=q.turn WHERE q.owner=? AND q.session=? AND q.state='pending'
