@@ -1,0 +1,5427 @@
+{
+  "stage": "R3",
+  "labels": [
+    "normal_query",
+    "user_recall_claim",
+    "uncertain_tentative",
+    "accuse_omission",
+    "direct_correction",
+    "prior_statement_check",
+    "immediate_anaphora",
+    "user_self_correction"
+  ],
+  "dataset_meta": {
+    "train": {
+      "total": 210,
+      "by_subset": {
+        "standard": 103,
+        "no_keyword": 96,
+        "keyword_trap": 11
+      },
+      "by_label": {
+        "normal_query": 28,
+        "user_recall_claim": 26,
+        "uncertain_tentative": 26,
+        "accuse_omission": 26,
+        "direct_correction": 26,
+        "prior_statement_check": 26,
+        "immediate_anaphora": 26,
+        "user_self_correction": 26
+      }
+    },
+    "dev": {
+      "total": 146,
+      "by_subset": {
+        "standard": 76,
+        "no_keyword": 62,
+        "keyword_trap": 8
+      },
+      "by_label": {
+        "normal_query": 20,
+        "user_recall_claim": 18,
+        "uncertain_tentative": 18,
+        "accuse_omission": 18,
+        "direct_correction": 18,
+        "prior_statement_check": 18,
+        "immediate_anaphora": 18,
+        "user_self_correction": 18
+      }
+    },
+    "test": {
+      "total": 246,
+      "by_subset": {
+        "standard": 112,
+        "no_keyword": 112,
+        "keyword_trap": 22
+      },
+      "by_label": {
+        "normal_query": 36,
+        "user_recall_claim": 30,
+        "uncertain_tentative": 30,
+        "accuse_omission": 30,
+        "direct_correction": 30,
+        "prior_statement_check": 30,
+        "immediate_anaphora": 30,
+        "user_self_correction": 30
+      }
+    }
+  },
+  "runtime_env": {
+    "python_version": "3.12.16",
+    "node_version": "v22.23.5",
+    "dsh_ma_sha256": "5859b6b4577c476877bb1b12d6bc85b13563311645c05e398fdad3ef26d55445",
+    "platform": "Linux-6.18.65-x86_64-with-glibc2.39",
+    "processor": "x86_64",
+    "cpu_count": 2,
+    "numpy_version": "2.5.5",
+    "scipy_version": "1.18.1",
+    "sklearn_version": "1.9.1",
+    "onnxruntime_version": "1.32.0",
+    "bge_repo": "Xenova/bge-small-zh-v1.5",
+    "bge_query_prefix": "为这个句子生成表示以用于检索相关文章：",
+    "process_peak_rss_mb": 404.01,
+    "bge_onnx_file": "model.onnx",
+    "bge_onnx_sha256": "69a0b846f4f116b5e6aabf9546ea6754d02264f3211a13a1bd69b31b8040749a"
+  },
+  "timing": {
+    "total_wall_seconds": 38.17,
+    "bge_unique_texts_encoded": 1243,
+    "bge_ms_per_text": 7.82,
+    "ma_ms_per_query_test": 1.41
+  },
+  "hyperparams_tuned_on_dev": {
+    "CharNGram_LR": {
+      "C": 1.0,
+      "dev_macro_f1": 0.8977
+    },
+    "CharNGram_LinearSVM": {
+      "C": 3.0,
+      "dev_macro_f1": 0.8882
+    },
+    "MA_Features_Only": {
+      "C": 0.3,
+      "dev_macro_f1": 0.6324
+    },
+    "BGE_Prototype": {
+      "normal_bias": -0.01
+    },
+    "BGE_LR": {
+      "C": 10.0,
+      "dev_macro_f1": 0.7269
+    },
+    "BGE_MLP": {
+      "hidden_dim": 32,
+      "alpha": 0.001,
+      "dev_macro_f1": 0.7497
+    },
+    "CharNGram_Plus_MA": {
+      "C": 30.0,
+      "dev_macro_f1": 0.8669
+    },
+    "BGE_Plus_MA_NoPrevAI": {
+      "C": 30.0,
+      "dev_macro_f1": 0.7184
+    },
+    "BGE_Plus_MA": {
+      "C": 30.0,
+      "dev_macro_f1": 0.7006
+    },
+    "Combined_Char_BGE_MA": {
+      "C": 10.0,
+      "dev_macro_f1": 0.8298
+    },
+    "Cascade_Fast_To_BGE": {
+      "fast_conf_threshold": 0.7,
+      "dev_bge_invocation_rate": 0.2055,
+      "test_bge_invocation_rate": 0.252
+    },
+    "Stacked_Prob_Meta": {
+      "C": 10.0,
+      "dev_macro_f1": 0.7806
+    },
+    "Gated_Char_x_MA_ZeroBGE": {
+      "C": 0.1,
+      "gate_threshold": 0.675,
+      "dev_macro_f1": 0.9245
+    },
+    "Gated_Stance_x_Grounding": {
+      "bge_stance_blend": 0.35,
+      "C": 0.1,
+      "gate_threshold": 0.55,
+      "dev_macro_f1": 0.9124
+    }
+  },
+  "metrics": {
+    "train": {
+      "Rule_Keyword": {
+        "n": 210,
+        "accuracy": 0.5048,
+        "macro_f1": 0.5788,
+        "weighted_f1": 0.5761,
+        "normal_false_trigger_rate": 0.25,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 0.0,
+            "macro_f1": 0.0
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 0.2727,
+            "macro_f1": 0.5111
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.2877,
+          "user_recall_claim": 0.6154,
+          "uncertain_tentative": 0.65,
+          "accuse_omission": 0.6154,
+          "direct_correction": 0.6154,
+          "prior_statement_check": 0.6154,
+          "immediate_anaphora": 0.6,
+          "user_self_correction": 0.6316
+        },
+        "confusion_matrix": [
+          [
+            21,
+            1,
+            1,
+            1,
+            1,
+            1,
+            2,
+            0
+          ],
+          [
+            14,
+            12,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            13,
+            0,
+            13,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            14,
+            0,
+            0,
+            12,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            14,
+            0,
+            0,
+            0,
+            12,
+            0,
+            0,
+            0
+          ],
+          [
+            14,
+            0,
+            0,
+            0,
+            0,
+            12,
+            0,
+            0
+          ],
+          [
+            14,
+            0,
+            0,
+            0,
+            0,
+            0,
+            12,
+            0
+          ],
+          [
+            14,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            12
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "CharNGram_LR": {
+        "n": 210,
+        "accuracy": 0.9952,
+        "macro_f1": 0.9954,
+        "weighted_f1": 0.9952,
+        "normal_false_trigger_rate": 0.0357,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 0.9091,
+            "macro_f1": 0.9778
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.9818,
+          "user_recall_claim": 1.0,
+          "uncertain_tentative": 1.0,
+          "accuse_omission": 1.0,
+          "direct_correction": 1.0,
+          "prior_statement_check": 0.9811,
+          "immediate_anaphora": 1.0,
+          "user_self_correction": 1.0
+        },
+        "confusion_matrix": [
+          [
+            27,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "CharNGram_LinearSVM": {
+        "n": 210,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "normal_false_trigger_rate": 0.0,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 1.0,
+          "user_recall_claim": 1.0,
+          "uncertain_tentative": 1.0,
+          "accuse_omission": 1.0,
+          "direct_correction": 1.0,
+          "prior_statement_check": 1.0,
+          "immediate_anaphora": 1.0,
+          "user_self_correction": 1.0
+        },
+        "confusion_matrix": [
+          [
+            28,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "MA_Features_Only": {
+        "n": 210,
+        "accuracy": 0.6952,
+        "macro_f1": 0.6793,
+        "weighted_f1": 0.6786,
+        "normal_false_trigger_rate": 0.3929,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 0.7184,
+            "macro_f1": 0.6913
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 0.6875,
+            "macro_f1": 0.6936
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 0.5455,
+            "macro_f1": 0.4444
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.6071,
+          "user_recall_claim": 0.7778,
+          "uncertain_tentative": 0.2703,
+          "accuse_omission": 0.8,
+          "direct_correction": 0.6909,
+          "prior_statement_check": 0.7547,
+          "immediate_anaphora": 0.8214,
+          "user_self_correction": 0.7119
+        },
+        "confusion_matrix": [
+          [
+            17,
+            2,
+            1,
+            1,
+            0,
+            2,
+            3,
+            2
+          ],
+          [
+            0,
+            21,
+            1,
+            1,
+            1,
+            1,
+            0,
+            1
+          ],
+          [
+            5,
+            1,
+            5,
+            1,
+            5,
+            3,
+            2,
+            4
+          ],
+          [
+            2,
+            0,
+            2,
+            20,
+            0,
+            1,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            19,
+            0,
+            1,
+            5
+          ],
+          [
+            1,
+            1,
+            2,
+            1,
+            1,
+            20,
+            0,
+            0
+          ],
+          [
+            2,
+            1,
+            0,
+            0,
+            0,
+            0,
+            23,
+            0
+          ],
+          [
+            0,
+            2,
+            0,
+            0,
+            3,
+            0,
+            0,
+            21
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "BGE_Prototype": {
+        "n": 210,
+        "accuracy": 0.8667,
+        "macro_f1": 0.8664,
+        "weighted_f1": 0.8671,
+        "normal_false_trigger_rate": 0.1071,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 0.8835,
+            "macro_f1": 0.8759
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 0.8646,
+            "macro_f1": 0.8634
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 0.7273,
+            "macro_f1": 0.7857
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.9434,
+          "user_recall_claim": 0.8627,
+          "uncertain_tentative": 0.7843,
+          "accuse_omission": 0.9412,
+          "direct_correction": 0.8214,
+          "prior_statement_check": 0.8846,
+          "immediate_anaphora": 0.9091,
+          "user_self_correction": 0.7843
+        },
+        "confusion_matrix": [
+          [
+            25,
+            0,
+            0,
+            0,
+            1,
+            1,
+            0,
+            1
+          ],
+          [
+            0,
+            22,
+            2,
+            0,
+            0,
+            1,
+            1,
+            0
+          ],
+          [
+            0,
+            1,
+            20,
+            0,
+            0,
+            1,
+            2,
+            2
+          ],
+          [
+            0,
+            0,
+            1,
+            24,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            1,
+            23,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            1,
+            0,
+            1,
+            23,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            25,
+            0
+          ],
+          [
+            0,
+            1,
+            1,
+            0,
+            3,
+            0,
+            1,
+            20
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "BGE_LR": {
+        "n": 210,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "normal_false_trigger_rate": 0.0,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 1.0,
+          "user_recall_claim": 1.0,
+          "uncertain_tentative": 1.0,
+          "accuse_omission": 1.0,
+          "direct_correction": 1.0,
+          "prior_statement_check": 1.0,
+          "immediate_anaphora": 1.0,
+          "user_self_correction": 1.0
+        },
+        "confusion_matrix": [
+          [
+            28,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "BGE_MLP": {
+        "n": 210,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "normal_false_trigger_rate": 0.0,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 1.0,
+          "user_recall_claim": 1.0,
+          "uncertain_tentative": 1.0,
+          "accuse_omission": 1.0,
+          "direct_correction": 1.0,
+          "prior_statement_check": 1.0,
+          "immediate_anaphora": 1.0,
+          "user_self_correction": 1.0
+        },
+        "confusion_matrix": [
+          [
+            28,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "CharNGram_Plus_MA": {
+        "n": 210,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "normal_false_trigger_rate": 0.0,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 1.0,
+          "user_recall_claim": 1.0,
+          "uncertain_tentative": 1.0,
+          "accuse_omission": 1.0,
+          "direct_correction": 1.0,
+          "prior_statement_check": 1.0,
+          "immediate_anaphora": 1.0,
+          "user_self_correction": 1.0
+        },
+        "confusion_matrix": [
+          [
+            28,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "BGE_Plus_MA_NoPrevAI": {
+        "n": 210,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "normal_false_trigger_rate": 0.0,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 1.0,
+          "user_recall_claim": 1.0,
+          "uncertain_tentative": 1.0,
+          "accuse_omission": 1.0,
+          "direct_correction": 1.0,
+          "prior_statement_check": 1.0,
+          "immediate_anaphora": 1.0,
+          "user_self_correction": 1.0
+        },
+        "confusion_matrix": [
+          [
+            28,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "BGE_Plus_MA": {
+        "n": 210,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "normal_false_trigger_rate": 0.0,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 1.0,
+          "user_recall_claim": 1.0,
+          "uncertain_tentative": 1.0,
+          "accuse_omission": 1.0,
+          "direct_correction": 1.0,
+          "prior_statement_check": 1.0,
+          "immediate_anaphora": 1.0,
+          "user_self_correction": 1.0
+        },
+        "confusion_matrix": [
+          [
+            28,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "Combined_Char_BGE_MA": {
+        "n": 210,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "normal_false_trigger_rate": 0.0,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 1.0,
+          "user_recall_claim": 1.0,
+          "uncertain_tentative": 1.0,
+          "accuse_omission": 1.0,
+          "direct_correction": 1.0,
+          "prior_statement_check": 1.0,
+          "immediate_anaphora": 1.0,
+          "user_self_correction": 1.0
+        },
+        "confusion_matrix": [
+          [
+            28,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "Cascade_Fast_To_BGE": {
+        "n": 210,
+        "accuracy": 1.0,
+        "macro_f1": 1.0,
+        "weighted_f1": 1.0,
+        "normal_false_trigger_rate": 0.0,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 1.0,
+          "user_recall_claim": 1.0,
+          "uncertain_tentative": 1.0,
+          "accuse_omission": 1.0,
+          "direct_correction": 1.0,
+          "prior_statement_check": 1.0,
+          "immediate_anaphora": 1.0,
+          "user_self_correction": 1.0
+        },
+        "confusion_matrix": [
+          [
+            28,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            26
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "Stacked_Prob_Meta": {
+        "n": 210,
+        "accuracy": 0.8381,
+        "macro_f1": 0.8385,
+        "weighted_f1": 0.8388,
+        "normal_false_trigger_rate": 0.1786,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 0.8544,
+            "macro_f1": 0.8459
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 0.8229,
+            "macro_f1": 0.8344
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 0.8182,
+            "macro_f1": 0.8857
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.8679,
+          "user_recall_claim": 0.8462,
+          "uncertain_tentative": 0.7636,
+          "accuse_omission": 0.96,
+          "direct_correction": 0.6667,
+          "prior_statement_check": 0.9057,
+          "immediate_anaphora": 0.8519,
+          "user_self_correction": 0.8462
+        },
+        "confusion_matrix": [
+          [
+            23,
+            0,
+            0,
+            0,
+            0,
+            2,
+            2,
+            1
+          ],
+          [
+            0,
+            22,
+            2,
+            0,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            1,
+            21,
+            0,
+            1,
+            1,
+            2,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            24,
+            2,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            2,
+            4,
+            0,
+            17,
+            0,
+            0,
+            3
+          ],
+          [
+            0,
+            0,
+            1,
+            0,
+            1,
+            24,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            1,
+            0,
+            23,
+            0
+          ],
+          [
+            0,
+            1,
+            1,
+            0,
+            2,
+            0,
+            0,
+            22
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "Gated_Char_x_MA_ZeroBGE": {
+        "n": 210,
+        "accuracy": 0.7238,
+        "macro_f1": 0.7179,
+        "weighted_f1": 0.7163,
+        "normal_false_trigger_rate": 0.5714,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 0.7282,
+            "macro_f1": 0.7322
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 0.7396,
+            "macro_f1": 0.7478
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 0.5455,
+            "macro_f1": 0.7374
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.5455,
+          "user_recall_claim": 0.7,
+          "uncertain_tentative": 0.72,
+          "accuse_omission": 0.6275,
+          "direct_correction": 0.64,
+          "prior_statement_check": 0.8148,
+          "immediate_anaphora": 0.8276,
+          "user_self_correction": 0.8679
+        },
+        "confusion_matrix": [
+          [
+            12,
+            2,
+            2,
+            1,
+            1,
+            5,
+            5,
+            0
+          ],
+          [
+            0,
+            21,
+            1,
+            2,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            4,
+            18,
+            1,
+            0,
+            0,
+            2,
+            1
+          ],
+          [
+            2,
+            4,
+            1,
+            16,
+            2,
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            1,
+            4,
+            16,
+            0,
+            0,
+            3
+          ],
+          [
+            0,
+            1,
+            0,
+            1,
+            2,
+            22,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            1,
+            0,
+            0,
+            0,
+            24,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            2,
+            0,
+            0,
+            23
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "Gated_Stance_x_Grounding": {
+        "n": 210,
+        "accuracy": 0.7619,
+        "macro_f1": 0.7566,
+        "weighted_f1": 0.7551,
+        "normal_false_trigger_rate": 0.5357,
+        "by_subset": {
+          "standard": {
+            "n": 103,
+            "accuracy": 0.7476,
+            "macro_f1": 0.7515
+          },
+          "no_keyword": {
+            "n": 96,
+            "accuracy": 0.7917,
+            "macro_f1": 0.7925
+          },
+          "keyword_trap": {
+            "n": 11,
+            "accuracy": 0.6364,
+            "macro_f1": 0.7778
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.5909,
+          "user_recall_claim": 0.7368,
+          "uncertain_tentative": 0.7059,
+          "accuse_omission": 0.7843,
+          "direct_correction": 0.7347,
+          "prior_statement_check": 0.8364,
+          "immediate_anaphora": 0.807,
+          "user_self_correction": 0.8571
+        },
+        "confusion_matrix": [
+          [
+            13,
+            1,
+            1,
+            2,
+            1,
+            5,
+            5,
+            0
+          ],
+          [
+            0,
+            21,
+            2,
+            1,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            4,
+            18,
+            0,
+            0,
+            0,
+            2,
+            2
+          ],
+          [
+            1,
+            2,
+            1,
+            20,
+            1,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            2,
+            1,
+            18,
+            0,
+            0,
+            4
+          ],
+          [
+            0,
+            1,
+            0,
+            1,
+            1,
+            23,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            1,
+            0,
+            0,
+            0,
+            23,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            24
+          ]
+        ],
+        "latency_ms_per_query": null
+      }
+    },
+    "dev": {
+      "Rule_Keyword": {
+        "n": 146,
+        "accuracy": 0.5274,
+        "macro_f1": 0.6012,
+        "weighted_f1": 0.5969,
+        "normal_false_trigger_rate": 0.3,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.9868,
+            "macro_f1": 0.9883
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.0,
+            "macro_f1": 0.0
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.25,
+            "macro_f1": 0.5
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.2887,
+          "user_recall_claim": 0.6429,
+          "uncertain_tentative": 0.6667,
+          "accuse_omission": 0.6429,
+          "direct_correction": 0.6667,
+          "prior_statement_check": 0.6429,
+          "immediate_anaphora": 0.5926,
+          "user_self_correction": 0.6667
+        },
+        "confusion_matrix": [
+          [
+            14,
+            1,
+            2,
+            1,
+            0,
+            1,
+            1,
+            0
+          ],
+          [
+            9,
+            9,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            8,
+            0,
+            10,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            9,
+            0,
+            0,
+            9,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            9,
+            0,
+            0,
+            0,
+            9,
+            0,
+            0,
+            0
+          ],
+          [
+            9,
+            0,
+            0,
+            0,
+            0,
+            9,
+            0,
+            0
+          ],
+          [
+            10,
+            0,
+            0,
+            0,
+            0,
+            0,
+            8,
+            0
+          ],
+          [
+            9,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            9
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "CharNGram_LR": {
+        "n": 146,
+        "accuracy": 0.8973,
+        "macro_f1": 0.8977,
+        "weighted_f1": 0.8955,
+        "normal_false_trigger_rate": 0.3,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.9605,
+            "macro_f1": 0.9553
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.9032,
+            "macro_f1": 0.9335
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.25,
+            "macro_f1": 0.5
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.7368,
+          "user_recall_claim": 0.9444,
+          "uncertain_tentative": 0.9474,
+          "accuse_omission": 0.9444,
+          "direct_correction": 0.875,
+          "prior_statement_check": 0.9189,
+          "immediate_anaphora": 0.9143,
+          "user_self_correction": 0.9
+        },
+        "confusion_matrix": [
+          [
+            14,
+            1,
+            2,
+            1,
+            0,
+            1,
+            1,
+            0
+          ],
+          [
+            1,
+            17,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            18,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            17,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            14,
+            0,
+            0,
+            4
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            17,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            16,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            18
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "CharNGram_LinearSVM": {
+        "n": 146,
+        "accuracy": 0.8904,
+        "macro_f1": 0.8882,
+        "weighted_f1": 0.8857,
+        "normal_false_trigger_rate": 0.4,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.9342,
+            "macro_f1": 0.9331
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.9194,
+            "macro_f1": 0.9345
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.25,
+            "macro_f1": 0.5
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.7059,
+          "user_recall_claim": 0.973,
+          "uncertain_tentative": 0.9,
+          "accuse_omission": 0.9189,
+          "direct_correction": 0.875,
+          "prior_statement_check": 0.9189,
+          "immediate_anaphora": 0.9143,
+          "user_self_correction": 0.9
+        },
+        "confusion_matrix": [
+          [
+            12,
+            1,
+            4,
+            1,
+            0,
+            1,
+            1,
+            0
+          ],
+          [
+            0,
+            18,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            18,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            17,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            14,
+            0,
+            0,
+            4
+          ],
+          [
+            0,
+            0,
+            0,
+            1,
+            0,
+            17,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            16,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            18
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "MA_Features_Only": {
+        "n": 146,
+        "accuracy": 0.6575,
+        "macro_f1": 0.6324,
+        "weighted_f1": 0.6309,
+        "normal_false_trigger_rate": 0.45,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.7368,
+            "macro_f1": 0.7149
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.5968,
+            "macro_f1": 0.5858
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.375,
+            "macro_f1": 0.3889
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.5238,
+          "user_recall_claim": 0.7368,
+          "uncertain_tentative": 0.0909,
+          "accuse_omission": 0.8824,
+          "direct_correction": 0.6829,
+          "prior_statement_check": 0.7027,
+          "immediate_anaphora": 0.65,
+          "user_self_correction": 0.7895
+        },
+        "confusion_matrix": [
+          [
+            11,
+            1,
+            2,
+            0,
+            1,
+            2,
+            3,
+            0
+          ],
+          [
+            0,
+            14,
+            0,
+            0,
+            3,
+            0,
+            1,
+            0
+          ],
+          [
+            5,
+            1,
+            1,
+            0,
+            2,
+            4,
+            3,
+            2
+          ],
+          [
+            1,
+            0,
+            1,
+            15,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            2,
+            0,
+            0,
+            14,
+            0,
+            0,
+            2
+          ],
+          [
+            1,
+            1,
+            0,
+            1,
+            2,
+            13,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            0,
+            0,
+            0,
+            13,
+            1
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            1,
+            0,
+            1,
+            15
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "BGE_Prototype": {
+        "n": 146,
+        "accuracy": 0.7534,
+        "macro_f1": 0.7509,
+        "weighted_f1": 0.7488,
+        "normal_false_trigger_rate": 0.4,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.8026,
+            "macro_f1": 0.8016
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.7581,
+            "macro_f1": 0.7776
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.25,
+            "macro_f1": 0.3175
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.6,
+          "user_recall_claim": 0.8,
+          "uncertain_tentative": 0.5517,
+          "accuse_omission": 0.8108,
+          "direct_correction": 0.7317,
+          "prior_statement_check": 0.8125,
+          "immediate_anaphora": 0.8824,
+          "user_self_correction": 0.8182
+        },
+        "confusion_matrix": [
+          [
+            12,
+            1,
+            2,
+            1,
+            2,
+            1,
+            0,
+            1
+          ],
+          [
+            0,
+            14,
+            0,
+            0,
+            1,
+            0,
+            0,
+            3
+          ],
+          [
+            3,
+            1,
+            8,
+            1,
+            3,
+            0,
+            0,
+            2
+          ],
+          [
+            3,
+            0,
+            0,
+            15,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            15,
+            0,
+            0,
+            2
+          ],
+          [
+            1,
+            0,
+            1,
+            0,
+            2,
+            13,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            2,
+            0,
+            0,
+            15,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            18
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "BGE_LR": {
+        "n": 146,
+        "accuracy": 0.7055,
+        "macro_f1": 0.7269,
+        "weighted_f1": 0.7238,
+        "normal_false_trigger_rate": 0.1,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.7368,
+            "macro_f1": 0.7447
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.6774,
+            "macro_f1": 0.7702
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.625,
+            "macro_f1": 0.5758
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.5,
+          "user_recall_claim": 0.7742,
+          "uncertain_tentative": 0.5,
+          "accuse_omission": 0.8235,
+          "direct_correction": 0.8333,
+          "prior_statement_check": 0.8125,
+          "immediate_anaphora": 0.6897,
+          "user_self_correction": 0.8824
+        },
+        "confusion_matrix": [
+          [
+            18,
+            0,
+            0,
+            1,
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            4,
+            12,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1
+          ],
+          [
+            10,
+            0,
+            6,
+            1,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            14,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            1,
+            0,
+            0,
+            15,
+            0,
+            0,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            0,
+            0,
+            13,
+            1,
+            0
+          ],
+          [
+            8,
+            0,
+            0,
+            0,
+            0,
+            0,
+            10,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            15
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "BGE_MLP": {
+        "n": 146,
+        "accuracy": 0.7466,
+        "macro_f1": 0.7497,
+        "weighted_f1": 0.7466,
+        "normal_false_trigger_rate": 0.35,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.8158,
+            "macro_f1": 0.8179
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.7097,
+            "macro_f1": 0.759
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.375,
+            "macro_f1": 0.4815
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.52,
+          "user_recall_claim": 0.7879,
+          "uncertain_tentative": 0.5806,
+          "accuse_omission": 0.8333,
+          "direct_correction": 0.9,
+          "prior_statement_check": 0.8205,
+          "immediate_anaphora": 0.6667,
+          "user_self_correction": 0.8889
+        },
+        "confusion_matrix": [
+          [
+            13,
+            1,
+            3,
+            1,
+            0,
+            2,
+            0,
+            0
+          ],
+          [
+            2,
+            13,
+            0,
+            0,
+            1,
+            0,
+            0,
+            2
+          ],
+          [
+            5,
+            1,
+            9,
+            1,
+            2,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            0,
+            0,
+            15,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            18,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            1,
+            0,
+            0,
+            16,
+            0,
+            0
+          ],
+          [
+            5,
+            0,
+            0,
+            1,
+            0,
+            3,
+            9,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            16
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "CharNGram_Plus_MA": {
+        "n": 146,
+        "accuracy": 0.863,
+        "macro_f1": 0.8669,
+        "weighted_f1": 0.8657,
+        "normal_false_trigger_rate": 0.2,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.9342,
+            "macro_f1": 0.9296
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.8226,
+            "macro_f1": 0.8591
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.5,
+            "macro_f1": 0.7222
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.7805,
+          "user_recall_claim": 0.9444,
+          "uncertain_tentative": 0.8485,
+          "accuse_omission": 0.9444,
+          "direct_correction": 0.9412,
+          "prior_statement_check": 0.8571,
+          "immediate_anaphora": 0.7,
+          "user_self_correction": 0.9189
+        },
+        "confusion_matrix": [
+          [
+            16,
+            0,
+            1,
+            1,
+            0,
+            1,
+            1,
+            0
+          ],
+          [
+            0,
+            17,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            14,
+            0,
+            0,
+            1,
+            3,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            17,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            16,
+            0,
+            0,
+            2
+          ],
+          [
+            1,
+            1,
+            0,
+            0,
+            0,
+            15,
+            1,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            0,
+            0,
+            0,
+            14,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            17
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "BGE_Plus_MA_NoPrevAI": {
+        "n": 146,
+        "accuracy": 0.726,
+        "macro_f1": 0.7184,
+        "weighted_f1": 0.7184,
+        "normal_false_trigger_rate": 0.3,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.7632,
+            "macro_f1": 0.7531
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.6935,
+            "macro_f1": 0.7019
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.625,
+            "macro_f1": 0.4889
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.7179,
+          "user_recall_claim": 0.7368,
+          "uncertain_tentative": 0.4286,
+          "accuse_omission": 0.8235,
+          "direct_correction": 0.7619,
+          "prior_statement_check": 0.7368,
+          "immediate_anaphora": 0.7179,
+          "user_self_correction": 0.8235
+        },
+        "confusion_matrix": [
+          [
+            14,
+            1,
+            3,
+            1,
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            14,
+            0,
+            0,
+            4,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            1,
+            6,
+            1,
+            1,
+            4,
+            3,
+            1
+          ],
+          [
+            0,
+            0,
+            1,
+            14,
+            0,
+            1,
+            2,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            16,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            2,
+            0,
+            0,
+            1,
+            14,
+            1,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            0,
+            0,
+            0,
+            14,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            2,
+            0,
+            1,
+            14
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "BGE_Plus_MA": {
+        "n": 146,
+        "accuracy": 0.7055,
+        "macro_f1": 0.7006,
+        "weighted_f1": 0.6997,
+        "normal_false_trigger_rate": 0.3,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.75,
+            "macro_f1": 0.7389
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.6613,
+            "macro_f1": 0.6871
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.625,
+            "macro_f1": 0.4889
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.6364,
+          "user_recall_claim": 0.7027,
+          "uncertain_tentative": 0.4286,
+          "accuse_omission": 0.8125,
+          "direct_correction": 0.7619,
+          "prior_statement_check": 0.7568,
+          "immediate_anaphora": 0.7179,
+          "user_self_correction": 0.7879
+        },
+        "confusion_matrix": [
+          [
+            14,
+            1,
+            3,
+            1,
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            1,
+            13,
+            0,
+            0,
+            3,
+            0,
+            1,
+            0
+          ],
+          [
+            5,
+            1,
+            6,
+            0,
+            1,
+            2,
+            2,
+            1
+          ],
+          [
+            0,
+            0,
+            1,
+            13,
+            0,
+            2,
+            2,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            16,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            2,
+            0,
+            0,
+            1,
+            14,
+            1,
+            0
+          ],
+          [
+            4,
+            0,
+            0,
+            0,
+            0,
+            0,
+            14,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            3,
+            0,
+            1,
+            13
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "Combined_Char_BGE_MA": {
+        "n": 146,
+        "accuracy": 0.8288,
+        "macro_f1": 0.8298,
+        "weighted_f1": 0.8278,
+        "normal_false_trigger_rate": 0.3,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.8553,
+            "macro_f1": 0.856
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.8226,
+            "macro_f1": 0.8489
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.625,
+            "macro_f1": 0.7778
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.6829,
+          "user_recall_claim": 0.9189,
+          "uncertain_tentative": 0.6452,
+          "accuse_omission": 0.8889,
+          "direct_correction": 0.9474,
+          "prior_statement_check": 0.8824,
+          "immediate_anaphora": 0.7317,
+          "user_self_correction": 0.9412
+        },
+        "confusion_matrix": [
+          [
+            14,
+            1,
+            3,
+            1,
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            17,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            4,
+            0,
+            10,
+            1,
+            1,
+            0,
+            2,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            16,
+            0,
+            0,
+            2,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            18,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            0,
+            15,
+            2,
+            0
+          ],
+          [
+            3,
+            0,
+            0,
+            0,
+            0,
+            0,
+            15,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            16
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "Cascade_Fast_To_BGE": {
+        "n": 146,
+        "accuracy": 0.8836,
+        "macro_f1": 0.8863,
+        "weighted_f1": 0.8847,
+        "normal_false_trigger_rate": 0.25,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.9211,
+            "macro_f1": 0.9241
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.871,
+            "macro_f1": 0.8957
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.625,
+            "macro_f1": 0.7778
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.7692,
+          "user_recall_claim": 0.9714,
+          "uncertain_tentative": 0.7647,
+          "accuse_omission": 0.9189,
+          "direct_correction": 1.0,
+          "prior_statement_check": 0.9143,
+          "immediate_anaphora": 0.7805,
+          "user_self_correction": 0.9714
+        },
+        "confusion_matrix": [
+          [
+            15,
+            0,
+            3,
+            1,
+            0,
+            1,
+            0,
+            0
+          ],
+          [
+            0,
+            17,
+            0,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            2,
+            0,
+            13,
+            1,
+            0,
+            0,
+            2,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            17,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            18,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            16,
+            2,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            16,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            1,
+            17
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "Stacked_Prob_Meta": {
+        "n": 146,
+        "accuracy": 0.7808,
+        "macro_f1": 0.7806,
+        "weighted_f1": 0.7796,
+        "normal_false_trigger_rate": 0.1,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.8421,
+            "macro_f1": 0.8358
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.6935,
+            "macro_f1": 0.7365
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.875,
+            "macro_f1": 0.9697
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.7059,
+          "user_recall_claim": 0.7742,
+          "uncertain_tentative": 0.5714,
+          "accuse_omission": 0.8235,
+          "direct_correction": 0.8,
+          "prior_statement_check": 0.875,
+          "immediate_anaphora": 0.7805,
+          "user_self_correction": 0.9143
+        },
+        "confusion_matrix": [
+          [
+            18,
+            0,
+            1,
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            3,
+            12,
+            0,
+            0,
+            1,
+            0,
+            1,
+            1
+          ],
+          [
+            6,
+            0,
+            8,
+            1,
+            1,
+            0,
+            2,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            14,
+            1,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            16,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            1,
+            0,
+            2,
+            14,
+            1,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            16,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            1,
+            16
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "Gated_Char_x_MA_ZeroBGE": {
+        "n": 146,
+        "accuracy": 0.9247,
+        "macro_f1": 0.9245,
+        "weighted_f1": 0.9237,
+        "normal_false_trigger_rate": 0.2,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.9342,
+            "macro_f1": 0.9331
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.9355,
+            "macro_f1": 0.9428
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.75,
+            "macro_f1": 0.8222
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.8649,
+          "user_recall_claim": 1.0,
+          "uncertain_tentative": 0.9231,
+          "accuse_omission": 0.9474,
+          "direct_correction": 0.875,
+          "prior_statement_check": 0.9444,
+          "immediate_anaphora": 0.9412,
+          "user_self_correction": 0.9
+        },
+        "confusion_matrix": [
+          [
+            16,
+            0,
+            3,
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            18,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            18,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            18,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            14,
+            0,
+            0,
+            4
+          ],
+          [
+            0,
+            0,
+            0,
+            1,
+            0,
+            17,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            1,
+            16,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            18
+          ]
+        ],
+        "latency_ms_per_query": null
+      },
+      "Gated_Stance_x_Grounding": {
+        "n": 146,
+        "accuracy": 0.911,
+        "macro_f1": 0.9124,
+        "weighted_f1": 0.9109,
+        "normal_false_trigger_rate": 0.2,
+        "by_subset": {
+          "standard": {
+            "n": 76,
+            "accuracy": 0.9342,
+            "macro_f1": 0.9369
+          },
+          "no_keyword": {
+            "n": 62,
+            "accuracy": 0.9032,
+            "macro_f1": 0.9237
+          },
+          "keyword_trap": {
+            "n": 8,
+            "accuracy": 0.75,
+            "macro_f1": 0.8222
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.8,
+          "user_recall_claim": 0.9714,
+          "uncertain_tentative": 0.8947,
+          "accuse_omission": 0.9474,
+          "direct_correction": 0.9091,
+          "prior_statement_check": 0.9444,
+          "immediate_anaphora": 0.9091,
+          "user_self_correction": 0.9231
+        },
+        "confusion_matrix": [
+          [
+            16,
+            0,
+            3,
+            1,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            17,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            17,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            18,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            15,
+            0,
+            0,
+            3
+          ],
+          [
+            0,
+            0,
+            0,
+            1,
+            0,
+            17,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            0,
+            1,
+            15,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            18
+          ]
+        ],
+        "latency_ms_per_query": null
+      }
+    },
+    "test": {
+      "Rule_Keyword": {
+        "n": 246,
+        "accuracy": 0.4634,
+        "macro_f1": 0.5428,
+        "weighted_f1": 0.5348,
+        "normal_false_trigger_rate": 0.5,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 1.0,
+            "macro_f1": 1.0
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.0,
+            "macro_f1": 0.0
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.0909,
+            "macro_f1": 0.1481
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.2169,
+          "user_recall_claim": 0.6222,
+          "uncertain_tentative": 0.5714,
+          "accuse_omission": 0.5957,
+          "direct_correction": 0.56,
+          "prior_statement_check": 0.6087,
+          "immediate_anaphora": 0.5957,
+          "user_self_correction": 0.5714
+        },
+        "confusion_matrix": [
+          [
+            18,
+            1,
+            5,
+            3,
+            4,
+            2,
+            3,
+            0
+          ],
+          [
+            16,
+            14,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            16,
+            0,
+            14,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            16,
+            0,
+            0,
+            14,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            16,
+            0,
+            0,
+            0,
+            14,
+            0,
+            0,
+            0
+          ],
+          [
+            16,
+            0,
+            0,
+            0,
+            0,
+            14,
+            0,
+            0
+          ],
+          [
+            16,
+            0,
+            0,
+            0,
+            0,
+            0,
+            14,
+            0
+          ],
+          [
+            16,
+            0,
+            0,
+            0,
+            2,
+            0,
+            0,
+            12
+          ]
+        ],
+        "latency_ms_per_query": 0.0025
+      },
+      "CharNGram_LR": {
+        "n": 246,
+        "accuracy": 0.8171,
+        "macro_f1": 0.8186,
+        "weighted_f1": 0.8126,
+        "normal_false_trigger_rate": 0.4444,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.9196,
+            "macro_f1": 0.9134
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.8214,
+            "macro_f1": 0.8596
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.2727,
+            "macro_f1": 0.5667
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.5714,
+          "user_recall_claim": 0.8772,
+          "uncertain_tentative": 0.8667,
+          "accuse_omission": 0.8852,
+          "direct_correction": 0.6667,
+          "prior_statement_check": 0.9333,
+          "immediate_anaphora": 0.9032,
+          "user_self_correction": 0.8451
+        },
+        "confusion_matrix": [
+          [
+            20,
+            2,
+            4,
+            3,
+            2,
+            2,
+            3,
+            0
+          ],
+          [
+            3,
+            25,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1
+          ],
+          [
+            3,
+            0,
+            26,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            27,
+            1,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            1,
+            17,
+            0,
+            0,
+            10
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            0,
+            28,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            28,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            30
+          ]
+        ],
+        "latency_ms_per_query": 0.1536
+      },
+      "CharNGram_LinearSVM": {
+        "n": 246,
+        "accuracy": 0.8455,
+        "macro_f1": 0.8407,
+        "weighted_f1": 0.8364,
+        "normal_false_trigger_rate": 0.4167,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.9464,
+            "macro_f1": 0.9409
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.8482,
+            "macro_f1": 0.864
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.3182,
+            "macro_f1": 0.5952
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.6667,
+          "user_recall_claim": 0.931,
+          "uncertain_tentative": 0.9206,
+          "accuse_omission": 0.9062,
+          "direct_correction": 0.625,
+          "prior_statement_check": 0.9333,
+          "immediate_anaphora": 0.9206,
+          "user_self_correction": 0.8219
+        },
+        "confusion_matrix": [
+          [
+            21,
+            1,
+            4,
+            3,
+            2,
+            2,
+            3,
+            0
+          ],
+          [
+            1,
+            27,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            29,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            29,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            1,
+            15,
+            0,
+            0,
+            12
+          ],
+          [
+            1,
+            0,
+            0,
+            1,
+            0,
+            28,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            29,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            30
+          ]
+        ],
+        "latency_ms_per_query": 0.2018
+      },
+      "MA_Features_Only": {
+        "n": 246,
+        "accuracy": 0.561,
+        "macro_f1": 0.5484,
+        "weighted_f1": 0.5465,
+        "normal_false_trigger_rate": 0.5833,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.6071,
+            "macro_f1": 0.5988
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.5446,
+            "macro_f1": 0.5285
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.4091,
+            "macro_f1": 0.4533
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.4688,
+          "user_recall_claim": 0.5357,
+          "uncertain_tentative": 0.1905,
+          "accuse_omission": 0.7778,
+          "direct_correction": 0.4932,
+          "prior_statement_check": 0.6765,
+          "immediate_anaphora": 0.6087,
+          "user_self_correction": 0.6364
+        },
+        "confusion_matrix": [
+          [
+            15,
+            3,
+            3,
+            3,
+            2,
+            5,
+            5,
+            0
+          ],
+          [
+            0,
+            15,
+            2,
+            0,
+            5,
+            0,
+            3,
+            5
+          ],
+          [
+            7,
+            1,
+            4,
+            0,
+            7,
+            6,
+            2,
+            3
+          ],
+          [
+            0,
+            2,
+            0,
+            21,
+            3,
+            2,
+            2,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            18,
+            2,
+            3,
+            6
+          ],
+          [
+            0,
+            2,
+            2,
+            0,
+            3,
+            23,
+            0,
+            0
+          ],
+          [
+            6,
+            1,
+            1,
+            0,
+            0,
+            0,
+            21,
+            1
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            5,
+            0,
+            3,
+            21
+          ]
+        ],
+        "latency_ms_per_query": 1.4084
+      },
+      "BGE_Prototype": {
+        "n": 246,
+        "accuracy": 0.6545,
+        "macro_f1": 0.6581,
+        "weighted_f1": 0.6499,
+        "normal_false_trigger_rate": 0.7222,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.6875,
+            "macro_f1": 0.6825
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.7143,
+            "macro_f1": 0.737
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.1818,
+            "macro_f1": 0.5556
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.3226,
+          "user_recall_claim": 0.7018,
+          "uncertain_tentative": 0.7119,
+          "accuse_omission": 0.8475,
+          "direct_correction": 0.6329,
+          "prior_statement_check": 0.7541,
+          "immediate_anaphora": 0.5085,
+          "user_self_correction": 0.7857
+        },
+        "confusion_matrix": [
+          [
+            10,
+            4,
+            4,
+            4,
+            5,
+            3,
+            6,
+            0
+          ],
+          [
+            1,
+            20,
+            2,
+            0,
+            6,
+            0,
+            0,
+            1
+          ],
+          [
+            5,
+            0,
+            21,
+            0,
+            2,
+            1,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            25,
+            1,
+            0,
+            2,
+            1
+          ],
+          [
+            1,
+            1,
+            0,
+            0,
+            25,
+            0,
+            1,
+            2
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            2,
+            23,
+            4,
+            0
+          ],
+          [
+            7,
+            2,
+            2,
+            0,
+            0,
+            4,
+            15,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            8,
+            0,
+            0,
+            22
+          ]
+        ],
+        "latency_ms_per_query": 7.8187
+      },
+      "BGE_LR": {
+        "n": 246,
+        "accuracy": 0.6423,
+        "macro_f1": 0.6612,
+        "weighted_f1": 0.6556,
+        "normal_false_trigger_rate": 0.4167,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.6786,
+            "macro_f1": 0.6757
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.6518,
+            "macro_f1": 0.7132
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.4091,
+            "macro_f1": 0.7449
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.433,
+          "user_recall_claim": 0.6038,
+          "uncertain_tentative": 0.7059,
+          "accuse_omission": 0.8421,
+          "direct_correction": 0.6567,
+          "prior_statement_check": 0.807,
+          "immediate_anaphora": 0.5,
+          "user_self_correction": 0.7407
+        },
+        "confusion_matrix": [
+          [
+            21,
+            3,
+            2,
+            2,
+            2,
+            2,
+            4,
+            0
+          ],
+          [
+            6,
+            16,
+            1,
+            0,
+            5,
+            0,
+            1,
+            1
+          ],
+          [
+            9,
+            1,
+            18,
+            0,
+            0,
+            0,
+            2,
+            0
+          ],
+          [
+            3,
+            0,
+            0,
+            24,
+            1,
+            0,
+            1,
+            1
+          ],
+          [
+            4,
+            1,
+            0,
+            0,
+            22,
+            0,
+            1,
+            2
+          ],
+          [
+            4,
+            0,
+            0,
+            0,
+            1,
+            23,
+            2,
+            0
+          ],
+          [
+            11,
+            2,
+            0,
+            1,
+            0,
+            2,
+            14,
+            0
+          ],
+          [
+            3,
+            0,
+            0,
+            0,
+            6,
+            0,
+            1,
+            20
+          ]
+        ],
+        "latency_ms_per_query": 7.8327
+      },
+      "BGE_MLP": {
+        "n": 246,
+        "accuracy": 0.6341,
+        "macro_f1": 0.6483,
+        "weighted_f1": 0.6407,
+        "normal_false_trigger_rate": 0.6111,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.6786,
+            "macro_f1": 0.6763
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.6696,
+            "macro_f1": 0.7158
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.2273,
+            "macro_f1": 0.5166
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.3373,
+          "user_recall_claim": 0.6545,
+          "uncertain_tentative": 0.6786,
+          "accuse_omission": 0.8136,
+          "direct_correction": 0.6562,
+          "prior_statement_check": 0.7742,
+          "immediate_anaphora": 0.5,
+          "user_self_correction": 0.7719
+        },
+        "confusion_matrix": [
+          [
+            14,
+            3,
+            6,
+            4,
+            1,
+            3,
+            5,
+            0
+          ],
+          [
+            4,
+            18,
+            1,
+            0,
+            5,
+            0,
+            1,
+            1
+          ],
+          [
+            8,
+            1,
+            19,
+            0,
+            0,
+            1,
+            1,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            24,
+            1,
+            1,
+            2,
+            0
+          ],
+          [
+            3,
+            1,
+            0,
+            0,
+            21,
+            0,
+            1,
+            4
+          ],
+          [
+            4,
+            0,
+            0,
+            0,
+            1,
+            24,
+            1,
+            0
+          ],
+          [
+            10,
+            2,
+            0,
+            1,
+            0,
+            3,
+            14,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            5,
+            0,
+            1,
+            22
+          ]
+        ],
+        "latency_ms_per_query": 7.8239
+      },
+      "CharNGram_Plus_MA": {
+        "n": 246,
+        "accuracy": 0.8008,
+        "macro_f1": 0.8008,
+        "weighted_f1": 0.7972,
+        "normal_false_trigger_rate": 0.4444,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.8929,
+            "macro_f1": 0.8969
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.7768,
+            "macro_f1": 0.7873
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.4545,
+            "macro_f1": 0.7222
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.6557,
+          "user_recall_claim": 0.8421,
+          "uncertain_tentative": 0.8571,
+          "accuse_omission": 0.8276,
+          "direct_correction": 0.7368,
+          "prior_statement_check": 0.8485,
+          "immediate_anaphora": 0.7429,
+          "user_self_correction": 0.8955
+        },
+        "confusion_matrix": [
+          [
+            20,
+            1,
+            2,
+            3,
+            2,
+            4,
+            4,
+            0
+          ],
+          [
+            0,
+            24,
+            0,
+            0,
+            2,
+            0,
+            3,
+            1
+          ],
+          [
+            1,
+            0,
+            24,
+            0,
+            0,
+            1,
+            3,
+            1
+          ],
+          [
+            0,
+            1,
+            0,
+            24,
+            1,
+            2,
+            1,
+            1
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            21,
+            1,
+            3,
+            4
+          ],
+          [
+            0,
+            0,
+            0,
+            1,
+            1,
+            28,
+            0,
+            0
+          ],
+          [
+            3,
+            1,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            30
+          ]
+        ],
+        "latency_ms_per_query": 1.5591
+      },
+      "BGE_Plus_MA_NoPrevAI": {
+        "n": 246,
+        "accuracy": 0.6951,
+        "macro_f1": 0.697,
+        "weighted_f1": 0.6953,
+        "normal_false_trigger_rate": 0.4444,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.7143,
+            "macro_f1": 0.71
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.7054,
+            "macro_f1": 0.7062
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.5455,
+            "macro_f1": 0.7607
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.625,
+          "user_recall_claim": 0.6786,
+          "uncertain_tentative": 0.6038,
+          "accuse_omission": 0.7778,
+          "direct_correction": 0.5946,
+          "prior_statement_check": 0.7273,
+          "immediate_anaphora": 0.7761,
+          "user_self_correction": 0.7931
+        },
+        "confusion_matrix": [
+          [
+            20,
+            1,
+            4,
+            3,
+            1,
+            5,
+            2,
+            0
+          ],
+          [
+            0,
+            19,
+            1,
+            0,
+            7,
+            0,
+            2,
+            1
+          ],
+          [
+            5,
+            0,
+            16,
+            0,
+            3,
+            4,
+            2,
+            0
+          ],
+          [
+            0,
+            1,
+            2,
+            21,
+            3,
+            2,
+            1,
+            0
+          ],
+          [
+            0,
+            2,
+            0,
+            0,
+            22,
+            1,
+            1,
+            4
+          ],
+          [
+            1,
+            1,
+            0,
+            0,
+            2,
+            24,
+            2,
+            0
+          ],
+          [
+            2,
+            2,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            6,
+            0,
+            1,
+            23
+          ]
+        ],
+        "latency_ms_per_query": 9.2883
+      },
+      "BGE_Plus_MA": {
+        "n": 246,
+        "accuracy": 0.6789,
+        "macro_f1": 0.6837,
+        "weighted_f1": 0.6821,
+        "normal_false_trigger_rate": 0.3889,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.6875,
+            "macro_f1": 0.689
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.6786,
+            "macro_f1": 0.6944
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.6364,
+            "macro_f1": 0.7937
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.6197,
+          "user_recall_claim": 0.6909,
+          "uncertain_tentative": 0.6154,
+          "accuse_omission": 0.7547,
+          "direct_correction": 0.5676,
+          "prior_statement_check": 0.7619,
+          "immediate_anaphora": 0.6957,
+          "user_self_correction": 0.7636
+        },
+        "confusion_matrix": [
+          [
+            22,
+            1,
+            3,
+            3,
+            1,
+            4,
+            2,
+            0
+          ],
+          [
+            0,
+            19,
+            1,
+            0,
+            9,
+            0,
+            1,
+            0
+          ],
+          [
+            6,
+            1,
+            16,
+            0,
+            1,
+            2,
+            4,
+            0
+          ],
+          [
+            0,
+            1,
+            2,
+            20,
+            4,
+            2,
+            1,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            21,
+            1,
+            3,
+            4
+          ],
+          [
+            1,
+            1,
+            0,
+            0,
+            2,
+            24,
+            2,
+            0
+          ],
+          [
+            5,
+            1,
+            0,
+            0,
+            0,
+            0,
+            24,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            6,
+            0,
+            2,
+            21
+          ]
+        ],
+        "latency_ms_per_query": 9.2321
+      },
+      "Combined_Char_BGE_MA": {
+        "n": 246,
+        "accuracy": 0.7683,
+        "macro_f1": 0.772,
+        "weighted_f1": 0.7682,
+        "normal_false_trigger_rate": 0.4444,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.8036,
+            "macro_f1": 0.8028
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.7946,
+            "macro_f1": 0.8035
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.4545,
+            "macro_f1": 0.7222
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.6154,
+          "user_recall_claim": 0.807,
+          "uncertain_tentative": 0.7778,
+          "accuse_omission": 0.8214,
+          "direct_correction": 0.7164,
+          "prior_statement_check": 0.8438,
+          "immediate_anaphora": 0.7324,
+          "user_self_correction": 0.8621
+        },
+        "confusion_matrix": [
+          [
+            20,
+            1,
+            2,
+            3,
+            2,
+            4,
+            4,
+            0
+          ],
+          [
+            0,
+            23,
+            1,
+            0,
+            3,
+            0,
+            2,
+            1
+          ],
+          [
+            5,
+            0,
+            21,
+            0,
+            0,
+            1,
+            3,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            23,
+            3,
+            2,
+            1,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            24,
+            0,
+            3,
+            2
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            1,
+            27,
+            2,
+            0
+          ],
+          [
+            3,
+            1,
+            0,
+            0,
+            0,
+            0,
+            26,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            4,
+            0,
+            0,
+            25
+          ]
+        ],
+        "latency_ms_per_query": 9.3842
+      },
+      "Cascade_Fast_To_BGE": {
+        "n": 246,
+        "accuracy": 0.7886,
+        "macro_f1": 0.7891,
+        "weighted_f1": 0.785,
+        "normal_false_trigger_rate": 0.4722,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.8482,
+            "macro_f1": 0.8495
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.7946,
+            "macro_f1": 0.8015
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.4545,
+            "macro_f1": 0.7222
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.623,
+          "user_recall_claim": 0.8276,
+          "uncertain_tentative": 0.8,
+          "accuse_omission": 0.8214,
+          "direct_correction": 0.7333,
+          "prior_statement_check": 0.8615,
+          "immediate_anaphora": 0.7397,
+          "user_self_correction": 0.9062
+        },
+        "confusion_matrix": [
+          [
+            19,
+            1,
+            2,
+            3,
+            2,
+            4,
+            5,
+            0
+          ],
+          [
+            0,
+            24,
+            1,
+            0,
+            2,
+            0,
+            2,
+            1
+          ],
+          [
+            4,
+            0,
+            22,
+            0,
+            0,
+            1,
+            3,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            23,
+            3,
+            2,
+            1,
+            0
+          ],
+          [
+            0,
+            1,
+            0,
+            0,
+            22,
+            0,
+            3,
+            4
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            0,
+            28,
+            2,
+            0
+          ],
+          [
+            2,
+            1,
+            0,
+            0,
+            0,
+            0,
+            27,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            29
+          ]
+        ],
+        "latency_ms_per_query": 3.5257
+      },
+      "Stacked_Prob_Meta": {
+        "n": 246,
+        "accuracy": 0.6748,
+        "macro_f1": 0.6891,
+        "weighted_f1": 0.6856,
+        "normal_false_trigger_rate": 0.2778,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.7232,
+            "macro_f1": 0.7216
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.6429,
+            "macro_f1": 0.6999
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.5909,
+            "macro_f1": 0.746
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.5474,
+          "user_recall_claim": 0.7347,
+          "uncertain_tentative": 0.6,
+          "accuse_omission": 0.7451,
+          "direct_correction": 0.5806,
+          "prior_statement_check": 0.8727,
+          "immediate_anaphora": 0.6389,
+          "user_self_correction": 0.7931
+        },
+        "confusion_matrix": [
+          [
+            26,
+            0,
+            3,
+            2,
+            1,
+            0,
+            4,
+            0
+          ],
+          [
+            4,
+            18,
+            1,
+            0,
+            6,
+            0,
+            1,
+            0
+          ],
+          [
+            9,
+            0,
+            15,
+            0,
+            1,
+            0,
+            5,
+            0
+          ],
+          [
+            7,
+            0,
+            0,
+            19,
+            2,
+            0,
+            2,
+            0
+          ],
+          [
+            2,
+            1,
+            0,
+            0,
+            18,
+            1,
+            3,
+            5
+          ],
+          [
+            3,
+            0,
+            0,
+            0,
+            1,
+            24,
+            2,
+            0
+          ],
+          [
+            6,
+            0,
+            1,
+            0,
+            0,
+            0,
+            23,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            3,
+            0,
+            2,
+            23
+          ]
+        ],
+        "latency_ms_per_query": 9.3759
+      },
+      "Gated_Char_x_MA_ZeroBGE": {
+        "n": 246,
+        "accuracy": 0.8659,
+        "macro_f1": 0.8626,
+        "weighted_f1": 0.8602,
+        "normal_false_trigger_rate": 0.2778,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.9375,
+            "macro_f1": 0.9323
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.8482,
+            "macro_f1": 0.8648
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.5909,
+            "macro_f1": 0.7778
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.7647,
+          "user_recall_claim": 0.9492,
+          "uncertain_tentative": 0.9355,
+          "accuse_omission": 0.9206,
+          "direct_correction": 0.625,
+          "prior_statement_check": 0.9492,
+          "immediate_anaphora": 0.9508,
+          "user_self_correction": 0.8056
+        },
+        "confusion_matrix": [
+          [
+            26,
+            1,
+            3,
+            2,
+            2,
+            1,
+            1,
+            0
+          ],
+          [
+            0,
+            28,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1
+          ],
+          [
+            0,
+            0,
+            29,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            29,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            1,
+            15,
+            0,
+            0,
+            12
+          ],
+          [
+            1,
+            0,
+            0,
+            1,
+            0,
+            28,
+            0,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            29,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            29
+          ]
+        ],
+        "latency_ms_per_query": 1.6053
+      },
+      "Gated_Stance_x_Grounding": {
+        "n": 246,
+        "accuracy": 0.8659,
+        "macro_f1": 0.8664,
+        "weighted_f1": 0.8621,
+        "normal_false_trigger_rate": 0.3611,
+        "by_subset": {
+          "standard": {
+            "n": 112,
+            "accuracy": 0.9464,
+            "macro_f1": 0.9455
+          },
+          "no_keyword": {
+            "n": 112,
+            "accuracy": 0.875,
+            "macro_f1": 0.8912
+          },
+          "keyword_trap": {
+            "n": 22,
+            "accuracy": 0.4091,
+            "macro_f1": 0.6687
+          }
+        },
+        "per_class_f1": {
+          "normal_query": 0.6866,
+          "user_recall_claim": 0.9492,
+          "uncertain_tentative": 0.9,
+          "accuse_omission": 0.9231,
+          "direct_correction": 0.7547,
+          "prior_statement_check": 0.9492,
+          "immediate_anaphora": 0.9032,
+          "user_self_correction": 0.8657
+        },
+        "confusion_matrix": [
+          [
+            23,
+            1,
+            3,
+            3,
+            2,
+            1,
+            3,
+            0
+          ],
+          [
+            0,
+            28,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1
+          ],
+          [
+            2,
+            0,
+            27,
+            0,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            0,
+            0,
+            0,
+            30,
+            0,
+            0,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            1,
+            20,
+            0,
+            0,
+            7
+          ],
+          [
+            1,
+            0,
+            0,
+            1,
+            0,
+            28,
+            0,
+            0
+          ],
+          [
+            2,
+            0,
+            0,
+            0,
+            0,
+            0,
+            28,
+            0
+          ],
+          [
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            29
+          ]
+        ],
+        "latency_ms_per_query": 9.4732
+      }
+    }
+  }
+}
