@@ -199,6 +199,15 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         )
         proposal["reason"] = "calibrated_candidate"
         ratings = {r["reward"] for r in feedback.get(ref, []) if abs(r["reward"]) == 2}
+        # Relevance is not sufficiency. Permit a bounded historical excerpt
+        # on an existing A route only, without upgrading B/C to A.
+        report["semantic_context_eligible"] = bool(
+            not literal and role == "user"
+            and not any(c[k] for k in ("cand_is_question", "is_ack",
+                "subj_mismatch", "q_curr", "rel_t", "slot_miss", "scalar_unmet"))
+            and -2 not in ratings
+            and intent not in ("direct_correction", "accuse_omission", "prior_statement_check")
+        )
         if not literal and (c["rel_t"] and c["q_curr"] or -2 in ratings):
             report.update(
                 conflict="explicit_correction"
@@ -319,6 +328,36 @@ def projection(db, owner, request, query, proposal, messages):
             return projected
     return None
 
+
+def semantic_projection(db, owner, request, proposal, messages, dispatch, *, web=False):
+    """Add historical context to an existing automatic A route, never certify a fact."""
+    from . import cognition
+    from .layers import BUDGET
+
+    report = proposal.get("diagnostics", {})
+    if (web or dispatch.get("mode") != "auto" or dispatch.get("route") != "A"
+        or dispatch.get("kind") != "direct" or not report.get("gate_accepted")
+        or not report.get("semantic_context_eligible") or report.get("verbatim_query")
+        or report.get("conflict") not in ("unknown", "not_applicable")):
+        return None
+    for excerpt in ma_advisor.previews(db, owner, request, proposal):
+        if excerpt["role"] != "user":
+            continue
+        ref = excerpt["source"][3:]
+        item = next((c for c in proposal["candidates"] if c["ref"] == ref), None)
+        if item is None or not ma_learning.safe(ma_advisor._source(db, owner, item["turn"], "user")):
+            continue
+        if any(excerpt["quote"] in m["content"] for m in messages):
+            continue
+        projected = cognition._context_messages(messages, {"evidence": [{
+            "source": "ma_historical_dialogue", "ref": ref, "role": "user",
+            "quote": excerpt["quote"], "status": "historical_dialogue_not_verified_fact",
+        }]})
+        if sum(len(m["content"]) for m in projected) <= BUDGET:
+            report["semantic_context_projected"] = True
+            # The caller stores the exact source version with dispatch.
+            return projected, item
+    return None
 
 def verbatim(prompt):
     return _QUOTE.fullmatch(prompt.strip())
