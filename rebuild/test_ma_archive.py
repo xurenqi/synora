@@ -1,10 +1,11 @@
 """Actual FTS5 + Node old-history recall, isolated synthetic source database."""
 import tempfile
+import json
 import time
 import unittest
 import uuid
 from unittest.mock import patch
-from rebuild import ace, ma_advisor, ma_archive
+from rebuild import ace, ma_advisor, ma_archive, cognitive_prompts as cp
 from rebuild.chat import Chat
 from synora.runtime import Reply
 
@@ -15,6 +16,15 @@ class Dialogue:
     name="dialogue-model"
     model="test"
     async def complete(self,messages):return Reply("好。",{})
+
+class Selector:
+    name="cognition-model"
+    model="test"
+    async def complete(self,messages):
+        data=json.loads(messages[1]["content"])
+        old=next((r for r in data["known_context"].get("ma_candidates",[]) if MEM in r["quote"]),None)
+        ev=[{"source":old["source"],"quote":old["quote"]}] if old else []
+        return Reply(json.dumps({"context":"","need":"","evidence":ev},ensure_ascii=False),{})
 
 class ArchiveTests(unittest.TestCase):
     def setUp(self):
@@ -72,7 +82,42 @@ class ArchiveTests(unittest.TestCase):
     def test_chat_proposal_includes_old_reference_and_rating_option(self):
         req=uuid.uuid4().hex
         self.assertEqual(self.chat.send(self.owner,self.chat.create(self.owner),req,self.ds.name,Q)["state"],"done")
-        self.assertTrue(any(x["ref"].startswith(self.source+":") for x in self.chat.ma_feedback_options(self.owner,req)))
+        options=self.chat.ma_feedback_options(self.owner,req)
+        self.assertIn(self.source+":ai",[x["ref"] for x in options])
+        self.assertNotIn(self.source+":user",[x["ref"] for x in options])
+
+    def test_old_answer_projected_on_existing_b_route(self):
+        selector=Selector()
+        self.chat.configure([self.ds,selector])
+        self.chat.ma_consume=True
+        cp.set_role(self.chat.store,self.owner,selector.name,self.chat.runtime.providers)
+        ace.save_settings(self.chat.store,self.owner,"manual","B",False)
+        req=uuid.uuid4().hex
+        self.assertEqual(self.chat.send(self.owner,self.chat.create(self.owner),req,self.ds.name,Q)["state"],"done")
+        with self.chat.store.transaction(write=False) as db:
+            rows=[json.loads(r["payload"]) for r in db.execute(
+                "SELECT payload FROM events WHERE topic='rebuild.ma.selection' AND actor=?",(self.owner,))]
+        self.assertTrue(any(r["status"]=="projected" for r in rows))
+
+    def test_large_archive_bounded_working_graph(self):
+        with self.chat.store.transaction() as db:
+            stamp=time.time()-1
+            for i in range(5000):
+                event=self.chat.store._event(db,"fixture.ma.archive",{},self.owner)
+                db.execute("""INSERT INTO rebuild_turns(id,session,event,provider,prompt,answer,state,created)
+                    VALUES(?,?,?,?,?,?,'done',?)""",(uuid.uuid4().hex,self.recent,event,self.ds.name,
+                    "无关历史样本"+str(i),"普通记录",stamp+i/10000000))
+            page_bytes=db.execute("PRAGMA page_size").fetchone()[0]
+            before_pages=db.execute("PRAGMA page_count").fetchone()[0]
+            start=time.perf_counter();ma_archive.initialize(db);build=time.perf_counter()-start
+            extra_bytes=(db.execute("PRAGMA page_count").fetchone()[0]-before_pages)*page_bytes
+        start=time.perf_counter();recent,result=self.fetch();lookup=time.perf_counter()-start
+        self.assertEqual(len(recent),256)
+        self.assertIn(self.source+":ai",[r["ref"] for r in result["candidates"]])
+        self.assertLessEqual(len(result["events"]),36)
+        print("MA_ARCHIVE_SAMPLE",json.dumps({"synthetic_turns":5142,
+              "build_seconds":round(build,4),"lookup_seconds":round(lookup,4),
+              "extra_sqlite_page_bytes":extra_bytes,"old_working_events":len(result["events"])},sort_keys=True),flush=True)
     def test_disabled_and_archive_failure_preserve_chat(self):
         self.chat.ma_archive=False
         req=uuid.uuid4().hex

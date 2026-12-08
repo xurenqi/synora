@@ -102,4 +102,8 @@ def advise(db,owner,request,query,*,before,recent,visible=()):
     if not events:return {"events":[],"candidates":[]}
     ratings=ma_learning.for_query(db,owner,query,events)
     out=ma_persistent.invoke("sync",None,events=events,query=query,day=before/86400,ratings=ratings)
-    return {"events":events,"candidates":out["result"]["candidates"]}
+    # An identical cue is not useful supplemental evidence. Keep it as a seed.
+    current=history_search._norm(query)
+    bodies={event["id"]:history_search._norm(event["text"]) for event in events}
+    return {"events":events,"candidates":[row for row in out["result"]["candidates"]
+            if bodies.get(row["ref"]) and bodies[row["ref"]] not in current]}
