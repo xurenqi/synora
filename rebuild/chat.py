@@ -573,6 +573,14 @@ class Chat:
                             effective_dispatch = {**effective_dispatch,"ma_projection":proposal["candidates"][0]}
                             db.execute("UPDATE rebuild_ace_dispatch SET decision=? WHERE owner=? AND turn=?",
                                        (json.dumps(effective_dispatch),owner,request_id))
+                        elif not projected:
+                            semantic = ma_unified.semantic_projection(db,owner,request_id,proposal,
+                                                                      messages,effective_dispatch,web=web_allowed)
+                            if semantic:
+                                effective_messages, source = semantic
+                                effective_dispatch = {**effective_dispatch,"ma_projection":source}
+                                db.execute("UPDATE rebuild_ace_dispatch SET decision=? WHERE owner=? AND turn=?",
+                                           (json.dumps(effective_dispatch),owner,request_id))
                     if not unified:
                         kwargs={}
                         if ma_persist:
