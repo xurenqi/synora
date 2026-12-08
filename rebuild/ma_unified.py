@@ -57,7 +57,8 @@ def prepare(db, owner, request, query, before, visible, archive):
                         source="relevance",
                     )
                 )
-    return rows, {r["id"] for r in older}, feedback
+    from . import ma_supersedes
+    return rows, {r["id"] for r in older}, feedback, ma_supersedes.live_links(db,owner,rows,before)
 
 
 def propose(snapshot, owner, request, query, dispatch, before, visible):
@@ -66,7 +67,8 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
     from .ma_runtime.retrieval import signals
     from .ma_runtime.encoder import call_ma_bridge
 
-    rows, archived, feedback = snapshot
+    rows, archived, feedback, *extra = snapshot
+    links = extra[0] if extra else {}
     from .ma_runtime.activity import query_temporal_intent
 
     temporal = query_temporal_intent(query)
@@ -208,7 +210,24 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
             and -2 not in ratings
             and intent not in ("direct_correction", "accuse_omission", "prior_statement_check")
         )
-        if not literal and (c["rel_t"] and c["q_curr"] or -2 in ratings):
+        # A correction link describes a specific old/new statement pair.
+        # Do not erase or globally downrank the old utterance.
+        if not literal and c["q_curr"] and not c["q_hist"] and links.get(ref):
+            report.update(conflict="linked_correction", sufficient=False,
+                          explanation_required=True, semantic_context_eligible=False)
+            # Give B the newer evidence when it is part of the live candidate pool.
+            for link in reversed(links[ref]):
+                new_ref = link["new_turn"] + ":user"
+                new = by_id.get(new_ref)
+                if new and new_ref not in visible_refs and new_ref != ref:
+                    if ma_advisor._digest(new["text"]) != link["new_digest"]:
+                        continue
+                    proposal["candidates"].append(dict(
+                        ref=new_ref, turn=link["new_turn"], role="user",
+                        score=0.0, gain=0.0, digest=link["new_digest"],
+                        origin="correction", supersedes=ref))
+                    break
+        elif not literal and (c["rel_t"] and c["q_curr"] or -2 in ratings):
             report.update(
                 conflict="explicit_correction"
                 if -2 in ratings
@@ -261,7 +280,7 @@ def finalize(db, owner, request, base, report, available, web):
     if report.get("sufficient"):
         route, reason = "A", "validated_verbatim_evidence"
     elif (
-        report.get("conflict") in ("explicit_correction", "possible_temporal_versions")
+        report.get("conflict") in ("explicit_correction", "possible_temporal_versions", "linked_correction")
         or report.get("verbatim_query")
         or report.get("intent")
         in ("prior_statement_check", "accuse_omission", "direct_correction")
