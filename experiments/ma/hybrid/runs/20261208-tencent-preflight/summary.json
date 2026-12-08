@@ -1,0 +1,16 @@
+{
+  "mode": "live",
+  "environment": "Tencent Cloud",
+  "status": "blocked_before_execution",
+  "complete": false,
+  "checkout_verified": false,
+  "checkout_exit_codes": [128, 124],
+  "completed_pairs": 0,
+  "actual_api_attempts": 0,
+  "max_actual_api_attempts": 16,
+  "rows": [],
+  "usage": null,
+  "cache_hit_rate": null,
+  "model_latency": null,
+  "preflight_jobs": ["d0b0c3f0-fd1c-400a-82da-82ae60e426ee", "672994cc-525f-4dd7-91b7-a6d0b0ef3fec", "a256ada7-df9d-4ff4-ad1f-5a3b70d1e03b", "f832c1bd-9c8a-4f04-ac5a-499b6c1dac33"]
+}
