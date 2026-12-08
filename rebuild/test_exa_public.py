@@ -41,7 +41,7 @@ class ExaTests(unittest.TestCase):
         self.assertEqual(asyncio.run(invoke({"source":"auto","query":"public topic"}))["status"],"not_configured")
         env["SYNORA_EXA_MCP_ENABLED"]="1"
         desc,invoke=web.configured_tools(env)[web.TOOL]
-        self.assertIn("source=auto/github",desc)
+        self.assertIn("source=auto/bilibili/github；",desc)
         with patch.object(exa,"search",return_value=exa.parse_search([SEARCH],web._item)) as lookup:
             r=asyncio.run(invoke({"source":"auto","query":"public topic","read_article":True}))
             self.assertEqual(r["source"],"exa")
