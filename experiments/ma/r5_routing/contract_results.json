@@ -1,0 +1,1216 @@
+{
+  "tests": 32,
+  "passed": 32,
+  "failed": 0,
+  "nominal_cognition_calls": {
+    "baseline": 21,
+    "candidate": 22,
+    "scope": "fixture counts only; ignores fallback, maintenance and extra tools"
+  },
+  "details": [
+    {
+      "name": "explicit past user quote",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "A",
+        "attach": true
+      },
+      "actual": {
+        "route": "A",
+        "reason": "bounded_historical_evidence",
+        "attach": true,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "visible evidence",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "visible",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true
+        }
+      },
+      "expected": {
+        "route": "A",
+        "attach": false
+      },
+      "actual": {
+        "route": "A",
+        "reason": "visible_sufficient",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "already A with evidence",
+      "input": {
+        "legacy": "A",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "A",
+        "attach": true
+      },
+      "actual": {
+        "route": "A",
+        "reason": "bounded_historical_evidence",
+        "attach": true,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "already A visible",
+      "input": {
+        "legacy": "A",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "visible",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true
+        }
+      },
+      "expected": {
+        "route": "A",
+        "attach": false
+      },
+      "actual": {
+        "route": "A",
+        "reason": "visible_sufficient",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "source changed",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": false,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "stale after planning",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": false
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "assistant statement not user evidence",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "ai",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "ambiguous scope",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": false,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "contradictory history",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": true,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "duplicate visible excerpt",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": false,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "context overflow",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": false,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "source alone not sufficient",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": false,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "explicit recall absent",
+      "input": {
+        "legacy": "A",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "missing"
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_recall",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "explicit recall conflicting",
+      "input": {
+        "legacy": "A",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "conflict"
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_recall",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "explicit recall insufficient",
+      "input": {
+        "legacy": "A",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "insufficient"
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_recall",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "unknown is not missing",
+      "input": {
+        "legacy": "A",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "unknown"
+        }
+      },
+      "expected": {
+        "route": "A",
+        "attach": false
+      },
+      "actual": {
+        "route": "A",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "no cognition available",
+      "input": {
+        "legacy": "A",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": false,
+        "offer": true,
+        "certificate": {
+          "kind": "missing"
+        }
+      },
+      "expected": {
+        "route": "A",
+        "attach": false
+      },
+      "actual": {
+        "route": "A",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "no B route",
+      "input": {
+        "legacy": "A",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": false,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "missing"
+        }
+      },
+      "expected": {
+        "route": "A",
+        "attach": false
+      },
+      "actual": {
+        "route": "A",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "no direct route",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": false,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "explicit web consent",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": true,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "preserve_external_or_review",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "external need",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": true,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "preserve_external_or_review",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "C independent review",
+      "input": {
+        "legacy": "C",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "C",
+        "attach": false
+      },
+      "actual": {
+        "route": "C",
+        "reason": "preserve_external_or_review",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "review required",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": true,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "preserve_external_or_review",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "manual mode",
+      "input": {
+        "legacy": "B",
+        "mode": "manual",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unchanged",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "shadow mode",
+      "input": {
+        "legacy": "B",
+        "mode": "shadow",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unchanged",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "MA disabled",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": false,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unchanged",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "blocked input",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": true,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unchanged",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "direct tool",
+      "input": {
+        "legacy": "D",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": true,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "D",
+        "attach": false
+      },
+      "actual": {
+        "route": "D",
+        "reason": "unchanged",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "custom route",
+      "input": {
+        "legacy": "X",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "X",
+        "attach": false
+      },
+      "actual": {
+        "route": "X",
+        "reason": "unchanged",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "current fact is not historical quote",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "current_fact",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "historical",
+          "complete": true,
+          "conflict": false,
+          "exactScope": true,
+          "sourceValid": true,
+          "role": "user",
+          "novel": true,
+          "budgetOK": true,
+          "revalidated": true
+        }
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "not_bounded_recall",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    },
+    {
+      "name": "ordinary conversation",
+      "input": {
+        "legacy": "A",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "ordinary",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": {
+          "kind": "unknown"
+        }
+      },
+      "expected": {
+        "route": "A",
+        "attach": false
+      },
+      "actual": {
+        "route": "A",
+        "reason": "not_bounded_recall",
+        "attach": false,
+        "offer": false
+      },
+      "pass": true
+    },
+    {
+      "name": "unknown evidence stays B",
+      "input": {
+        "legacy": "B",
+        "mode": "auto",
+        "consume": true,
+        "isolated": false,
+        "command": false,
+        "webConsent": false,
+        "needsExternal": false,
+        "reviewRequired": false,
+        "intent": "historical_recall",
+        "directViable": true,
+        "preflightViable": true,
+        "cognitionAvailable": true,
+        "offer": true,
+        "certificate": null
+      },
+      "expected": {
+        "route": "B",
+        "attach": false
+      },
+      "actual": {
+        "route": "B",
+        "reason": "unresolved_or_unknown",
+        "attach": false,
+        "offer": true
+      },
+      "pass": true
+    }
+  ]
+}
