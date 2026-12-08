@@ -26,7 +26,7 @@ ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 class Chat:
-    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False):
+    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False, ma_shadow=False):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.data_root = root
@@ -41,6 +41,7 @@ class Chat:
         self.independent_environment = independent_environment
         self.automatic_feedback = automatic_feedback
         self.defer_maintenance = defer_maintenance
+        self.ma_shadow = ma_shadow is True
         self._maintenance_slot = threading.BoundedSemaphore(1)
         self.cognitive_tools = dict(cognitive_tools or {})
         self.runtime = Runtime(self.store)
@@ -485,6 +486,19 @@ class Chat:
                     logging.getLogger(__name__).warning("ACE prediction skipped: %s",type(exc).__name__)
         if command is not None and dispatch["kind"]=="direct_tool":
             return self._direct_tool_turn(owner,request_id,event,dispatch,command["args"])
+        # Experimental observer: no change to routes, context or model calls.
+        if self.ma_shadow and self.independent_environment and command is None:
+            try:
+                from . import ma_advisor
+                with self.store.transaction(write=False) as db:
+                    proposal=ma_advisor.propose(db,owner,request_id,prompt,dispatch,
+                        before=sampled_at,visible=evidence["layer_view"]["history_turns"])
+                self.store.emit("rebuild.ma.shadow",{
+                    "turn":request_id,"route":proposal["route"],"reason":proposal["reason"],
+                    "candidates":[{k:v for k,v in row.items() if k!="digest"}
+                                  for row in proposal["candidates"]]},actor=owner)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("MA observer skipped: %s",type(exc).__name__)
         had_demand=False
         try:
             if self.independent_environment:
