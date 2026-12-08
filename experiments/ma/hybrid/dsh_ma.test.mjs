@@ -1,0 +1,22 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { HybridMA, list } from './dsh_ma.mjs';
+
+const e1={id:'e1',text:'刚打开旧唱机，就听见转盘吱呀响。',day:0};
+const e2={id:'e2',parent:'e1',text:'奶奶从抽屉摸出一截蜡烛，沿皮带边轻轻擦过。',day:0};
+const e3={id:'e3',parent:'e2',text:'唱片终于转起来，封套里还滑出她第一次跳舞的门票。',day:0};
+const q='旧唱机转盘吱呀响';
+const fixture=()=>{const a=new HybridMA();for(const e of [e1,e2,e3])a.observe(e);return a;};
+test('full original source retained',()=>{const a=fixture();assert.equal(a.rows.length,3);assert.equal(a.rows[1].text,e2.text);});
+test('exact event replay no-op',()=>{const a=fixture(),s=a.snapshot();assert.equal(a.observe(e2),false);assert.deepEqual(a.snapshot(),s);});
+test('unknown predecessor rejected',()=>{const a=fixture(),s=a.snapshot();assert.throws(()=>a.observe({id:'bad',parent:'none',text:'错误'}));assert.deepEqual(a.snapshot(),s);});
+test('actual DSH stores records',()=>assert.ok(list(fixture().dsh).length>0));
+test('MA indirect activation',()=>assert.ok(fixture().inspect(q).ma.some(r=>r.id==='e2'&&r.direct===0&&r.via>0&&r.P>0)));
+test('actual DSH direct retrieval',()=>assert.ok(fixture().inspect(q).dshDirect.some(r=>r.refs.includes('e1'))));
+test('actual DSH ripple returns mapped records',()=>assert.ok(fixture().inspect(q).dshRipple.some(r=>r.refs.length>0)));
+test('inspection read-only',()=>{const a=fixture(),s=a.snapshot();a.inspect(q);assert.deepEqual(a.snapshot(),s);});
+test('feedback changes only selected cue',()=>{const a=fixture(),old=a.inspect(q).ma.find(r=>r.id==='e2');a.feedback(q,'','e2',1);assert.equal(a.inspect(q).ma.find(r=>r.id==='e2').adjusted,old.base*1.5);assert.equal(a.inspect('蜡烛').ma.find(r=>r.id==='e2').rating,0);});
+test('confirmed use reinforces DSH item once',()=>{const a=fixture(),id=a.links.find(l=>l.ref==='e2').dshId,item=list(a.dsh).find(i=>i.id===id),old=item.stabilityHours;assert.equal(a.confirmUse('e2','use-1'),true);assert.ok(item.stabilityHours>old);assert.equal(a.confirmUse('e2','use-1'),false);});
+test('different instances are isolated',()=>{const a=fixture(),b=new HybridMA();b.observe({id:'b1',text:'蓝色风筝'});assert.equal(b.rows.length,1);assert.equal(b.inspect(q).ma.length,0);assert.equal(a.rows.length,3);});
+test('DSH truncation does not truncate original',()=>{const b=new HybridMA(),long='第一次看到海边的灯塔。'+'星光照亮海面。'.repeat(60);b.observe({id:'long',text:long});assert.equal(b.rows[0].text,long);assert.ok(list(b.dsh)[0].text.length<=240);});
+test('DSH encoding gate cannot erase original',()=>{const b=new HybridMA();b.observe({id:'low',text:'刷到一条视频，没什么'});assert.equal(b.rows.length,1);assert.equal(b.links[0].dshId,null);});
