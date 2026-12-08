@@ -36,5 +36,21 @@ jobs:
       - name: Package runtime check
         run: |
           python -m pip wheel --no-deps . -w /tmp/ma-wheel
-          python -c 'import zipfile,glob; w=zipfile.ZipFile(glob.glob("/tmp/ma-wheel/*.whl")[0]); assert all("rebuild/ma_runtime/"+p in w.namelist() for p in ("dsh_ma.mjs","persistent_ma.mjs","persistent_worker.mjs","ace_worker.mjs")); w.extractall("/tmp/ma-installed")'
-          echo '{"op":"stats"}' | node /tmp/ma-installed/rebuild/ma_runtime/persistent_worker.mjs
+          python -m pip install --no-deps --target /tmp/ma-installed /tmp/ma-wheel/*.whl
+          cd /tmp
+          python -I - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "/tmp/ma-installed")
+          from rebuild import ma_persistent, ma_advisor
+          root = Path("/tmp/ma-installed/rebuild/ma_runtime")
+          assert ma_persistent.WORKER.parent == ma_advisor.WORKER.parent == root
+          assert all((root / p).is_file() for p in ("dsh_ma.mjs", "persistent_ma.mjs", "persistent_worker.mjs", "ace_worker.mjs"))
+          events = [{"id":"one","text":"旧唱机转盘吱呀响","parent":"","day":1}]
+          result = ma_persistent.invoke("sync", None, events=events)
+          assert result["changed"] and result["result"]["events"] == 1
+          assert ma_persistent.invoke("stats", result["state"])["result"]["events"] == 1
+          advice = ma_advisor.run_worker({"events":events,"query":"旧唱机","day":1})
+          assert isinstance(advice["candidates"], list) and isinstance(advice["dsh"], dict)
+          print("Installed wheel: both Python-to-Node workers passed")
+          PY
