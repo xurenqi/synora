@@ -128,7 +128,7 @@ class Layers:
             self.store._event(db,"rebuild.layer.changed",{"layer":layer,"revision":revision+1},owner)
             return {"body":body,"revision":revision+1}
 
-    def assemble(self, db, owner, recent, prompt, state=None, perspectives=None, remembered=None, selected=None, *, task_provider=None, auxiliary=None):
+    def assemble(self, db, owner, recent, prompt, state=None, perspectives=None, remembered=None, selected=None, *, task_provider=None, auxiliary=None, joint_context=False):
         """Use the same database snapshot as the caller's history query."""
         layers = self._read(db, owner)
         prefix = [{"role": "system", "content": name + "\n" + layers[name]["body"]}
@@ -136,7 +136,7 @@ class Layers:
         first_person = bool(state is not None and state.get("engine"))
         if first_person:
             prefix.insert(0, {"role":"system","content":
-                self.base(db,owner)["body"] + "\n\n" + COGNITION_PROTOCOL + (mt.PROTOCOL if task_provider==mt.PROVIDER else "")})
+                self.base(db,owner)["body"] + "\n\n" + COGNITION_PROTOCOL + (mt.protocol(joint_context) if task_provider==mt.PROVIDER else "")})
             for item in prefix[1:]:
                 item["content"] = ("我的基本认知：" if item["content"].startswith("L0\n") else "我的身份背景：")+"\n"+item["content"]
         # A drawing-format hint is added only for relevant user requests and
