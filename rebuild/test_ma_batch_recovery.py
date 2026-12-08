@@ -1,0 +1,118 @@
+"""SQLite contract tests for correction links and completed review recovery."""
+import json
+import sqlite3
+import unittest
+from unittest.mock import patch
+
+from rebuild import ma_advisor, ma_learning, ma_supersedes, ma_batch, feedback
+
+
+class Ledger:
+    @staticmethod
+    def _event(db, topic, payload, actor):
+        return db.execute(
+            "INSERT INTO events(topic,payload,actor,created) VALUES(?,?,?,?)",
+            (topic,json.dumps(payload),actor,100),
+        ).lastrowid
+
+
+class CorrectionRecoveryTests(unittest.TestCase):
+    def setUp(self):
+        self.db=sqlite3.connect(":memory:")
+        self.db.row_factory=sqlite3.Row
+        self.addCleanup(self.db.close)
+        self.db.executescript("""
+        CREATE TABLE events(seq INTEGER PRIMARY KEY,topic TEXT,payload TEXT,actor TEXT,created REAL);
+        CREATE TABLE rebuild_sessions(id TEXT PRIMARY KEY,owner TEXT);
+        CREATE TABLE rebuild_session_options(session TEXT,deleted_at REAL);
+        CREATE TABLE rebuild_turns(id TEXT PRIMARY KEY,session TEXT,event INTEGER,state TEXT,
+            prompt TEXT,answer TEXT,created REAL);
+        CREATE TABLE model_calls(event_seq INTEGER,provider TEXT,slot TEXT,status TEXT,result TEXT,created REAL);
+        """)
+        self.old="我使用方案甲。"
+        self.new="现在改用方案乙。"
+        self.db.execute("INSERT INTO rebuild_sessions VALUES('s','owner')")
+        for tid,body,due in (("old",self.old,False),("new",self.new,True)):
+            event=Ledger._event(self.db,"rebuild.chat.requested",{"ma_review_due":due},"owner")
+            self.db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,'done',?,'收到',?)",
+                            (tid,"s",event,body,event))
+        self.event=event
+        ma_learning.remember_offers(self.db,"owner","new",self.new,{"candidates":[
+            {"ref":"old:user","turn":"old","role":"user","digest":ma_advisor._digest(self.old)}]})
+        self.window=[{"ref":str(i),"turn":"unused"+str(i),"user":"","assistant":"",
+                      "visible_context":{"complete":True}} for i in range(1,7)]
+        self.window[-1].update(turn="new",user=self.new,
+            ma_source={"ref":"old:user","role":"user","quote":self.old},_context_pool={})
+        self.routes={"A":{"name":"A","steps":["chat"],"revision":1}}
+        data={"recent_dialogue":[{k:v for k,v in r.items() if k not in ("turn","_context_pool")}
+                                 for r in self.window],"context_pool":{},"ace_routes":self.routes}
+        Ledger._event(self.db,"rebuild.cognition.prompt.used",{
+            "chat_event":event,"provider":"Qwen","slot":feedback.SLOT,"context":{"data":data}},"owner")
+        note={"note":"用户明确更新方案。","ma_corrections":[
+            {"ref":"6","old_quote":self.old,"new_quote":self.new}]}
+        self.db.execute("INSERT INTO model_calls VALUES(?,?,?,'done',?,?)",
+                        (event,"Qwen",feedback.SLOT,json.dumps({"text":json.dumps(note)}),101))
+        self.db.commit()
+        self.enterContext(patch.object(ma_batch.ace,"teaching_window",return_value=self.window))
+        self.enterContext(patch.object(ma_batch.ma_learning,"review_sources"))
+        self.route_mock=self.enterContext(patch.object(ma_batch.ace,"routes",return_value=self.routes))
+        self.teach=self.enterContext(patch.object(ma_batch.ace,"teach"))
+
+    def links(self, owner="owner"):
+        return ma_supersedes.live_links(self.db,owner,[{"id":"old:user"}],1000)
+
+    def apply(self):
+        return ma_batch.apply_completed(self.db,Ledger,"owner","s",self.event,"Qwen")
+
+    def test_scope_idempotence_and_version_change(self):
+        self.assertFalse(ma_supersedes.record(self.db,"other","new","old:user",self.old,self.new))
+        self.assertFalse(ma_supersedes.record(self.db,"owner","new","old:user",self.old,"捏造的新原话"))
+        self.assertTrue(ma_supersedes.record(self.db,"owner","new","old:user",self.old,self.new))
+        self.assertFalse(ma_supersedes.record(self.db,"owner","new","old:user",self.old,self.new))
+        self.assertEqual(len(self.links()["old:user"]),1)
+        self.assertEqual(self.links("other"),{})
+        self.db.execute("UPDATE rebuild_turns SET prompt='新的版本' WHERE id='new'")
+        self.assertEqual(self.links(),{})
+
+    def test_recover_confirmed_once(self):
+        self.assertEqual(ma_batch.recover_oldest(self.db,Ledger,"owner","s","Qwen",self.event),"applied")
+        self.assertEqual(len(self.links()["old:user"]),1)
+        self.assertEqual(self.apply(),"already_applied")
+        self.assertIsNone(ma_batch.recover_oldest(self.db,Ledger,"owner","s","Qwen",self.event))
+        self.assertEqual(self.db.execute("SELECT count(*) FROM model_calls").fetchone()[0],1)
+        self.teach.assert_called_once()
+
+    def test_stale_window_and_uncertain_receipt(self):
+        self.db.execute("UPDATE model_calls SET status='uncertain'")
+        self.assertIsNone(ma_batch.recover_oldest(self.db,Ledger,"owner","s","Qwen",self.event))
+        self.assertEqual(self.apply(),"unavailable")
+        self.db.execute("UPDATE model_calls SET status='done'")
+        self.window[-1]["user"]="窗口发生变化"
+        self.assertEqual(self.apply(),"changed_window")
+        self.assertEqual(self.links(),{})
+        self.teach.assert_not_called()
+
+    def test_changed_route_only_applies_ma(self):
+        self.route_mock.return_value={"A":{**self.routes["A"],"revision":2}}
+        self.assertEqual(self.apply(),"ma_applied_route_changed")
+        self.assertEqual(len(self.links()["old:user"]),1)
+        self.teach.assert_not_called()
+
+    def test_rollback_and_retry_without_another_call(self):
+        self.teach.side_effect=RuntimeError("interrupted")
+        self.db.execute("SAVEPOINT batch")
+        with self.assertRaises(RuntimeError):
+            self.apply()
+        self.db.execute("ROLLBACK TO batch")
+        self.db.execute("RELEASE batch")
+        self.assertEqual(self.links(),{})
+        self.assertFalse(ma_batch.marked(self.db,"owner",self.event,"Qwen"))
+        self.teach.side_effect=None
+        self.assertEqual(self.apply(),"applied")
+        self.assertEqual(len(self.links()["old:user"]),1)
+        ma_supersedes.remove_session(self.db,"owner","s")
+        self.assertEqual(self.links(),{})
+
+
+if __name__=="__main__":
+    unittest.main()
