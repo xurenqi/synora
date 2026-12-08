@@ -92,7 +92,7 @@ def create_app():
     invites=InviteList(env["SYNORA_DATA_DIR"],env["SYNORA_OWNER_EMAIL"],env.get("SYNORA_GUEST_EMAILS","").split(","))
     identity=AccessAuth(env["SYNORA_ACCESS_ISSUER"],env["SYNORA_ACCESS_AUDIENCE"],env["SYNORA_OWNER_EMAIL"],invites=invites)
     settings=ModelConfig(env["SYNORA_DATA_DIR"],configured_providers(env),qwen_endpoint)
-    chat=Chat(env["SYNORA_DATA_DIR"],settings.providers(),independent_environment=True,automatic_feedback=True,cognitive_tools={**configured_tools(env),**configured_web(env)},defer_maintenance=True)
+    chat=Chat(env["SYNORA_DATA_DIR"],settings.providers(),independent_environment=True,automatic_feedback=True,cognitive_tools={**configured_tools(env),**configured_web(env)},defer_maintenance=True,ma_available=env.get("SYNORA_MA_AVAILABLE")=="1")
     local_origin=env.get("SYNORA_LOCAL_ORIGIN","")
     existing=make_app(chat,identity,origin,settings,verified_principal=identity.authenticate,invites=invites,account_ui="admin" if local_origin else None)
     if not local_origin:

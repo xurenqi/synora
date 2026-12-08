@@ -1,0 +1,56 @@
+name: MA production compatibility
+on:
+  push:
+    branches: [release/ma-product-20261208]
+    paths:
+      - 'rebuild/ma_settings.py'
+      - 'rebuild/ma_runtime/**'
+      - 'rebuild/test_ma_product.py'
+      - 'rebuild/index.html'
+      - 'rebuild/chat.py'
+      - 'rebuild/host.py'
+      - 'pyproject.toml'
+      - '.github/workflows/ma-product-research.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18.19.1'
+      - run: python -m pip install -r rebuild/requirements.txt
+      - run: python -m unittest rebuild.test_ma_product rebuild.test_host rebuild.test_ma_shadow_e2e rebuild.test_ma_consumption_e2e rebuild.test_ma_persistent rebuild.test_ma_history_sync rebuild.test_ma_learning rebuild.test_ma_archive rebuild.test_ace_dispatch -v
+      - name: Validate inline browser JavaScript
+        run: |
+          python -c 'from pathlib import Path; import re; s=Path("rebuild/index.html").read_text(); Path("/tmp/ma-browser.js").write_text("\n".join(re.findall(r"<script>(.*?)</script>",s,re.S)))'
+          node --check /tmp/ma-browser.js
+      - name: Package runtime check
+        run: |
+          python -m pip wheel --no-deps . -w /tmp/ma-wheel
+          python -m pip install --no-deps --target /tmp/ma-installed /tmp/ma-wheel/*.whl
+          cd /tmp
+          python -I - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, "/tmp/ma-installed")
+          from rebuild import ma_persistent, ma_advisor
+          root = Path("/tmp/ma-installed/rebuild/ma_runtime")
+          assert ma_persistent.WORKER.parent == ma_advisor.WORKER.parent == root
+          assert all((root / p).is_file() for p in ("dsh_ma.mjs", "persistent_ma.mjs", "persistent_worker.mjs", "ace_worker.mjs"))
+          events = [{"id":"one","text":"旧唱机转盘吱呀响","parent":"","day":1}]
+          result = ma_persistent.invoke("sync", None, events=events)
+          assert result["changed"] and result["result"]["events"] == 1
+          assert ma_persistent.invoke("stats", result["state"])["result"]["events"] == 1
+          advice = ma_advisor.run_worker({"events":events,"query":"旧唱机","day":1})
+          assert isinstance(advice["candidates"], list) and isinstance(advice["dsh"], dict)
+          print("Installed wheel: both Python-to-Node workers passed")
+          PY

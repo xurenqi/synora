@@ -1,0 +1,61 @@
+"""Opt-in, bounded derived MA index in the same source SQLite transaction.
+
+Caller holds the trusted owner scope and a write transaction. No network.
+Raw history remains authoritative; non-append changes rebuild the window.
+"""
+import json
+from . import ma_advisor, ma_persistent, ma_learning
+
+def init(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ma_index(
+        owner TEXT PRIMARY KEY, revision INTEGER NOT NULL,
+        snapshot TEXT NOT NULL, sha256 TEXT NOT NULL)""")
+
+def invalidate(db,owner):
+    # Also works after the feature has been disabled.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rebuild_ma_index'").fetchone():
+        db.execute("DELETE FROM rebuild_ma_index WHERE owner=?",(owner,))
+
+def safe_events(events):
+    from . import longterm, ace_memory_tasks as mt
+    out=[];seen=set()
+    for event in events:
+        if longterm.SENSITIVE.search(event["text"]) or mt.isolate(event["text"])[1]:
+            continue
+        out.append({**event,"parent":event["parent"] if event["parent"] in seen else ""})
+        seen.add(event["id"])
+    return out
+
+def sync(db,owner,events,*,query=None,day=None):
+    init(db)
+    row=db.execute("SELECT revision,snapshot,sha256 FROM rebuild_ma_index WHERE owner=?",(owner,)).fetchone()
+    revision=row[0] if row else 0
+    state=None
+    if row:
+        if ma_persistent.digest(row[1])!=row[2]:
+            raise ValueError("MA derived state checksum mismatch")
+        state=json.loads(row[1])
+    events=safe_events(events)
+    ratings=ma_learning.for_query(db,owner,query,events) if query is not None else []
+    output=ma_persistent.invoke("sync",state,events=events,query=query,day=day,ratings=ratings)
+    if output["result"].get("sync")=="rebuild":
+        ma_learning.prune(db,owner)
+    if output["changed"]:
+        snapshot=output["state"]
+        if snapshot.get("version")!=1:
+            raise ValueError("invalid MA snapshot")
+        encoded=ma_persistent.encode(snapshot)
+        revision+=1
+        db.execute("""INSERT INTO rebuild_ma_index VALUES(?,?,?,?)
+            ON CONFLICT(owner) DO UPDATE SET revision=excluded.revision,
+            snapshot=excluded.snapshot,sha256=excluded.sha256""",
+            (owner,revision,encoded,ma_persistent.digest(encoded)))
+    return {**output["result"],"revision":revision}
+
+def runner(db,owner):
+    def run(packet):
+        return sync(db,owner,packet["events"],query=packet["query"],day=packet["day"])
+    return run
+
+def refresh(db,owner,*,before):
+    return sync(db,owner,ma_advisor.history(db,owner,"",before=before))

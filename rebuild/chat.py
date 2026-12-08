@@ -26,7 +26,7 @@ ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 class Chat:
-    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False):
+    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False, ma_shadow=False, ma_consume=False, ma_persist=False, ma_archive=False, ma_available=False):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.data_root = root
@@ -41,6 +41,11 @@ class Chat:
         self.independent_environment = independent_environment
         self.automatic_feedback = automatic_feedback
         self.defer_maintenance = defer_maintenance
+        self.ma_shadow = ma_shadow is True
+        self.ma_consume = ma_consume is True
+        self.ma_persist = ma_persist is True
+        self.ma_archive = ma_archive is True
+        self.ma_available = ma_available is True
         self._maintenance_slot = threading.BoundedSemaphore(1)
         self.cognitive_tools = dict(cognitive_tools or {})
         self.runtime = Runtime(self.store)
@@ -139,9 +144,28 @@ class Chat:
                     else:
                         db.execute("UPDATE rebuild_session_options SET deleted_at=?,pinned_at=NULL WHERE session=?",
                             (time.time() if action=="delete" else None,session))
+                        # Derived index must not retain deleted/restored history.
+                        from . import ma_history_sync
+                        ma_history_sync.invalidate(db,owner)
+                        if action=="delete":
+                            from . import ma_learning
+                            ma_learning.remove_session(db,owner,session)
         finally:
             lock.release()
         return self.session_lists(owner)
+
+    def ma_feedback_options(self,owner,request):
+        from . import ma_learning
+        with self.store.transaction(write=False) as db:
+            return ma_learning.options(db,owner,request)
+
+    def rate_ma(self,owner,request,ref,rating):
+        from . import ma_settings
+        if not self.independent_environment or not ma_settings.flags(self,owner)[2]:
+            raise ValueError("persistent MA is disabled")
+        from . import ma_learning
+        with self.store.transaction() as db:
+            return ma_learning.rate(db,owner,request,ref,rating)
 
     def export_session(self, owner, session, include_details=False):
         if type(include_details) is not bool:
@@ -485,13 +509,53 @@ class Chat:
                     logging.getLogger(__name__).warning("ACE prediction skipped: %s",type(exc).__name__)
         if command is not None and dispatch["kind"]=="direct_tool":
             return self._direct_tool_turn(owner,request_id,event,dispatch,command["args"])
+        # Freeze this account's mode for the current turn. Never mutate shared
+        # Chat flags while processing concurrent users.
+        from . import ma_settings
+        try:
+            ma_shadow,ma_consume,ma_persist,ma_archive_enabled=ma_settings.flags(self,owner)
+        except Exception as exc:
+            ma_shadow=ma_consume=ma_persist=ma_archive_enabled=False
+            logging.getLogger(__name__).warning("MA settings skipped: %s",type(exc).__name__)
+        # A and direct tools never gain a selector call.
+        ma_trial=None
+        ma_previews=[]
+        if (ma_shadow or ma_consume) and self.independent_environment and command is None:
+            try:
+                from . import ma_advisor
+                with self.store.transaction(write=ma_persist) as db:
+                    kwargs={}
+                    if ma_persist:
+                        from . import ma_history_sync
+                        kwargs["runner"]=ma_history_sync.runner(db,owner)
+                        if ma_archive_enabled:
+                            from . import ma_archive
+                            kwargs["archive"]=lambda recent:ma_archive.advise(db,owner,request_id,prompt,
+                                before=sampled_at,recent=recent,visible=evidence["layer_view"]["history_turns"])
+                    proposal=ma_advisor.propose(db,owner,request_id,prompt,dispatch,
+                        before=sampled_at,visible=evidence["layer_view"]["history_turns"],**kwargs)
+                    if ma_persist and not task_blocked:
+                        from . import ma_learning
+                        ma_learning.remember_offers(db,owner,request_id,prompt,proposal)
+                    if ma_consume and not task_blocked and dispatch.get("kind") in ("preflight","postjudge"):
+                        ma_previews=ma_advisor.previews(db,owner,request_id,proposal)
+                        if ma_previews:
+                            ma_trial=(request_id,proposal)
+                self.store.emit("rebuild.ma.shadow",{
+                    "turn":request_id,"route":proposal["route"],"reason":proposal["reason"],
+                    "candidates":[{k:v for k,v in row.items() if k!="digest"}
+                                  for row in proposal["candidates"]]},actor=owner)
+            except Exception as exc:
+                ma_trial=None
+                ma_previews=[]
+                logging.getLogger(__name__).warning("MA observer skipped: %s",type(exc).__name__)
         had_demand=False
         try:
             if self.independent_environment:
                 extras={k:v for k,v in self.cognitive_tools.items() if k not in ({WEB_TOOL}|DIRECT_WEB_TOOLS) or web_allowed}
                 tools=cognition.available_tools(self.store,owner,extras)
                 # Explicit per-turn consent permits, but does not compel, a search.
-                answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"history_scope":history_scope,"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":cp.recognition_view(selected),"recall":cp.recognition_view(remembered)}))
+                answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"history_scope":history_scope,"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":cp.recognition_view(selected),"recall":cp.recognition_view(remembered),**({"ma_candidates":ma_previews} if ma_trial else {})},ma_trial=ma_trial))
             else:
                 reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
                 answer=reply.text
@@ -516,6 +580,13 @@ class Chat:
                 ace.finish_advice(db,owner,event,request_id)
             except Exception as exc:
                 logging.getLogger(__name__).warning("ACE teaching receipt skipped: %s",type(exc).__name__)
+        if ma_persist and self.independent_environment and (ma_shadow or ma_consume):
+            try:
+                from . import ma_history_sync
+                with self.store.transaction() as db:
+                    ma_history_sync.refresh(db,owner,before=time.time())
+            except Exception as exc:
+                logging.getLogger(__name__).warning("MA sync skipped: %s",type(exc).__name__)
         self._schedule_maintenance(owner,session,request_id,provider,prompt,event,evidence,runtime,selector,prompts,had_demand)
         return {"state":"done","answer":answer}
 
@@ -612,6 +683,15 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 return response("200 OK",fflogs_commands.configured(chat.data_root))
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
+            if method=="GET" and path=="/api/ma/status":
+                from . import ma_settings
+                return response("200 OK",ma_settings.view(chat,owner))
+            if method=="GET" and path.startswith("/api/ma/feedback/"):
+                from . import ma_settings
+                if not ma_settings.available(chat):raise PermissionError("MA unavailable")
+                request=path.rsplit("/",1)[-1]
+                if not ID.fullmatch(request):raise ValueError("invalid MA request")
+                return response("200 OK",{"options":chat.ma_feedback_options(owner,request)})
             if method=="GET" and path=="/api/ace":
                 return response("200 OK",ace.view(chat.store,owner))
             if method=="GET" and path=="/api/cognition/prompts":
@@ -647,9 +727,11 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
             if method=="GET" and path=="/api/layers":
                 return response("200 OK",chat.layers.read(owner))
             if method=="GET" and path=="/api/sessions":
+                from . import ma_settings
                 if settings is not None:
                     chat.configure(settings.providers())
-                return response("200 OK",{**chat.session_lists(owner),"providers":list(chat.runtime.providers) if admin else [name for name in chat.runtime.providers if name=="DeepSeek"],"web_available":"public_web_search" in chat.cognitive_tools})
+                return response("200 OK",{**chat.session_lists(owner),"providers":list(chat.runtime.providers) if admin else [name for name in chat.runtime.providers if name=="DeepSeek"],"web_available":"public_web_search" in chat.cognitive_tools,
+                    **({"ma_available":ma_settings.available(chat)} if admin else {})})
             if method=="GET" and path.startswith("/api/progress/"):
                 parts=path.split("/")
                 if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
@@ -683,6 +765,15 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     return response("200 OK",fflogs_commands.configure(chat.data_root,body))
                 if path=="/api/settings" and settings is not None:
                     return response("200 OK",settings.update(body,chat))
+                if path=="/api/ma/settings":
+                    from . import ma_settings
+                    return response("200 OK",ma_settings.save(chat,owner,body))
+                if path=="/api/ma/rating":
+                    from . import ma_settings
+                    if not ma_settings.available(chat):raise PermissionError("MA unavailable")
+                    if set(body)!={"request","ref","rating"} or not isinstance(body["request"],str) or not ID.fullmatch(body["request"]) or not isinstance(body["ref"],str) or len(body["ref"])>100:
+                        raise ValueError("invalid MA feedback")
+                    return response("200 OK",chat.rate_ma(owner,body["request"],body["ref"],body["rating"]))
                 if path=="/api/ace/settings":
                     return response("200 OK",ace.save_settings(chat.store,owner,body["mode"],body.get("forced"),body["auto_train"]))
                 if path=="/api/ace/route":
