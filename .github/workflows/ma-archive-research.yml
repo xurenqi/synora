@@ -1,0 +1,28 @@
+name: MA archive research
+on:
+  push:
+    branches: [research/ma-dsh-integration-20261208]
+    paths:
+      - 'rebuild/ma_archive.py'
+      - 'rebuild/test_ma_archive.py'
+      - 'rebuild/ma_advisor.py'
+      - 'rebuild/chat.py'
+      - '.github/workflows/ma-archive-research.yml'
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r rebuild/requirements.txt
+      - run: python -m unittest rebuild.test_ma_archive -v

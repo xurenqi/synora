@@ -26,7 +26,7 @@ ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 class Chat:
-    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False, ma_shadow=False, ma_consume=False, ma_persist=False):
+    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False, ma_shadow=False, ma_consume=False, ma_persist=False, ma_archive=False):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.data_root = root
@@ -44,6 +44,7 @@ class Chat:
         self.ma_shadow = ma_shadow is True
         self.ma_consume = ma_consume is True
         self.ma_persist = ma_persist is True
+        self.ma_archive = ma_archive is True
         self._maintenance_slot = threading.BoundedSemaphore(1)
         self.cognitive_tools = dict(cognitive_tools or {})
         self.runtime = Runtime(self.store)
@@ -517,6 +518,10 @@ class Chat:
                     if self.ma_persist:
                         from . import ma_history_sync
                         kwargs["runner"]=ma_history_sync.runner(db,owner)
+                        if self.ma_archive:
+                            from . import ma_archive
+                            kwargs["archive"]=lambda recent:ma_archive.advise(db,owner,request_id,prompt,
+                                before=sampled_at,recent=recent,visible=evidence["layer_view"]["history_turns"])
                     proposal=ma_advisor.propose(db,owner,request_id,prompt,dispatch,
                         before=sampled_at,visible=evidence["layer_view"]["history_turns"],**kwargs)
                     if self.ma_persist and not task_blocked:

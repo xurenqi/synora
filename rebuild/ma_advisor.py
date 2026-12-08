@@ -56,7 +56,7 @@ def run_worker(packet):
     return json.loads(result.stdout)
 
 
-def propose(db, owner, request, query, dispatch, *, before, visible=(), runner=run_worker):
+def propose(db, owner, request, query, dispatch, *, before, visible=(), runner=run_worker, archive=None):
     route = dispatch.get('route')
     def result(reason, candidates=()):
         return dict(owner=owner, request=request, route=route, reason=reason, candidates=list(candidates))
@@ -65,14 +65,32 @@ def propose(db, owner, request, query, dispatch, *, before, visible=(), runner=r
     if not isinstance(query, str) or not query.strip():
         return result('empty_query')
     events = history(db, owner, request, before=before)
-    if not events:
+    if not events and archive is None:
         return result('empty_history')
     by_ref = {e['id']:e for e in events}
     excluded = set(visible) | {request}
     try:
-        raw = runner(dict(events=events, query=query, day=before/86400))
+        raw = runner(dict(events=events, query=query, day=before/86400)) if events else {"candidates":[]}
+        candidates=list(raw["candidates"])
+        remote=[]
+        if archive is not None:
+            try:
+                # SAVEPOINT prevents partial archive initialization on failure.
+                db.execute("SAVEPOINT ma_archive_lookup")
+                try:
+                    extra=archive(events)
+                    for event in extra["events"]:
+                        if event["id"] not in by_ref:by_ref[event["id"]]=event
+                    remote=[v for v in extra["candidates"] if v["ref"] in by_ref and
+                            v["ref"].rsplit(":",1)[0] not in excluded][:1]
+                except Exception:
+                    db.execute("ROLLBACK TO ma_archive_lookup")
+                    remote=[]
+                finally:db.execute("RELEASE ma_archive_lookup")
+            except Exception:remote=[]
+        # Separate graphs have uncalibrated scores; reserve one old slot.
         out, seen = [], set()
-        for item in raw['candidates']:
+        for item in remote+candidates:
             ref = item['ref']
             if not isinstance(ref, str) or ref not in by_ref or ref in seen:
                 continue
