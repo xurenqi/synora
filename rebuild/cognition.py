@@ -8,6 +8,7 @@ import asyncio
 import copy
 import json
 import re
+import time
 from datetime import datetime, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from synora.runtime import CompatibleProvider, Runtime
@@ -195,16 +196,27 @@ async def public_web_lookup(runtime,owner,event,tools,args,*,prompt=None):
     if args['source']=='auto' and 'recency_days' not in args:
         days=web.search_convergence.infer_days(prompt)
         if days:args['recency_days']=days
+    started=time.monotonic()
+    def finished(status,reason=None):
+        payload={"tool":web.TOOL,"status":status,"stage":"search",
+                 "elapsed_ms":round((time.monotonic()-started)*1000)}
+        if reason:payload["reason"]=reason
+        _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",payload)
     try:
         _event(runtime.store,owner,event,"rebuild.cognition.lookup",{"tool":web.TOOL})
-        result=await asyncio.wait_for(tools[web.TOOL][1](args),timeout=10)
+        budget=web.search_budget(args['source'])
+        result=await asyncio.wait_for(tools[web.TOOL][1](args),timeout=budget+(3 if budget>8 else 2))
         if not isinstance(result,dict) or result.get("status")!="selected":
+            status=result.get("status") if isinstance(result,dict) else None
+            finished("unavailable",status if status in ("no_results","not_configured") else "invalid_response")
             _diagnostic(runtime.store,owner,event,"rebuild.cognition.result",{"status":"unavailable","context":"未取得公开网络资料。"})
             return FAIL
         _event(runtime.store,owner,event,"rebuild.cognition.observed",{"tool":web.TOOL,"result":result})
+        finished("selected")
         _event(runtime.store,owner,event,"rebuild.cognition.result",{"status":"selected","context":"已取得有来源的公开网络资料。"})
         return result
-    except Exception:
+    except Exception as exc:
+        finished("unavailable",web.failure_reason(exc))
         _diagnostic(runtime.store,owner,event,"rebuild.cognition.result",{"status":"unavailable","context":"公开网络查询不可用。"})
         return FAIL
 

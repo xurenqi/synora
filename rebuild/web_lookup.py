@@ -20,6 +20,7 @@ from html import unescape
 from . import public_data_adapters as adapters
 from . import exa_public, search_convergence
 from urllib.parse import quote, urlencode, urlsplit
+from urllib.error import URLError
 from urllib.robotparser import RobotFileParser
 
 TOOL = "public_web_search"
@@ -35,6 +36,23 @@ MAX_JSON = 384_000
 MAX_HTML = 384_000
 MAX_EVIDENCE = 3000
 MAX_RESULTS = 4
+
+def search_budget(source):
+    return 20 if source in ('auto','news') else 8
+
+def failure_reason(error):
+    # Fixed diagnostic labels only: never persist raw exception messages or headers.
+    code=getattr(error,'code',None)
+    if type(code) is int and 400<=code<=599:return f'http_{code}'
+    cause=error.reason if isinstance(error,URLError) else error
+    if isinstance(cause,TimeoutError):return 'timeout'
+    if isinstance(cause,socket.gaierror):return 'dns_error'
+    if isinstance(cause,ssl.SSLError):return 'tls_error'
+    if isinstance(error,RuntimeError) and str(error) in ('search busy','search cooldown'):
+        return 'busy' if str(error)=='search busy' else 'cooldown'
+    if isinstance(cause,(ConnectionError,OSError)):return 'connection_error'
+    if isinstance(error,ValueError):return 'invalid_response'
+    return 'tool_error'
 
 def clean_query(args):
     if not isinstance(args, dict) or set(args)-{"query","source","read_article","recency_days"}:
@@ -239,8 +257,8 @@ def _bilibili_index(q,deadline,port,providers):
 def search(args,*,port=None,hosts=frozenset(),providers=None):
     request=clean_query(args)
     if request is None: raise ValueError("invalid public query")
-    deadline=time.monotonic()+8
     q=request["query"]; source=request["source"]; providers=providers or {}
+    deadline=time.monotonic()+search_budget(source)
     candidate_count=None
     freshness={}
     days=request.get("recency_days") or (search_convergence.infer_days(q) if source=="auto" else None)

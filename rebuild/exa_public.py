@@ -36,7 +36,7 @@ class Session:
         if self.sid:h["Mcp-Session-Id"]=self.sid
         if self.version:h["MCP-Protocol-Version"]=self.version
         req=Request(ENDPOINT,data=json.dumps(body,ensure_ascii=False).encode(),headers=h,method="POST")
-        with self.opener.open(req,timeout=min(4,max(.1,self.deadline-time.monotonic()))) as r:
+        with self.opener.open(req,timeout=min(10,max(.1,self.deadline-time.monotonic()))) as r:
             if not self.sid:
                 sid=r.headers.get("Mcp-Session-Id")
                 if sid and (len(sid)>256 or re.search(r"[\x00-\x20\x7f]",sid)):
