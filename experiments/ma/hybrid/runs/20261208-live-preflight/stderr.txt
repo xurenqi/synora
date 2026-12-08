@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "<frozen runpy>", line 198, in _run_module_as_main
+  File "<frozen runpy>", line 88, in _run_code
+  File "/workspace/synora/evals/ma_live_pair.py", line 175, in <module>
+    if __name__=="__main__":main()
+                            ^^^^^^
+  File "/workspace/synora/evals/ma_live_pair.py", line 136, in main
+    real=live_providers() if args.live else None
+         ^^^^^^^^^^^^^^^^
+  File "/workspace/synora/evals/ma_live_pair.py", line 88, in live_providers
+    raise RuntimeError("both model environments must be configured by operator")
+RuntimeError: both model environments must be configured by operator

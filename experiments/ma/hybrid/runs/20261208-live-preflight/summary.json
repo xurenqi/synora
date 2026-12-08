@@ -1,0 +1,19 @@
+{
+  "revision": "3232ee0e4c3a4326057d7f40fdd159f3ac8f0fd3",
+  "mode": "live",
+  "source": "operator failure record",
+  "complete": false,
+  "status": "blocked_before_first_arm",
+  "exit_code": 1,
+  "error": "both model environments must be configured by operator",
+  "missing_environment": ["DEEPSEEK_API_KEY", "SYNORA_DEEPSEEK_MODEL", "DASHSCOPE_API_KEY", "SYNORA_QWEN_MODEL", "SYNORA_QWEN_ENDPOINT"],
+  "planned_cases": ["P1", "P2", "N1", "N2"],
+  "completed_pairs": 0,
+  "actual_api_attempts": 0,
+  "max_actual_api_attempts": 16,
+  "models": {
+    "Qwen": {"attempts": 0, "tokens": null, "cache_hit_rate": null, "response_time_seconds": null},
+    "DeepSeek": {"attempts": 0, "tokens": null, "cache_hit_rate": null, "response_time_seconds": null}
+  },
+  "rows": []
+}
