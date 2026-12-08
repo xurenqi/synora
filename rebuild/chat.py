@@ -496,7 +496,7 @@ class Chat:
                 auxiliary=feedback.auxiliary_context(db,owner,session,sampled_at,selector) if self.independent_environment and provider==mt.PROVIDER else None
                 if joint_context:
                     rows=rows[:5]
-                plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary)
+                plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary,joint_context=joint_context)
                 messages=plan.messages
                 visible=plan.retained_turns
                 history_scope={"total_completed_turns":total,"visible_turns":visible,
