@@ -350,11 +350,14 @@ class Chat:
                     source=db.execute("SELECT * FROM rebuild_turns WHERE id=? AND session=? AND state='done'",(tid,session)).fetchone()
                     proposal={k:v for k,v in proposal.items() if k!="ref"}
                 revision=result["note"].get("memory_revision")
+                from . import ma_supersedes
                 # Optional writes are independent within the completed turn.
                 for name,write in (
                     ("memory",lambda: longterm.revise(db,self.store,owner,turn,revision,visible_memory)
                      if revision is not None else longterm.promote(db,self.store,owner,source,proposal) if source is not None else None),
                     ("ma_review",lambda: ma_learning.apply_review(db,owner,teaching_window,result["note"].get("ma_reviews"))
+                     if event_data.get("ma_review_due") and len(teaching_window)==6 else None),
+                    ("ma_corrections",lambda: ma_supersedes.apply_review(db,owner,teaching_window,result["note"].get("ma_corrections"))
                      if event_data.get("ma_review_due") and len(teaching_window)==6 else None),
                     ("teaching",lambda: ace.teach(db,owner,event,teaching_window,result["note"].get("ace_routes"),route_options)),
                 ):
