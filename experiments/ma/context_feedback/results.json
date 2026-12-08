@@ -19,8 +19,8 @@
       "global": {
         "top1": 0.51528,
         "coverage": 0.89994,
-        "wrong_despite_candidate": 0.38466,
-        "delta_vs_base": 0.06145
+        "wrong_despite_candidate": 0.38467,
+        "delta_vs_base": 0.06144
       },
       "contextual": {
         "top1": 0.66433,
@@ -97,13 +97,13 @@
       "global": {
         "top1": 0.49606,
         "coverage": 0.89994,
-        "wrong_despite_candidate": 0.40388,
-        "delta_vs_base": 0.05295
+        "wrong_despite_candidate": 0.40389,
+        "delta_vs_base": 0.05294
       },
       "contextual": {
         "top1": 0.58417,
         "coverage": 0.89994,
-        "wrong_despite_candidate": 0.31577,
+        "wrong_despite_candidate": 0.31578,
         "delta_vs_base": 0.14106
       }
     }
