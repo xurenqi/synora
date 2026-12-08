@@ -111,6 +111,8 @@ def prune(db,owner):
                        (owner,row["request"],row["ref"]))
 
 def remove_session(db,owner,session):
+    from . import ma_supersedes
+    ma_supersedes.remove_session(db,owner,session)
     if not exists(db):return
     for table in ("rebuild_ma_rating","rebuild_ma_offer", *(("rebuild_ma_fact_feedback",) if fact_table(db) else ())):
         db.execute(f"""DELETE FROM {table} WHERE owner=? AND
