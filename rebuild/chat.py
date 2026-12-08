@@ -26,7 +26,7 @@ ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 class Chat:
-    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False, ma_shadow=False, ma_consume=False):
+    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False, ma_shadow=False, ma_consume=False, ma_persist=False):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.data_root = root
@@ -43,6 +43,7 @@ class Chat:
         self.defer_maintenance = defer_maintenance
         self.ma_shadow = ma_shadow is True
         self.ma_consume = ma_consume is True
+        self.ma_persist = ma_persist is True
         self._maintenance_slot = threading.BoundedSemaphore(1)
         self.cognitive_tools = dict(cognitive_tools or {})
         self.runtime = Runtime(self.store)
@@ -141,6 +142,9 @@ class Chat:
                     else:
                         db.execute("UPDATE rebuild_session_options SET deleted_at=?,pinned_at=NULL WHERE session=?",
                             (time.time() if action=="delete" else None,session))
+                        # Derived index must not retain deleted/restored history.
+                        from . import ma_history_sync
+                        ma_history_sync.invalidate(db,owner)
         finally:
             lock.release()
         return self.session_lists(owner)
@@ -493,9 +497,13 @@ class Chat:
         if (self.ma_shadow or self.ma_consume) and self.independent_environment and command is None:
             try:
                 from . import ma_advisor
-                with self.store.transaction(write=False) as db:
+                with self.store.transaction(write=self.ma_persist) as db:
+                    kwargs={}
+                    if self.ma_persist:
+                        from . import ma_history_sync
+                        kwargs["runner"]=ma_history_sync.runner(db,owner)
                     proposal=ma_advisor.propose(db,owner,request_id,prompt,dispatch,
-                        before=sampled_at,visible=evidence["layer_view"]["history_turns"])
+                        before=sampled_at,visible=evidence["layer_view"]["history_turns"],**kwargs)
                     if self.ma_consume and not task_blocked and dispatch.get("kind") in ("preflight","postjudge"):
                         ma_previews=ma_advisor.previews(db,owner,request_id,proposal)
                         if ma_previews:
@@ -539,6 +547,13 @@ class Chat:
                 ace.finish_advice(db,owner,event,request_id)
             except Exception as exc:
                 logging.getLogger(__name__).warning("ACE teaching receipt skipped: %s",type(exc).__name__)
+        if self.ma_persist and self.independent_environment and (self.ma_shadow or self.ma_consume):
+            try:
+                from . import ma_history_sync
+                with self.store.transaction() as db:
+                    ma_history_sync.refresh(db,owner,before=time.time())
+            except Exception as exc:
+                logging.getLogger(__name__).warning("MA sync skipped: %s",type(exc).__name__)
         self._schedule_maintenance(owner,session,request_id,provider,prompt,event,evidence,runtime,selector,prompts,had_demand)
         return {"state":"done","answer":answer}
 

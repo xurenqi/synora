@@ -20,6 +20,20 @@ def encode(value):
 def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
+def invoke(op,state,**args):
+    packet=encode(dict(op=op,state=state,**args))
+    if len(packet.encode())>MAX_BYTES:raise ValueError("MA request too large")
+    try:
+        r=subprocess.run(["node",str(WORKER)],input=packet,text=True,
+             capture_output=True,check=True,timeout=8)
+    except (OSError,subprocess.SubprocessError):
+        raise RuntimeError("MA operation failed; state unchanged") from None
+    if len(r.stdout.encode())>MAX_BYTES:raise ValueError("MA result too large")
+    output=json.loads(r.stdout)
+    if type(output.get("changed")) is not bool or not isinstance(output.get("result"),dict):
+        raise ValueError("invalid worker result")
+    return output
+
 class PersistentMA:
     def __init__(self,path):
         self.path=Path(path)
@@ -44,17 +58,7 @@ class PersistentMA:
             if row is not None:
                 if digest(row[1])!=row[2]:raise ValueError("MA state checksum mismatch")
                 state=json.loads(row[1])
-            packet=encode(dict(op=op,state=state,**args))
-            if len(packet.encode())>MAX_BYTES:raise ValueError("MA request too large")
-            try:
-                r=subprocess.run(["node",str(WORKER)],input=packet,text=True,
-                     capture_output=True,check=True,timeout=8)
-            except (OSError,subprocess.SubprocessError):
-                raise RuntimeError("MA operation failed; state unchanged") from None
-            if len(r.stdout.encode())>MAX_BYTES:raise ValueError("MA result too large")
-            output=json.loads(r.stdout)
-            if type(output.get("changed")) is not bool or not isinstance(output.get("result"),dict):
-                raise ValueError("invalid worker result")
+            output=invoke(op,state,**args)
             if output["changed"]:
                 if not mutate or not isinstance(output.get("state"),dict) or output["state"].get("version")!=1:
                     raise ValueError("unexpected MA mutation")

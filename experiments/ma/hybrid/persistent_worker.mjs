@@ -2,9 +2,26 @@ import fs from 'node:fs';
 import {PersistentHybridMA} from './persistent_ma.mjs';
 const input=fs.readFileSync(0,'utf8');
 if(input.length>32*1024*1024)throw Error('oversized request');
-const p=JSON.parse(input),m=new PersistentHybridMA(p.state??null);
+const p=JSON.parse(input);let m=new PersistentHybridMA(p.state??null);
 let changed=false,result;
 switch(p.op){
+ case 'sync': {
+  if(!Array.isArray(p.events)||p.events.length>256)throw Error('invalid history window');
+  const normalized=p.events.map(({id,text,parent='',day=0})=>({id,text,parent,day}));
+  const same=(a,b)=>a.id===b.id&&a.text===b.text&&a.parent===b.parent&&a.day===b.day;
+  const prefix=m.rows.length<=normalized.length&&m.rows.every((row,i)=>same(row,normalized[i]));
+  const previous=m.rows.length;
+  if(!prefix)m=new PersistentHybridMA();
+  let added=0;
+  for(const row of normalized.slice(prefix?previous:0))if(m.observe(row))added++;
+  changed=!prefix||added>0;
+  result={...m.stats(),sync:!prefix?'rebuild':added?'append':'unchanged',added};
+  if(typeof p.query==='string'){
+   const view=m.inspect(p.query,'',{day:p.day,mode:'A',limit:20});
+   result.candidates=view.ma.map(r=>({ref:r.id,score:r.adjusted,gain:r.G}));
+  }
+  break;
+ }
  case 'observe':
   if(!Array.isArray(p.events)||p.events.length>256)throw Error('invalid batch');
   {let added=0;for(const row of p.events)if(m.observe(row))added++;
