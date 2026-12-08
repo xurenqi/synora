@@ -268,7 +268,7 @@ class Chat:
                 result.append(item)
             return result
 
-    def send(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False):
+    def send(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False):
         if type(new_session) is not bool:
             raise ValueError("invalid new session flag")
         if new_session:
@@ -288,7 +288,7 @@ class Chat:
             with self.store.transaction() as db:
                 if not new_session or db.execute("SELECT 1 FROM rebuild_sessions WHERE id=?",(session,)).fetchone():
                     self._recover_pending(db,owner,session)
-            return self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session)
+            return self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session,guest=guest)
         finally:
             lock.release()
 
@@ -377,7 +377,7 @@ class Chat:
             # A cognitive error must not invalidate a committed chat reply.
             logging.getLogger(__name__).warning("automatic feedback skipped: %s",type(exc).__name__)
 
-    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False):
+    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False):
         from .web_lookup import TOOL as WEB_TOOL
         from .direct_web import NAMES as DIRECT_WEB_TOOLS
         if type(web_allowed) is not bool:
@@ -513,7 +513,7 @@ class Chat:
         # Chat flags while processing concurrent users.
         from . import ma_settings
         try:
-            ma_shadow,ma_consume,ma_persist,ma_archive_enabled=ma_settings.flags(self,owner)
+            ma_shadow,ma_consume,ma_persist,ma_archive_enabled=ma_settings.flags(self,owner,guest=guest)
         except Exception as exc:
             ma_shadow=ma_consume=ma_persist=ma_archive_enabled=False
             logging.getLogger(__name__).warning("MA settings skipped: %s",type(exc).__name__)
@@ -740,7 +740,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 if settings is not None:
                     chat.configure(settings.providers())
                 return response("200 OK",{**chat.session_lists(owner),"providers":list(chat.runtime.providers) if admin else [name for name in chat.runtime.providers if name=="DeepSeek"],"web_available":"public_web_search" in chat.cognitive_tools,
-                    **({"ma_available":ma_settings.available(chat)} if admin else {})})
+                    **({"ma_available":ma_settings.available(chat)} if admin else {"ma_active":ma_settings.flags(chat,owner,guest=True)[1]})})
             if method=="GET" and path.startswith("/api/progress/"):
                 parts=path.split("/")
                 if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
@@ -831,7 +831,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                         return response("403 Forbidden",{"error":"普通用户仅可使用 DeepSeek"})
                     if settings is not None:
                         chat.configure(settings.providers())
-                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False),new_session=body.get("new_session",False)))
+                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False),new_session=body.get("new_session",False),guest=not admin))
             return response("404 Not Found",{"error":"not found"})
         except PermissionError:
             return response("403 Forbidden",{"error":"operation not permitted"})

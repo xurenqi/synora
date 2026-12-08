@@ -74,6 +74,37 @@ class ProductTests(unittest.TestCase):
         self.assertEqual(self.call("/api/ma/status")[1]["archive"],False)
         self.assertEqual(self.call("/api/ma/rating",body)[0],400)
         self.assertEqual(self.count_index("alice"),1)
+    def test_guest_auto_consume_and_no_settings(self):
+        from rebuild import ma_settings
+        guest=("friend",False)
+        self.assertTrue(self.call("/api/sessions",principal=guest)[1]["ma_active"])
+        self.assertEqual(self.call("/api/ma/settings",{"mode":"off","archive":False},guest)[0],403)
+        # A forged body flag cannot turn guest recall off, or force administrator recall on.
+        ace.save_settings(self.chat.store,"friend","manual","A",False)
+        for i in range(2):
+            req=uuid.uuid4().hex
+            status,reply=self.call("/api/send",{"session":req,"id":req,"provider":"DeepSeek",
+                "text":"旧唱机转盘吱呀响","new_session":True,"guest":False,"ma":False},guest)
+            self.assertEqual((status,reply["state"]),(200,"done"))
+        self.assertEqual(self.count_index("friend"),1)
+        self.assertEqual(self.count_index("alice"),0)
+        self.assertEqual(ma_settings.flags(self.chat,"friend",guest=True),(True,True,True,False))
+        with self.chat.store.transaction(write=False) as db:
+            records=[json.loads(r[0]) for r in db.execute("SELECT payload FROM events WHERE actor=? AND topic='rebuild.ma.shadow'",("friend",))]
+        self.assertEqual(len(records),2)
+        self.assertTrue(all(r["mode"]=="consume" and r["archive"] is False for r in records))
+        self.assertTrue(records[-1]["candidates"])
+        self.assertEqual(self.call("/api/ma/observation/"+req,principal=guest)[0],403)
+        self.assertEqual(self.call("/api/ma/observation/"+req)[1]["records"],[])
+        self.assertEqual(self.call("/api/ma/status")[1]["mode"],"off")
+        req=uuid.uuid4().hex
+        self.assertEqual(self.call("/api/send",{"session":req,"id":req,"provider":"DeepSeek",
+            "text":"测试","new_session":True,"guest":True})[0],200)
+        self.assertEqual(self.count_index("alice"),0)
+        self.chat.ma_available=False
+        self.assertFalse(self.call("/api/sessions",principal=guest)[1]["ma_active"])
+        self.assertEqual(ma_settings.flags(self.chat,"friend",guest=True),(False,False,False,False))
+
     def test_operator_gate(self):
         self.chat.ma_available=False
         self.assertFalse(self.call("/api/ma/status")[1]["available"])

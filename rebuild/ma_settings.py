@@ -33,11 +33,14 @@ def save(chat,owner,body):
             (owner,body["mode"],int(body["archive"] and body["mode"]!="off")))
     return view(chat,owner)
 
-def flags(chat,owner):
+def flags(chat,owner,*,guest=False):
     # Direct constructor switches remain for independent tests, not host settings.
     if not chat.ma_available:
         return chat.ma_shadow,chat.ma_consume,chat.ma_persist,chat.ma_archive
     if not available(chat):return False,False,False,False
+    # Only the authenticated WSGI role supplies guest; never a client flag.
+    # Keep the existing operator gate and avoid enabling the optional archive.
+    if guest is True:return True,True,True,False
     with chat.store.transaction(write=False) as db:row=read(db,owner)
     active=row["mode"]!="off"
     return active,row["mode"]=="consume",active,active and row["archive"]

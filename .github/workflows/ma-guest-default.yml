@@ -1,0 +1,30 @@
+name: MA guest defaults
+on:
+  push:
+    branches: [fix/ma-guest-default-20261208]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '18.19.1'
+      - run: python -m pip install -r rebuild/requirements.txt
+      - run: python -m unittest rebuild.test_ma_product rebuild.test_ma_observe rebuild.test_ma_learning -v
+      - run: |
+          python - <<'PY'
+          from pathlib import Path
+          import re
+          s=Path('rebuild/index.html').read_text()
+          Path('/tmp/synora-ma-guest.js').write_text('\n'.join(re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',s,re.S)))
+          PY
+          node --check /tmp/synora-ma-guest.js
