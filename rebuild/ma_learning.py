@@ -182,6 +182,10 @@ def fact_weights(records, query, encoder, relevant):
             neg += 3.5*decay
         sim = float(q @ encoder.encode([record["prompt"]], is_query=True)[0])
         weight = max(0., (min(1.,sim)-.62)/.38)**1.5 * 2**(-age/100)
+        # Ordinary relevance ratings are auxiliary, not equivalent to teacher
+        # feedback or explicit factual confirmation/correction.
+        if record.get("source") == "relevance":
+            weight *= 0.1
         if reward > 0:
             utility_pos += reward * weight * relevant
         else:
