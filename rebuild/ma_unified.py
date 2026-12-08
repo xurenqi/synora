@@ -185,7 +185,15 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
             conflict="not_applicable",
             explanation_required=False,
         )
-    if accepted:
+    # The calibrated gate controls confidence, not whether MA can offer a lead.
+    # Never offer visible, excluded, or unversioned sources.
+    original_top = ranked[0]["id"] if ranked else None
+    ranked = [c for c in ranked if c["id"] in by_id and c["id"] not in visible_refs
+              and ma_learning.safe(c["text"])]
+    if ranked and ranked[0]["id"] != original_top:
+        accepted = False
+        report["gate_accepted"] = False
+    if ranked:
         c = ranked[0]
         ref = c["id"]
         turn, role = ref.rsplit(":", 1)
@@ -198,14 +206,29 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
                 gain=c["ma_G"],
                 digest=ma_advisor._digest(c["text"]),
                 origin="archive" if ref in archived else "recent",
+                confidence="calibrated" if accepted else "tentative",
             )
         )
-        proposal["reason"] = "calibrated_candidate"
+        proposal["reason"] = "calibrated_candidate" if accepted else "tentative_candidate"
+        report["candidate_confidence"] = "calibrated" if accepted else "tentative"
+        report["candidate_similarity"] = c["bge_qa_ctx"]
+        # If the strongest lead is an assistant echo, also offer its paired
+        # original user statement for interpretation, never as a certificate.
+        if not literal and role == "ai":
+            parent = by_id.get(by_id[ref]["parent"])
+            if parent and parent["id"].endswith(":user") and parent["id"] not in visible_refs and ma_learning.safe(parent["text"]):
+                source_ref = parent["id"]
+                proposal["candidates"].append(dict(
+                    ref=source_ref, turn=source_ref.rsplit(":",1)[0], role="user",
+                    score=0.0, gain=0.0, digest=ma_advisor._digest(parent["text"]),
+                    origin="archive" if source_ref in archived else "recent",
+                    confidence="tentative"))
+
         ratings = {r["reward"] for r in feedback.get(ref, []) if abs(r["reward"]) == 2}
         # Relevance is not sufficiency. Permit a bounded historical excerpt
         # on an existing A route only, without upgrading B/C to A.
         report["semantic_context_eligible"] = bool(
-            not literal and role == "user"
+            accepted and not literal and role == "user"
             and not any(c[k] for k in ("cand_is_question", "is_ack",
                 "subj_mismatch", "q_curr", "rel_t", "slot_miss", "scalar_unmet"))
             and -2 not in ratings
@@ -239,6 +262,16 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
                 sufficient=False,
                 explanation_required=True,
             )
+        # ACE sees the weak lead even if it does not schedule a selector.
+        # The similarity floor is a provisional routing heuristic, NOT an
+        # exclusion threshold for MA. Avoid paying for every unrelated turn.
+        report["review_required"] = bool(
+            not report.get("sufficient")
+            and not report.get("semantic_context_eligible")
+            and (c["bge_qa_ctx"] >= 0.45 or literal or c["q_hist"]
+                 or intent in ("prior_statement_check", "accuse_omission",
+                               "direct_correction", "uncertain_tentative"))
+        )
     return proposal
 
 
@@ -286,6 +319,7 @@ def finalize(db, owner, request, base, report, available, web):
     elif (
         report.get("conflict") in ("explicit_correction", "possible_temporal_versions", "linked_correction")
         or report.get("verbatim_query")
+        or report.get("review_required")
         or report.get("intent")
         in ("prior_statement_check", "accuse_omission", "direct_correction")
     ):
