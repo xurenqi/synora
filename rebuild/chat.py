@@ -350,17 +350,15 @@ class Chat:
                     source=db.execute("SELECT * FROM rebuild_turns WHERE id=? AND session=? AND state='done'",(tid,session)).fetchone()
                     proposal={k:v for k,v in proposal.items() if k!="ref"}
                 revision=result["note"].get("memory_revision")
-                from . import ma_supersedes
-                # Optional writes are independent within the completed turn.
-                for name,write in (
-                    ("memory",lambda: longterm.revise(db,self.store,owner,turn,revision,visible_memory)
-                     if revision is not None else longterm.promote(db,self.store,owner,source,proposal) if source is not None else None),
-                    ("ma_review",lambda: ma_learning.apply_review(db,owner,teaching_window,result["note"].get("ma_reviews"))
-                     if event_data.get("ma_review_due") and len(teaching_window)==6 else None),
-                    ("ma_corrections",lambda: ma_supersedes.apply_review(db,owner,teaching_window,result["note"].get("ma_corrections"))
-                     if event_data.get("ma_review_due") and len(teaching_window)==6 else None),
-                    ("teaching",lambda: ace.teach(db,owner,event,teaching_window,result["note"].get("ace_routes"),route_options)),
-                ):
+                from . import ma_batch
+                # Long-term promotion stays independent of the review ledger.
+                writes=[("memory",lambda: longterm.revise(db,self.store,owner,turn,revision,visible_memory)
+                         if revision is not None else longterm.promote(db,self.store,owner,source,proposal) if source is not None else None)]
+                if event_data.get("ma_review_due"):
+                    writes.append(("ma_batch",lambda: ma_batch.apply_completed(db,self.store,owner,session,event,provider)))
+                else:
+                    writes.append(("teaching",lambda: ace.teach(db,owner,event,teaching_window,result["note"].get("ace_routes"),route_options)))
+                for name,write in writes:
                     db.execute("SAVEPOINT "+name)
                     try:
                         write()
@@ -377,6 +375,16 @@ class Chat:
         lock=FileLock(str(self.lock_dir / ("feedback-"+key+".lock")),timeout=0,mode=0o600)
         try:
             with lock:
+                if observation.get("ma_joint_context"):
+                    # Resume a confirmed but unapplied batch locally. A failed
+                    # recovery must not prevent the next scheduled model call.
+                    try:
+                        from . import ma_batch
+                        with self.store.transaction() as db:
+                            selected_provider=selector if selector is not None else cp.role(db,owner)
+                            ma_batch.recover_oldest(db,self.store,owner,session,selected_provider,event)
+                    except Exception as exc:
+                        logging.getLogger(__name__).warning("MA batch recovery skipped: %s",type(exc).__name__)
                 with self.store.transaction(write=False) as db:
                     selector=selector if selector is not None else cp.role(db,owner)
                     providers=runtime.providers if not self.independent_environment else [p for p in runtime.providers if p==selector]
