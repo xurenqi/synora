@@ -1,0 +1,19 @@
+# MA — Observable lexical bridges in cross-session conversational evidence
+2026-12-08. Independent research; no production modifications.
+
+LongMemEval access investigation: official xiaowu0162/longmemeval-cleaned splits endpoint listed S/M/oracle, but S rows returned HTTP 501. Public normalized weaviate/longmemeval-s-cleaned viewer exposes 500 queries (including answer_session_ids) and 23867 session rows, with sample rows readable and not truncated. Tenant-filtered full-history retrieval timed out for e47becba, 00ca467f, b3c15d39, 4dfccbf8, including reduced length 50. The kellyhongg/cleaned-longmemeval-s mirror exposes 306 transformed full_input rows but lacks separate session evidence IDs in its returned schema. No complete LongMemEval evaluation executed; no partial histories treated as full archives. Further acquisition should use authorized local download and verify complete session coverage; do not repeatedly retry the same timeout.
+
+Fallback diagnostic uses previously frozen LoCoMo blob d95b872480b413d935821fdc3c84f8a8f5f29e73 (snap-research/locomo revision 3eb6f2c585f5e1699204e3c3bdf7adc5c28cb376, CC BY-NC 4.0; noncommercial research only, no text redistribution). Not independent holdout. Examine all 326 cross-session questions and 3116 directed pairs of distinct annotated gold turns in different sessions (repeated turns and questions not independent, longer gold sets contribute more pairs). Tokenize text only, excluding speaker metadata. Define rare word as length >=4 and document frequency <= max(2, 2% of archive turns). Count whether each pair shares at least one such word, and whether at least one is absent from current question. Rank all turns in other sessions by TF-IDF cosine, summed IDF of shared rare words, or summed IDF of shared rare words excluding query words. Positive-score candidates only, chronological index tie-break. No gold used in ranking; starting turn is selected from gold for this pair-level diagnostic, not a deployable retrieval strategy. No threshold fit.
+
+3116 pairs; shared rare 790 (25.35%), novel shared rare 688 (22.08%). These are operational lexical features, not all possible named entities or semantic relations. Pair-weighted counts; per-conversation counts available via script. 
+| Method | H@1 | H@3 | H@10 |
+|---|---:|---:|---:|
+| cosine |106|244|537|
+| rare |111|225|468|
+| novel rare |94|194|419|
+
+All denominators 3116. H@10 17.23%, 15.02%, 13.45%. Rare improves H@1 by 5 pairs only; not overall improvement. Novel lexical key absence does not prove semantic bridge absence. No significance claim. Gold-seed diagnostic exposes weak bridge reachability even with a correct starting turn.
+
+Separate query-seed check: text-only BM25 top5 finds at least one gold on 93/326, all on 10/326. Uncapped union of top5 plus each *gold* seed's top10 novel-rare links complete 19/326; using all retrieved seeds' top10 links complete 29/326. The latter includes the former and can have larger pools, so not an equal-budget comparison; an apparent improvement over oracle subset does not imply wrong seeds are better. Text-only BM25 differs from prior speaker-inclusive baseline, so do not compare absolute counts as regression. No actual word/token budget, answer generation or ACE benefit evaluated.
+
+Actual JS isolate execution 16582ms excluding data fetch. Source verified blob be189c0fe9079103e14f0a3ec79c57cfe57b4a4e, 4030 characters. Stratum and pair-count invariants passed. Node CLI not independently executed. Reproduce: node locomo_bridge_signal_diagnostic.mjs /path/to/locomo10.json (blob enforced). Next: avoid more lexical thresholds; test representations that retain local event context and participant/object identity, distinguish retrieval seed absence from bridge failure, and obtain independently sourced complete LongMemEval histories before claiming conversational transfer. No production, ACE, real user data, Codex branch or inference API changes. Pretrained NLI not run.
