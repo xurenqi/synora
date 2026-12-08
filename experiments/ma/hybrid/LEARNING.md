@@ -1,0 +1,9 @@
+# Explicit MA feedback survives history reindexing
+
+The new owner-scoped offer and rating tables store reference IDs and source/cue digests, not duplicate raw prompts or memory bodies. A completed chat request may be rated only against its actually offered, still-valid source. The trusted service methods Chat.ma_feedback_options(owner, request) and Chat.rate_ma(owner, request, ref, rating) are internal application interfaces, not HTTP endpoints or a new authorization mechanism. No model response, candidate retrieval or projection automatically grants reward.
+
+A rating applies to the exact raw query digest and matching source; -1 halves and +1 multiplies activation by 1.5, 0 removes the rating. Identical repeated rating is idempotent. The worker applies ratings temporarily before ranking, not as mutations to stored graph statistics. Ratings survive restarts and unrelated graph rebuilds, remain dormant outside the rolling window, and become effective again if the unchanged source re-enters. Deleting the source or feedback-request conversation removes the corresponding records, including with MA disabled. Non-append reconciliation prunes changed ratings. Readback rechecks the original source and request. Restoring a deleted session does not resurrect its ratings.
+
+Limits: 768 recent offered references and 4096 active ratings per owner; no silent eviction of ratings. Exact query only (no semantic generalization), no automatic reinforcement of graph edges, no user-facing feedback UI or production deployment. The 128-turn working index remains bounded; persistent ratings alone do not make all old history retrievable. Stored digests and references are still private metadata. The service owner parameter is supplied by trusted code. The experimental graph and provider path remain separate from live production.
+
+Run: python -m unittest rebuild.test_ma_learning -v

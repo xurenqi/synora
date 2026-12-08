@@ -145,9 +145,24 @@ class Chat:
                         # Derived index must not retain deleted/restored history.
                         from . import ma_history_sync
                         ma_history_sync.invalidate(db,owner)
+                        if action=="delete":
+                            from . import ma_learning
+                            ma_learning.remove_session(db,owner,session)
         finally:
             lock.release()
         return self.session_lists(owner)
+
+    def ma_feedback_options(self,owner,request):
+        from . import ma_learning
+        with self.store.transaction(write=False) as db:
+            return ma_learning.options(db,owner,request)
+
+    def rate_ma(self,owner,request,ref,rating):
+        if not self.independent_environment or not self.ma_persist:
+            raise ValueError("persistent MA is disabled")
+        from . import ma_learning
+        with self.store.transaction() as db:
+            return ma_learning.rate(db,owner,request,ref,rating)
 
     def export_session(self, owner, session, include_details=False):
         if type(include_details) is not bool:
@@ -504,6 +519,9 @@ class Chat:
                         kwargs["runner"]=ma_history_sync.runner(db,owner)
                     proposal=ma_advisor.propose(db,owner,request_id,prompt,dispatch,
                         before=sampled_at,visible=evidence["layer_view"]["history_turns"],**kwargs)
+                    if self.ma_persist and not task_blocked:
+                        from . import ma_learning
+                        ma_learning.remember_offers(db,owner,request_id,prompt,proposal)
                     if self.ma_consume and not task_blocked and dispatch.get("kind") in ("preflight","postjudge"):
                         ma_previews=ma_advisor.previews(db,owner,request_id,proposal)
                         if ma_previews:

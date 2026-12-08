@@ -17,8 +17,16 @@ switch(p.op){
   changed=!prefix||added>0;
   result={...m.stats(),sync:!prefix?'rebuild':added?'append':'unchanged',added};
   if(typeof p.query==='string'){
-   const view=m.inspect(p.query,'',{day:p.day,mode:'A',limit:20});
-   result.candidates=view.ma.map(r=>({ref:r.id,score:r.adjusted,gain:r.G}));
+   const saved=m.ratings;
+   if(Array.isArray(p.ratings)){
+    m.ratings=[];
+    for(const row of p.ratings)m.feedback(p.query,'',row.ref,row.rating);
+   }
+   try{
+    const view=m.inspect(p.query,'',{day:p.day,mode:'A',limit:20});
+    result.candidates=view.ma.map(r=>({ref:r.id,score:r.adjusted,gain:r.G}));
+    result.appliedRatings=Array.isArray(p.ratings)?p.ratings.length:0;
+   }finally{m.ratings=saved;}
   }
   break;
  }

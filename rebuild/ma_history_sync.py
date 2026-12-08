@@ -4,7 +4,7 @@ Caller holds the trusted owner scope and a write transaction. No network.
 Raw history remains authoritative; non-append changes rebuild the window.
 """
 import json
-from . import ma_advisor, ma_persistent
+from . import ma_advisor, ma_persistent, ma_learning
 
 def init(db):
     db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ma_index(
@@ -36,7 +36,10 @@ def sync(db,owner,events,*,query=None,day=None):
             raise ValueError("MA derived state checksum mismatch")
         state=json.loads(row[1])
     events=safe_events(events)
-    output=ma_persistent.invoke("sync",state,events=events,query=query,day=day)
+    ratings=ma_learning.for_query(db,owner,query,events) if query is not None else []
+    output=ma_persistent.invoke("sync",state,events=events,query=query,day=day,ratings=ratings)
+    if output["result"].get("sync")=="rebuild":
+        ma_learning.prune(db,owner)
     if output["changed"]:
         snapshot=output["state"]
         if snapshot.get("version")!=1:
