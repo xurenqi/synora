@@ -7,10 +7,67 @@ from __future__ import annotations
 import json
 import re
 import time
+import threading
+import socket
+import ssl
+import http.client
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, HTTPRedirectHandler, ProxyHandler
 
 ENDPOINT="https://mcp.exa.ai/mcp"
 MAX_RESPONSE=384_000
+SESSION_IDLE=120
+SESSION_USES=20
+
+class SessionExpired(RuntimeError):
+    pass
+
+def retryable(error):
+    if (getattr(error,'headers',None) or {}).get('Retry-After'):return False
+    if isinstance(error,SessionExpired):return True
+    code=getattr(error,'status',getattr(error,'code',None))
+    if type(code) is int:return code in (408,502,503,504)
+    cause=error.reason if isinstance(error,URLError) else error
+    if isinstance(cause,ssl.SSLError):return False
+    if isinstance(cause,socket.gaierror):return cause.errno==socket.EAI_AGAIN
+    return isinstance(cause,(TimeoutError,ConnectionError,http.client.RemoteDisconnected))
+
+class SessionPool:
+    # Public-only, process-local protocol session, serialized and bounded.
+    # No chat context, credentials, result cache or background keepalive.
+    def __init__(self):
+        self.lock=threading.Lock()
+        self.session=None
+        self.last=0.0
+        self.uses=0
+    def reset(self):
+        self.session=None
+        self.last=0.0
+        self.uses=0
+    def run(self,deadline,fn,factory=None):
+        left=deadline-time.monotonic()
+        if left<=0 or not self.lock.acquire(timeout=left):raise TimeoutError('search deadline')
+        try:
+            if self.session is None or time.monotonic()-self.last>=SESSION_IDLE or self.uses>=SESSION_USES:
+                self.reset()
+                session=(factory or Session)(deadline)
+                session.initialize()
+                self.session=session
+            session=self.session
+            session.deadline=deadline
+            try:
+                result=fn(session)
+            except Exception:
+                self.reset()
+                raise
+            self.last=time.monotonic()
+            self.uses+=1
+            # Stateless servers may omit a session ID. Do not assume reuse.
+            if not session.sid:self.reset()
+            return result
+        finally:self.lock.release()
+
+_pool=SessionPool()
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,req,fp,code,msg,headers,newurl):
@@ -36,7 +93,14 @@ class Session:
         if self.sid:h["Mcp-Session-Id"]=self.sid
         if self.version:h["MCP-Protocol-Version"]=self.version
         req=Request(ENDPOINT,data=json.dumps(body,ensure_ascii=False).encode(),headers=h,method="POST")
-        with self.opener.open(req,timeout=min(10,max(.1,self.deadline-time.monotonic()))) as r:
+        try:
+            response=self.opener.open(req,timeout=min(10,max(.1,self.deadline-time.monotonic())))
+        except HTTPError as exc:
+            if exc.code==404 and self.sid and not (exc.headers or {}).get('Retry-After'):
+                exc.close()
+                raise SessionExpired('MCP session expired') from None
+            raise
+        with response as r:
             if not self.sid:
                 sid=r.headers.get("Mcp-Session-Id")
                 if sid and (len(sid)>256 or re.search(r"[\x00-\x20\x7f]",sid)):
@@ -122,19 +186,24 @@ def parse_fetch(blocks,expected,text_cleaner):
     return None
 
 def search(q,deadline,item,url_parser,text_cleaner,*,read_article=False,session_factory=Session,candidate_limit=4,objective=None):
+    def run(session):
+        blocks=session.call("web_search_exa",{"query":q,"objective":objective or "Find public relevant primary sources and verifiable facts. Exclude private personal information and unsafe or restricted content.","numResults":min(12,max(1,candidate_limit))})
+        results=parse_search(blocks,item,limit=min(12,max(1,candidate_limit)))
+        if read_article and time.monotonic()<deadline-1:
+            for result in results:
+                if not fetch_target(result,url_parser):continue
+                try:
+                    blocks=session.call("web_fetch_exa",{"urls":[result["url"]],"maxCharacters":1200})
+                    body=parse_fetch(blocks,result["url"],text_cleaner)
+                    if body:result["article_excerpt"]=body
+                except Exception:
+                    # Preserve found evidence; discard a possibly stale session.
+                    session.sid=None
+                break
+        return results
+
+    if session_factory is Session:
+        return _pool.run(deadline,run)
     session=session_factory(deadline)
     session.initialize()
-    blocks=session.call("web_search_exa",{"query":q,"objective":objective or "Find public relevant primary sources and verifiable facts. Exclude private personal information and unsafe or restricted content.","numResults":min(12,max(1,candidate_limit))})
-    results=parse_search(blocks,item,limit=min(12,max(1,candidate_limit)))
-    if read_article and time.monotonic()<deadline-1:
-        for result in results:
-            if not fetch_target(result,url_parser):continue
-            try:
-                blocks=session.call("web_fetch_exa",{"urls":[result["url"]],"maxCharacters":1200})
-                body=parse_fetch(blocks,result["url"],text_cleaner)
-                if body:result["article_excerpt"]=body
-            except Exception:
-                # Search evidence is still useful when page extraction fails.
-                pass
-            break
-    return results
+    return run(session)

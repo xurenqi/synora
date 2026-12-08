@@ -10,6 +10,7 @@ import sqlite3
 import threading
 import time
 import unicodedata
+from . import exa_public
 from pathlib import Path
 from urllib.parse import parse_qsl,urlencode,urlsplit
 from urllib.robotparser import RobotFileParser
@@ -196,7 +197,7 @@ def read_page(item,deadline,gate,https,url_parser):
         gate.pause(host,max(retry_seconds(e),3600 if code in (401,403,429) else 120))
         return None
 
-def execute(query,read_article,deadline,gate,discover,https,url_parser,*,days=None,today=None,discover_recent=None):
+def execute(query,read_article,deadline,gate,discover,https,url_parser,*,days=None,today=None,discover_recent=None,allow_retry=True):
     # An identical concurrent request shares its result. No completed-result
     # cache or background fetch is retained.
     today=today or calendar_date()
@@ -210,20 +211,33 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser,*,days=No
     if not leader:return task.result(timeout=max(.1,deadline-time.monotonic()))
     try:
         attempts=0
+        def pause(e):
+            code=getattr(e,"status",getattr(e,"code",0))
+            gate.pause("mcp.exa.ai",max(retry_seconds(e),3600 if code in (401,403,429) else 60))
         def once(fn):
             nonlocal attempts
             if not gate.reserve("mcp.exa.ai",2):raise RuntimeError("search cooldown")
             attempts+=1
-            try:return fn()
-            except Exception as e:
-                code=getattr(e,"status",getattr(e,"code",0))
-                gate.pause("mcp.exa.ai",max(retry_seconds(e),3600 if code in (401,403,429) else 60))
-                raise
+            return fn()
         started=time.monotonic()
-        raw=once(discover)
+        transport_retry=False
+        try:
+            raw=once(discover)
+        except Exception as e:
+            if attempts==0:raise
+            wait=max(0,2.05-(time.monotonic()-started))
+            if not allow_retry or not exa_public.retryable(e) or deadline-time.monotonic()<=wait+3:
+                pause(e)
+                raise
+            if wait:time.sleep(wait)
+            transport_retry=True
+            try:raw=once(discover)
+            except Exception as second:
+                if attempts==2:pause(second)
+                raise
         items,count=rank(query,raw,url_parser,today=today,days=days)
         retry_status="not_needed"
-        if days and not any(x.get("source_date_status")=="recent" for x in items) and discover_recent:
+        if allow_retry and not transport_retry and days and not any(x.get("source_date_status")=="recent" for x in items) and discover_recent:
             retry_status="budget_or_cooldown"
             wait=max(0,2.05-(time.monotonic()-started))
             if deadline-time.monotonic()>wait+3:
@@ -233,14 +247,15 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser,*,days=No
                     raw=[*raw[:CANDIDATES],*extra[:CANDIDATES]]
                     items,count=rank(query,raw,url_parser,today=today,days=days)
                     retry_status="completed"
-                except Exception:
+                except Exception as e:
+                    if attempts==2:pause(e)
                     retry_status="unavailable"
-        meta={}
+        meta={"search_attempts":attempts,"transport_retry":transport_retry}
         if days:
-            meta={"as_of":today.isoformat(),"recency_days":days,"search_attempts":attempts,
+            meta.update({"as_of":today.isoformat(),"recency_days":days,
                   "refinement_status":retry_status,"event_date_status":"not_verified",
                   "freshness_status":"recent_source_dates" if any(x.get("source_date_status")=="recent" for x in items) else "unverified",
-                  "freshness_note":"来源日期不等于事件发生日期；核对正文实际事件时间，不将旧闻或无日期资料称为最新；无法确认时明确说明。"}
+                  "freshness_note":"来源日期不等于事件发生日期；核对正文实际事件时间，不将旧闻或无日期资料称为最新；无法确认时明确说明。"})
 
         if read_article and time.monotonic()<deadline-2:
             pending={};hosts=set()

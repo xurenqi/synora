@@ -42,7 +42,8 @@ def search_budget(source):
 
 def failure_reason(error):
     # Fixed diagnostic labels only: never persist raw exception messages or headers.
-    code=getattr(error,'code',None)
+    if isinstance(error,exa_public.SessionExpired):return 'session_expired'
+    code=getattr(error,'status',getattr(error,'code',None))
     if type(code) is int and 400<=code<=599:return f'http_{code}'
     cause=error.reason if isinstance(error,URLError) else error
     if isinstance(cause,TimeoutError):return 'timeout'
@@ -254,6 +255,35 @@ def _bilibili_index(q,deadline,port,providers):
         if exact and out:break
     return out[:MAX_RESULTS]
 
+def _exa_search(q,request,deadline,providers,days,*,allow_retry=True):
+    candidate_count=None
+    freshness={}
+    if providers.get("local_search_rate_dir"):
+        gate=search_convergence.Gate(providers["local_search_rate_dir"])
+        today=search_convergence.calendar_date()
+        if days:
+            earliest=today-timedelta(days=days-1)
+            objective=("Find public relevant primary sources and verifiable facts. "
+                       f"Prefer sources published from {earliest.isoformat()} through {today.isoformat()}, "
+                       "and verify that the actual event or current status fits the requested time. "
+                       "Exclude private personal information and unsafe or restricted content.")
+            date_hint=f" {today.year}-{today.month:02d}"
+            initial=q+date_hint if len(q)+len(date_hint)<=160 else q
+            refinement_hint=f" after:{earliest.isoformat()} before:{(today+timedelta(days=1)).isoformat()}"
+            refined=q+refinement_hint if len(q)+len(refinement_hint)<=160 else q
+            discover=lambda:exa_public.search(initial,deadline,_item,_url,_text,candidate_limit=12,objective=objective)
+            discover_recent=lambda:exa_public.search(refined,deadline,_item,_url,_text,candidate_limit=12,
+                objective=objective+" Do not return old or undated sources as current. Prefer dated official announcements.")
+        else:
+            discover=lambda:exa_public.search(q,deadline,_item,_url,_text,candidate_limit=12)
+            discover_recent=None
+        raw,candidate_count,freshness=search_convergence.execute(q,request["read_article"],deadline,gate,
+            discover,_https,_url,days=days,today=today,discover_recent=discover_recent if allow_retry else None,allow_retry=allow_retry)
+        raw=[dict(item) for item in raw]
+    else:
+        raw=exa_public.search(q,deadline,_item,_url,_text,read_article=request["read_article"])
+    return raw,candidate_count,freshness
+
 def search(args,*,port=None,hosts=frozenset(),providers=None):
     request=clean_query(args)
     if request is None: raise ValueError("invalid public query")
@@ -276,41 +306,43 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
         raw=adapters.stocks(q,deadline,_api,_item,providers)
     elif source=="news" and providers.get("brave_key"):
         raw=adapters.brave(q,deadline,_api,_item,providers,news=True)
-    elif source=="auto" and port is not None: raw=_searxng(port,q,deadline)
-    elif source=="auto" and providers.get("brave_key"):
-        raw=adapters.brave(q,deadline,_api,_item,providers)
-    elif source=="auto" and providers.get("exa_mcp"):
-        if providers.get("local_search_rate_dir"):
-            gate=search_convergence.Gate(providers["local_search_rate_dir"])
+    elif source=="auto":
+        # One configured alternative on empty or transient failure only.
+        # Never switch sources to evade access denial, rate limits or cooldown.
+        choices=[]
+        if port is not None:choices.append("searxng")
+        if providers.get("brave_key"):choices.append("brave")
+        if providers.get("exa_mcp"):choices.append("exa")
+        if not choices:return {"source":"public_web","status":"not_configured","results":[]}
+        def run_provider(name,allow_retry):
+            if name=="searxng":return _searxng(port,q,deadline),None,{}
+            if name=="brave":return adapters.brave(q,deadline,_api,_item,providers),None,{}
+            return _exa_search(q,request,deadline,providers,days,allow_retry=allow_retry)
+        actual_source=choices[0]
+        primary_error=None
+        try:raw,candidate_count,freshness=run_provider(actual_source,True)
+        except Exception as exc:
+            if not exa_public.retryable(exc):raise
+            primary_error=exc
+            raw=[]
+        if not any(raw) and len(choices)>1 and deadline-time.monotonic()>3:
+            actual_source=choices[1]
+            raw,candidate_count,freshness=run_provider(actual_source,False)
+            freshness={**freshness,"fallback_from":choices[0]}
+        elif primary_error is not None:raise primary_error
+        if days and actual_source!="exa":
             today=search_convergence.calendar_date()
-            if days:
-                earliest=today-timedelta(days=days-1)
-                objective=("Find public relevant primary sources and verifiable facts. "
-                           f"Prefer sources published from {earliest.isoformat()} through {today.isoformat()}, "
-                           "and verify that the actual event or current status fits the requested time. "
-                           "Exclude private personal information and unsafe or restricted content.")
-                date_hint=f" {today.year}-{today.month:02d}"
-                initial=q+date_hint if len(q)+len(date_hint)<=160 else q
-                refinement_hint=f" after:{earliest.isoformat()} before:{(today+timedelta(days=1)).isoformat()}"
-                refined=q+refinement_hint if len(q)+len(refinement_hint)<=160 else q
-                discover=lambda:exa_public.search(initial,deadline,_item,_url,_text,candidate_limit=12,objective=objective)
-                discover_recent=lambda:exa_public.search(refined,deadline,_item,_url,_text,candidate_limit=12,
-                    objective=objective+" Do not return old or undated sources as current. Prefer dated official announcements.")
-            else:
-                discover=lambda:exa_public.search(q,deadline,_item,_url,_text,candidate_limit=12)
-                discover_recent=None
-            raw,candidate_count,freshness=search_convergence.execute(q,request["read_article"],deadline,gate,
-                discover,_https,_url,days=days,today=today,discover_recent=discover_recent)
-            raw=[dict(item) for item in raw]
-        else:
-            raw=exa_public.search(q,deadline,_item,_url,_text,read_article=request["read_article"])
+            raw,candidate_count=search_convergence.rank(q,raw,_url,today=today,days=days)
+            freshness.update(as_of=today.isoformat(),recency_days=days,event_date_status="not_verified",
+                freshness_status="recent_source_dates" if any(x.get("source_date_status")=="recent" for x in raw) else "unverified",
+                freshness_note="来源日期不等于事件日期；无法核实时明确说明。")
     else: return {"source":"public_web","status":"not_configured","results":[]}
     seen=set();items=[]
     for item in raw:
         if not item or item["url"] in seen: continue
         seen.add(item["url"]); items.append(item)
         if len(items)>=MAX_RESULTS: break
-    exa_used=source=="auto" and port is None and not providers.get("brave_key") and providers.get("exa_mcp")
+    exa_used=source=="auto" and actual_source=="exa"
     if request["read_article"] and not exa_used and source in ("auto","news") and hosts and time.monotonic()<deadline-1:
         for item in items:
             if _url(item["url"]).hostname in hosts:
@@ -318,7 +350,7 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
                 if body: item["article_excerpt"]=body
                 break
     # Strict character budget, not a claim about tokenizer-specific token counts.
-    result={"source":source if source!="auto" else ("searxng" if port is not None else "exa" if exa_used else "brave"),"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
+    result={"source":source if source!="auto" else actual_source,"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
     if candidate_count is not None: result["unique_candidates"]=candidate_count
     result.update(freshness)
     if source=="bilibili":
