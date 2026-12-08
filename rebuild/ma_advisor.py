@@ -106,3 +106,47 @@ def decide(db, owner, request, proposal, selected=None):
         return dict(status='source_changed', ref=None)
     return dict(status='accepted', ref=selected, turn=item['turn'], role=item['role'],
                 body=body[:360], source_kind='historical_dialogue_not_current_fact')
+
+
+def previews(db, owner, request, proposal):
+    """At most three short original excerpts for the existing ACE selector."""
+    from . import ace_memory_tasks as mt, longterm
+    out=[]
+    for item in proposal["candidates"]:
+        decision=decide(db,owner,request,proposal,item["ref"])
+        body=decision.get("body","")
+        if decision["status"]!="accepted" or not body.strip() or mt.isolate(body)[1] or longterm.SENSITIVE.search(body):
+            continue
+        out.append({"source":"ma:"+item["ref"],"role":item["role"],"quote":body,
+                    "status":"historical_dialogue_not_verified_fact"})
+    return out
+
+
+def select_evidence(store,owner,request,proposal,offered,proposals,messages):
+    """Select at most one proposed excerpt, re-reading the original source."""
+    from . import ace_memory_tasks as mt, longterm
+    if not isinstance(proposals,list):
+        return None,"no_selection"
+    pool={item["source"]:item for item in offered}
+    visible="\n".join(m["content"] for m in messages)
+    for item in proposals[:3]:
+        if not isinstance(item,dict) or set(item)!={"source","quote"}:
+            continue
+        source,quote=item["source"],item["quote"]
+        if not isinstance(source,str) or not source.startswith("ma:"):
+            continue
+        if source not in pool or not isinstance(quote,str) or not 1<=len(quote.strip())<=360:
+            return None,"invalid_selection"
+        quote=quote.strip()
+        if quote not in pool[source]["quote"] or quote in visible:
+            return None,"invalid_selection"
+        with store.transaction(write=False) as db:
+            selected=decide(db,owner,request,proposal,source[3:])
+        if selected["status"]!="accepted" or quote not in selected["body"]:
+            return None,"source_changed"
+        if mt.isolate(selected["body"])[1] or longterm.SENSITIVE.search(selected["body"]):
+            return None,"excluded_source"
+        return {"source":"ma_historical_dialogue","ref":selected["ref"],
+                "role":selected["role"],"quote":quote,
+                "status":"historical_dialogue_not_verified_fact"},"selected"
+    return None,"no_selection"

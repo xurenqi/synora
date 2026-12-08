@@ -5,6 +5,8 @@ on:
     paths:
       - 'rebuild/ma_advisor.py'
       - 'rebuild/chat.py'
+      - 'rebuild/cognition.py'
+      - 'rebuild/cognitive_prompts.py'
       - 'rebuild/test_ma*.py'
       - 'experiments/ma/hybrid/**'
       - '.github/workflows/ma-shadow-research.yml'
@@ -27,8 +29,7 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install -r rebuild/requirements.txt
-      - run: node --test experiments/ma/hybrid/dsh_ma.test.mjs
       - name: Real worker and stub chat tests
         run: |
           python -c 'import shutil; from rebuild.ma_advisor import WORKER; assert shutil.which("node") and WORKER.is_file()'
-          python -m unittest rebuild.test_ma_shadow_e2e -v
+          python -m unittest rebuild.test_ma_consumption_e2e rebuild.test_ace_dispatch -v

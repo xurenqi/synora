@@ -201,5 +201,10 @@ def context_view(messages,slot):
                  "configured_state_at_observation","environment_update","existing_long_term","identity_background","recent_dialogue","ace_routes","context_pool")
     else:
         allowed=("user_message","my_need","recent_context","source","available_information","known_context","history_scope")
-    return {"data":{k:raw[k] for k in allowed if k in raw},
-            "omitted_fields":[k for k in raw if k not in allowed]}
+    data={k:raw[k] for k in allowed if k in raw}
+    known=data.get("known_context")
+    if isinstance(known,dict) and "ma_candidates" in known:
+        data["known_context"]={**known,"ma_candidates":[
+            {k:v for k,v in row.items() if k!="quote"}
+            for row in known["ma_candidates"] if isinstance(row,dict)]}
+    return {"data":data,"omitted_fields":[k for k in raw if k not in allowed]}

@@ -26,7 +26,7 @@ ID = re.compile(r"^[0-9a-f]{32}$")
 
 
 class Chat:
-    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False, ma_shadow=False):
+    def __init__(self, directory, providers, *, independent_environment=False, automatic_feedback=False, cognitive_tools=None, defer_maintenance=False, ma_shadow=False, ma_consume=False):
         root = Path(directory)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.data_root = root
@@ -42,6 +42,7 @@ class Chat:
         self.automatic_feedback = automatic_feedback
         self.defer_maintenance = defer_maintenance
         self.ma_shadow = ma_shadow is True
+        self.ma_consume = ma_consume is True
         self._maintenance_slot = threading.BoundedSemaphore(1)
         self.cognitive_tools = dict(cognitive_tools or {})
         self.runtime = Runtime(self.store)
@@ -486,18 +487,26 @@ class Chat:
                     logging.getLogger(__name__).warning("ACE prediction skipped: %s",type(exc).__name__)
         if command is not None and dispatch["kind"]=="direct_tool":
             return self._direct_tool_turn(owner,request_id,event,dispatch,command["args"])
-        # Experimental observer: no change to routes, context or model calls.
-        if self.ma_shadow and self.independent_environment and command is None:
+        # Opt-in experiment. A and direct tools never gain a selector call.
+        ma_trial=None
+        ma_previews=[]
+        if (self.ma_shadow or self.ma_consume) and self.independent_environment and command is None:
             try:
                 from . import ma_advisor
                 with self.store.transaction(write=False) as db:
                     proposal=ma_advisor.propose(db,owner,request_id,prompt,dispatch,
                         before=sampled_at,visible=evidence["layer_view"]["history_turns"])
+                    if self.ma_consume and not task_blocked and dispatch.get("kind") in ("preflight","postjudge"):
+                        ma_previews=ma_advisor.previews(db,owner,request_id,proposal)
+                        if ma_previews:
+                            ma_trial=(request_id,proposal)
                 self.store.emit("rebuild.ma.shadow",{
                     "turn":request_id,"route":proposal["route"],"reason":proposal["reason"],
                     "candidates":[{k:v for k,v in row.items() if k!="digest"}
                                   for row in proposal["candidates"]]},actor=owner)
             except Exception as exc:
+                ma_trial=None
+                ma_previews=[]
                 logging.getLogger(__name__).warning("MA observer skipped: %s",type(exc).__name__)
         had_demand=False
         try:
@@ -505,7 +514,7 @@ class Chat:
                 extras={k:v for k,v in self.cognitive_tools.items() if k not in ({WEB_TOOL}|DIRECT_WEB_TOOLS) or web_allowed}
                 tools=cognition.available_tools(self.store,owner,extras)
                 # Explicit per-turn consent permits, but does not compel, a search.
-                answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"history_scope":history_scope,"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":cp.recognition_view(selected),"recall":cp.recognition_view(remembered)}))
+                answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"history_scope":history_scope,"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":cp.recognition_view(selected),"recall":cp.recognition_view(remembered),**({"ma_candidates":ma_previews} if ma_trial else {})},ma_trial=ma_trial))
             else:
                 reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
                 answer=reply.text
