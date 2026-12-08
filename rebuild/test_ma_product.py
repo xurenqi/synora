@@ -64,6 +64,11 @@ class ProductTests(unittest.TestCase):
         self.assertEqual(self.call("/api/ma/rating",body)[1],{"rating":-1,"changed":True})
         self.assertEqual(self.call("/api/ma/rating",body)[1]["changed"],False)
         self.assertEqual(self.call(path,principal=("bob",True))[1],{"options":[]})
+        # A disabled account rejects feedback before looking up any reference.
+        self.assertEqual(self.call("/api/ma/rating",body,principal=("bob",True))[0],400)
+        # Enable Bob independently to exercise the actual cross-account lookup.
+        self.assertEqual(self.mode("shadow",principal=("bob",True))[0],200)
+        self.assertEqual(self.call(path,principal=("bob",True))[1],{"options":[]})
         self.assertEqual(self.call("/api/ma/rating",body,principal=("bob",True))[0],404)
         self.mode("off",True)
         self.assertEqual(self.call("/api/ma/status")[1]["archive"],False)
