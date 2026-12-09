@@ -104,7 +104,7 @@ class LinkClient:
         return self.client.call("/api/messages/"+mid+"/finish",p)
 
 class Journal:
-    """Separate local dispatch journal. No message text or model secrets stored."""
+    """Local dispatch journal; only a pending reply is temporarily retained."""
     def __init__(self,path):
         self.path=Path(path)
         self.path.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
@@ -211,6 +211,12 @@ class Worker:
             # No resend after an unknown model outcome, including worker crash.
             self.accept_result(row,self.chat.result(mid,row["session"]));return
         if row["phase"]!="prepared":return
+        if message["state"]=="uncertain":
+            # The journal proves no chat request began. Settle only the original
+            # claim; another claimant cannot be completed with this key.
+            if self.journal.change(mid,"prepared","failure_ready",error="unavailable"):
+                self.deliver(self.journal.get(mid))
+            return
         if message["state"] not in ("queued","processing"):return
         claim=self.link.claim(mid,row["claim_key"])
         if claim.get("message",{}).get("state")!="processing":return
