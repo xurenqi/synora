@@ -332,7 +332,9 @@ class Chat:
             visible_memory=longterm.selected(db,owner)
             messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=visible_memory,prompts=prompts,teaching_window=teaching_window,route_options=route_options)
         try:
-            messages=cognition.switch_messages(provider,feedback.SLOT,messages,prompts)
+            messages=cognition.switch_messages(provider,feedback.SLOT,messages,prompts,
+                feedback_selection=self.independent_environment,feedback_teaching=bool(teaching_window),
+                feedback_ma=bool(teaching_window and any(row.get("ma_source") for row in teaching_window)))
             cp.record(self.store,owner,event,feedback.SLOT,provider,messages[0]["content"],context=cp.context_view(messages,feedback.SLOT))
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
