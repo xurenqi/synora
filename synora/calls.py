@@ -36,6 +36,16 @@ def normalize_usage(raw):
             "cache_hit_tokens":hit,"cache_miss_tokens":miss,"cache_hit_ratio":ratio}
 
 
+def reasoning_usage(raw):
+    """Only provider-reported counts; never infer from reply length."""
+    if not isinstance(raw,dict):return None
+    detail=raw.get("completion_tokens_details")
+    n=detail.get("reasoning_tokens") if isinstance(detail,dict) else None
+    total=raw.get("completion_tokens")
+    if type(n) is not int or n<0 or (type(total) is int and n>total):return None
+    return n
+
+
 def call_fingerprint(provider,messages):
     """Exact existing call identity; native adapters may pass a full fixed payload."""
     payload = {"model":provider.model,"endpoint":getattr(provider,"endpoint",None),
@@ -96,6 +106,9 @@ class CallLedger:
             usage={"raw":raw,"normalized":normalize_usage(raw)}
             if reply is not None:
                 value={"text":reply.text,"usage":raw}
+                mode=getattr(provider,"thinking",None)
+                if mode in ("enabled","disabled"):
+                    value["thinking_mode"]=mode
                 if reply.decision_detail is not None:
                     value.update(remember=reply.remember,decision_detail=reply.decision_detail)
                 result=encode(value)
