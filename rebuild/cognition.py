@@ -703,7 +703,7 @@ COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
     "优先用户陈述，其他查询时不选MA。"
     "跨会话事实缺依据且ma_lookup_available=true时用ma_lookup:{\"query\":\"保留人物对象时间的完整语义线索\"}，不猜答案；"
     "不可用则need请求memory_search。新会话为空不代表没记忆。"
-    "本会话查首尾或字面原话用history_lookup:{\"order\":\"oldest/latest\",\"role\":\"user/assistant/either\",\"query\":\"关键词或空\"}；"
+    "本会话查首尾或字面原话用history_lookup:{\"order\":\"oldest\",\"role\":\"user\",\"query\":\"\"}；order可为latest，role可为assistant/either，query为空或1至100字符关键词。"
     "需根据首次结果继续时加continue_lookup:true。复杂检索在need说明。"
     "查真实时间用time_lookup:{}或{\"timezone\":\"Asia/Tokyo\"}，默认Asia/Shanghai，不用历史推测时间。"
     "每次只选一个必要查询；直接查询时need/context为空、evidence=[]；其他查询need≤600字符，交规划处理。"
