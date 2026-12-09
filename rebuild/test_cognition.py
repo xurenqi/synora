@@ -7,6 +7,7 @@ from unittest.mock import patch, AsyncMock
 from rebuild.chat import Chat
 from rebuild import cognition, mcp_lookup, ace, cognitive_prompts as cp, layers
 from synora.runtime import Reply
+from rebuild.test_ace_dispatch import auxiliary_block, cognitive_evidence
 
 
 class Sequence:
@@ -58,8 +59,12 @@ class CognitionTests(unittest.TestCase):
                 self.assertNotIn("千问",cp.text(None,name))
                 self.assertNotIn("多个底层模型",cp.text(None,name))
             self.assertNotIn("多个底层模型",layers.COGNITION_PROTOCOL)
-            quote_json=ds.requests[-1][-1]["content"].split("\n")[1]
-            self.assertEqual(json.loads(quote_json)["author"],"我")
+            quote_json=next(m["content"] for m in auxiliary_block(ds.requests[-1]) if m["source"]=="quoted_history")
+            self.assertEqual(json.loads(quote_json),{"role":"assistant","author":"历史交流助手","body":"你好。"})
+            self.assertEqual(ds.requests[-1][-1]["content"],"看看这条")
+            pre=json.loads(q.requests[-1][-1]["content"])
+            self.assertEqual(pre["user_message"],"看看这条")
+            self.assertEqual(next(m["content"] for m in pre["auxiliary_context"] if m["source"]=="quoted_history"),quote_json)
             with chat.store.transaction(write=False) as db:
                 receipt=json.loads(db.execute("SELECT payload FROM events WHERE topic='rebuild.chat.requested' ORDER BY seq DESC LIMIT 1").fetchone()["payload"])
                 self.assertEqual(receipt["quote"]["author"],"DeepSeek")
@@ -95,8 +100,8 @@ class CognitionTests(unittest.TestCase):
             self.assertIn("【辅助理解｜自动认知整理】",req[-2]["content"])
             self.assertIn("此前讨论工作时间",req[-2]["content"])
             self.assertNotIn("不应注入模拟状态",req[-2]["content"])
-            self.assertIn("【L3历史对话结束】",req[-3]["content"])
-            self.assertEqual(req[-4],{"role":"assistant","content":"好。"})
+            self.assertEqual([m["source"] for m in auxiliary_block(req)],["previous_cognition"])
+            self.assertEqual(req[-3],{"role":"assistant","content":"好。"})
             self.assertIn("默认20字以内",req[1]["content"])
             with chat.store.transaction(write=False) as db:
                 e=json.loads(db.execute("SELECT payload FROM events WHERE topic='rebuild.chat.requested' ORDER BY seq DESC LIMIT 1").fetchone()["payload"])
@@ -134,7 +139,7 @@ class CognitionTests(unittest.TestCase):
                 self.assertEqual(messages[-1],{"role":"user","content":prompt})
                 self.assertIn("并非网友发言",messages[-2]["content"])
                 self.assertIn("按资料来源判断可信度",messages[-2]["content"])
-                data=json.loads(messages[-2]["content"].split("\n")[-1])
+                data=json.loads(cognitive_evidence(messages).split("\n",1)[1])
                 self.assertEqual(data["lookup"],value)
                 self.assertNotIn("interpretation",data)
                 self.assertIn(expected,messages[-2]["content"])
@@ -155,7 +160,7 @@ class CognitionTests(unittest.TestCase):
                 request=ds.requests[0]
                 self.assertNotIn("暂定判断","\n".join(m["content"] for m in request))
                 if value:
-                    data=json.loads(request[-2]["content"].split("\n")[-1])
+                    data=json.loads(cognitive_evidence(request).split("\n",1)[1])
                     self.assertEqual(data["lookup"],cognition.FAIL)
                     self.assertIn("未取得",data["lookup_status"])
                 else:
