@@ -411,6 +411,16 @@ async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, 
     except Exception:
         return "我暂时没能确认。",True
 
+def ma_lookup_query(args):
+    if not isinstance(args,dict) or set(args)!={"query"}:
+        return None
+    query=args["query"]
+    if not isinstance(query,str) or not 2<=len(query.strip())<=200:
+        return None
+    from . import ma_learning
+    return {"query":query.strip()} if ma_learning.safe(query) else None
+
+
 def preflight_packet(obj):
     if not isinstance(obj,dict): return None
     # These fields are already inside a structured envelope. Nested formatting
@@ -418,6 +428,8 @@ def preflight_packet(obj):
     context,need=obj.get("context"),obj.get("need")
     query=history_query(obj.get("history_lookup"))
     clock=time_query(obj.get("time_lookup"))
+    requested_ma=obj.get("ma_lookup")
+    approved_ma=ma_lookup_query(requested_ma)
     requested_web=obj.get("web_lookup")
     requested_tool=obj.get("tool_lookup")
     approved_tool=None
@@ -426,7 +438,7 @@ def preflight_packet(obj):
         if isinstance(name,str) and name in direct_web.NAMES and direct_web.clean(requested_tool.get("args")) is not None:
             approved_tool={"tool":name,"args":requested_tool["args"]}
     approved_web=web.clean_query({k:v for k,v in requested_web.items() if k!="allow"}) if isinstance(requested_web,dict) and requested_web.get("allow") is True else None
-    if not isinstance(context,str) and not isinstance(need,str) and query is None and clock is None and requested_web is None and requested_tool is None:
+    if not isinstance(context,str) and not isinstance(need,str) and query is None and clock is None and requested_web is None and requested_tool is None and requested_ma is None:
         return None
     result={"context":context.strip()[:1000] if isinstance(context,str) else "",
             "need":need.strip()[:600] if isinstance(need,str) else ""}
@@ -442,9 +454,12 @@ def preflight_packet(obj):
     # Other combinations remain ambiguous and are rejected as before.
     if approved_web is not None and approved_web["source"]=="weather" and clock is not None and query is None:
         clock=None
-    if sum(x is not None for x in (clock,query,requested_web,requested_tool))>1:
+    if sum(x is not None for x in (clock,query,requested_web,requested_tool,requested_ma))>1:
         # Preserve the single lookup budget; ambiguous selections are not executed.
         result["lookup_unavailable"]=True
+    elif requested_ma is not None:
+        if approved_ma is None:result["lookup_unavailable"]=True
+        else:result["ma_lookup"]=approved_ma
     elif requested_tool is not None:
         if approved_tool is None:result["lookup_unavailable"]=True
         else:result["tool_lookup"]=approved_tool
@@ -620,12 +635,14 @@ MA_EVIDENCE_INSTRUCTION=(
 PREFLIGHT_RECALL_INSTRUCTION=(
     "\n如果用户确实需要过去的个人事实或约定，而候选只有相似提问、助手猜测、错人、旧版本或证据不足，"
     "先核对已有资料；仍缺依据就提出具体检索需求，不因新会话为空而断定没有记忆。"
-    "history_lookup 仅查询本会话；跨会话事实可在 need 中请求 memory_search，"
-    "用能出现在用户陈述中的关键词而非完整问题；不预设答案。普通对话不需要补证。"
+    "history_lookup 仅查询本会话。known_context.ma_lookup_available=true 时，若确实需要跨会话事实补证，可直接输出 ma_lookup：{\"query\":\"待查的具体历史事实\"}，need 和 context 留空、evidence 为空。"
+    "使用当前问题及最近对话改写完整的语义线索，保留原人物、对象和时间，不猜测答案，不把\"你想想\"本身当检索目标。"
+    "ma_lookup 只在可用且已有证据不足时选用；程序只执行一次本地语义检索，返回原始用户陈述作为待核实资料。"
+    "不可用时跨会话事实可在 need 请求 memory_search，使用能出现在用户陈述中的关键词。普通对话不需要补证。"
 )
 
 
-def _preflight_messages(prompts,prompt,messages,known_context,tools):
+def _preflight_messages(prompts,prompt,messages,known_context,tools,*,ma_lookup_available=False):
     # Keep one shared B system prefix regardless of MA availability. Do not
     # pad it to a token threshold. Preserve managed prompt overrides.
     instruction=cp.text(prompts,"preflight")+MA_EVIDENCE_INSTRUCTION+PREFLIGHT_RECALL_INSTRUCTION
@@ -637,6 +654,8 @@ def _preflight_messages(prompts,prompt,messages,known_context,tools):
     context.update((k,v) for k,v in known.items() if k not in context and k!="ma_candidates")
     if "ma_candidates" in known:
         context["ma_candidates"]=known["ma_candidates"]
+    if ma_lookup_available:
+        context["ma_lookup_available"]=True
     suffix=""
     if web.TOOL in tools:
         context["current_search_date"]=web.search_convergence.calendar_date().isoformat()
@@ -682,7 +701,7 @@ def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combin
     return combined
 
 
-async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*,selector,prompts,known_context=None,ma_trial=None):
+async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*,selector,prompts,known_context=None,ma_trial=None,ma_lookup=None):
     kind=decision.get("kind","legacy")
     if kind=="legacy":
         return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts)
@@ -699,7 +718,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
     recent=_recent(messages)
     if kind=="preflight":
         try:
-            request_messages,suffix=_preflight_messages(prompts,prompt,messages,known_context,tools)
+            request_messages,suffix=_preflight_messages(prompts,prompt,messages,known_context,tools,ma_lookup_available=ma_lookup is not None)
             p=preflight_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,request_messages,
                 event_seq=event,slot="rebuild-cognition-preflight",instruction_suffix=suffix)).text))
         except Exception:
@@ -711,8 +730,36 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         clock=p.get("time_lookup")
         public_web=p.get("web_lookup")
         direct=p.get("tool_lookup")
+        ma_query=p.get("ma_lookup")
         try:
-            if direct is not None:
+            if ma_query is not None:
+                if ma_lookup is None:
+                    lookup=FAIL
+                else:
+                    _event(runtime.store,owner,event,"rebuild.cognition.lookup",{"tool":"ma_recall"})
+                    try:
+                        lookup=ma_lookup(ma_query["query"])
+                        if not isinstance(lookup,dict) or lookup.get("source")!="ma_secondary_recall":
+                            lookup=FAIL
+                        if isinstance(lookup,dict):
+                            from .layers import BUDGET
+                            visible_text="\n".join(m["content"] for m in messages)
+                            # Respect the same dialogue context cap and do not
+                            # resend already visible excerpts.
+                            found=[x for x in lookup.get("evidence",[]) if x.get("quote") and x["quote"] not in visible_text]
+                            lookup={**lookup,"evidence":[]}
+                            for item in found:
+                                trial={**lookup,"evidence":[*lookup["evidence"],item]}
+                                if sum(len(m["content"]) for m in _context_messages(messages,{"lookup":trial}))<=BUDGET:
+                                    lookup=trial
+                            lookup["status"]="candidates" if lookup["evidence"] else "no_candidate"
+                    except Exception:
+                        lookup=FAIL
+                    count=len(lookup.get("evidence",[])) if isinstance(lookup,dict) else 0
+                    _event(runtime.store,owner,event,"rebuild.cognition.result",{
+                        "status":"selected" if count else "unavailable",
+                        "context":f"MA二次语义检索：取得{count}条原始历史陈述（待核实）。"})
+            elif direct is not None:
                 lookup=await direct_web_lookup(runtime,owner,event,tools,direct["tool"],direct["args"])
             elif public_web is not None:
                 lookup=await public_web_lookup(runtime,owner,event,tools,public_web,prompt=prompt)
@@ -738,7 +785,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         first=_task_reply(await runtime.respond(provider,_context_messages(messages,combined,final=True,preflight=True),event_seq=event,slot="rebuild-chat"))
         # Ordinary preflight stays at two model calls; optional bounded
         # history exploration preserves all evidence and generates only once.
-        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or history is not None or clock is not None or public_web is not None or direct is not None)
+        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or history is not None or clock is not None or public_web is not None or direct is not None or ma_query is not None)
     if kind=="postjudge":
         first=_task_reply(await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
         controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
