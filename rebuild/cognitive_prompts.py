@@ -103,6 +103,14 @@ def quote_view(item):
     if not item: return item
     return {**item,"author":"网友" if item["role"]=="user" else "我"}
 
+
+def speaker_quote_view(item):
+    """Explicit speaker names for new live requests; old review receipts unchanged."""
+    if not item:
+        return item
+    role="user" if item["role"]=="user" else "assistant"
+    return {"role":role,"author":"用户" if role=="user" else "历史交流助手","body":item["body"]}
+
 REVISIONS = (
     "发现已有长期认知与网友当前明确表达矛盾时，可以额外输出 memory_revision："
     "{\"id\":\"existing_long_term 中的 id\",\"revision\":1,\"action\":\"edit\","
