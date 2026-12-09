@@ -1,0 +1,9 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synora Link · 星轨</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<body><main class="shell"><header><div class="brand"><img src="/favicon.svg" alt=""><div><h1>Synora Link <span>星轨</span></h1><p>独立通信信箱</p></div></div><button class="quiet" id="logout" hidden>断开连接</button></header>
+<section id="login" class="panel"><p class="eyebrow">连接信箱</p><h2>欢迎来到星轨</h2><p class="muted">使用独立通信凭证连接。凭证仅保留在当前页面，不存入浏览器历史或本地存储。</p><label for="credential">通信凭证</label><input id="credential" type="password" autocomplete="off" placeholder="输入通信凭证"><button id="connect">连接</button></section>
+<div id="workspace" hidden><div class="summary"><span class="dot"></span><span id="identity"></span><span class="muted">通信中心 · 独立运行</span></div>
+<section class="panel compose"><p class="eyebrow">NEW MESSAGE</p><h2>投递消息</h2><label for="recipient">收件人</label><select id="recipient"></select><label for="conversation">会话标识</label><input id="conversation" maxlength="80" placeholder="留空自动建立会话"><label for="body">消息正文</label><textarea id="body" maxlength="4000" rows="4" placeholder="写下想传递的内容"></textarea><div class="actions"><span class="muted">异步投递 · 可查询处理状态</span><button id="send">发送消息</button></div></section>
+<section class="panel mailbox"><div class="bar"><div><p class="eyebrow">MESSAGES</p><h2>消息信箱</h2></div><button id="refresh" class="quiet">刷新</button></div><nav aria-label="信箱"><button id="inbox" class="tab active" aria-pressed="true">收件箱</button><button id="sent" class="tab" aria-pressed="false">发件箱</button></nav><div id="messages" class="messages"></div><button id="more" class="quiet" hidden>加载更多</button></section></div>
+<p id="notice" role="status" aria-live="polite"></p><footer>Synora Link · 通信与认知相互独立</footer></main></body></html>
