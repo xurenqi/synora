@@ -96,6 +96,39 @@ class CompactFeedbackTests(unittest.TestCase):
             self.assertEqual("ma_corrections" in instruction,enabled)
             self.assertEqual("ma_reviews" in instruction,enabled)
 
+    def test_selective_projection_keeps_ma_and_unlabeled_history(self):
+        from rebuild import ace
+        window,data,messages=self.packet()
+        before=copy.deepcopy(window)
+        messages[0]["content"]=cp.text(None,"feedback")+cp.text(None,"selection")+cp.text(None,"promotion")+cp.REVISIONS+ace.TEACHING_PROTOCOL+feedback.MA_REVIEW_INSTRUCTION
+        original,_=feedback.compact_messages(messages,window)
+        wire,basis=feedback.compact_messages(messages,window,skip_refs={"1","2","3","4","5","6"})
+        compact=json.loads(wire[1]["content"])
+        self.assertEqual(compact["feedback_format"],feedback.SELECTIVE_FORMAT)
+        self.assertEqual(window,before)
+        self.assertEqual(basis,feedback.review_basis(window))
+        for i,row in enumerate(compact["recent_dialogue"][:5]):
+            self.assertEqual(row["visible_context"],{"complete":False,"ace_review":"already_labeled"})
+            self.assertEqual(row["user"],window[i]["user"])
+            self.assertEqual(row["assistant"],window[i]["assistant"])
+        last=compact["recent_dialogue"][-1]
+        self.assertTrue(last["visible_context"]["complete"])
+        self.assertEqual(last["ma_source"],window[-1]["ma_source"])
+        self.assertEqual(last["visible_context"]["history_refs"],json.loads(original[1]["content"])["recent_dialogue"][-1]["visible_context"]["history_refs"])
+        self.assertLess(len(wire[1]["content"]),len(original[1]["content"]))
+        custom=copy.deepcopy(messages)
+        custom[0]["content"]="custom"
+        wire,_=feedback.compact_messages(custom,window,skip_refs={"1"})
+        self.assertEqual(json.loads(wire[1]["content"])["feedback_format"],feedback.COMPACT_FORMAT)
+
+    def test_unused_context_pool_pruned_but_dialogue_remains(self):
+        window,data,messages=self.packet()
+        window[-1].pop("ma_source")
+        rows,pool=feedback.compact_teaching(window,{str(i) for i in range(1,7)})
+        self.assertEqual(pool,{})
+        self.assertEqual(len(rows),6)
+        self.assertTrue(all(row["visible_context"]["ace_review"]=="already_labeled" for row in rows))
+
     def test_custom_rules_and_non_six_turns_keep_original(self):
         window,data,messages=self.packet()
         self.assertEqual(feedback.compact_messages(messages,window,{"selection":{"body":"custom"}}),(messages,None))
