@@ -87,6 +87,7 @@ async def _respond(runtime,owner,provider,messages,*,event_seq,slot,instruction_
     # Put variable capability rules after the shared task and ACE prefix.
     if instruction_suffix:
         messages=[{**messages[0],"content":messages[0]["content"]+instruction_suffix},*messages[1:]]
+    original_messages=messages
     messages=switch_messages(provider,slot,messages,switch_prompts,options=options,
                              tools=switch_tools,judge_ma=switch_judge_ma)
     if owner is not None:
@@ -115,6 +116,8 @@ async def _respond(runtime,owner,provider,messages,*,event_seq,slot,instruction_
             ace.record_advice(runtime.store,owner,event_seq,provider,slot,result,options,valid)
         except Exception:
             pass
+    if slot=="rebuild-cognition-preflight" and messages is not original_messages:
+        response=_restore_preflight_sources(original_messages,messages,response)
     return response
 
 def _event(store, owner, event, topic, payload):
@@ -719,6 +722,67 @@ COMPACT_WEB=(
     "复杂来源或参数交need规划；不查私人资料、凭据、违法危险内容、受限页面，不发送私密聊天，不以need绕过禁止查询。"
 )
 
+def _compact_preflight_metadata(known):
+    """Only compact fields with a deterministic, turn-local representation."""
+    out=dict(known)
+    scope=known.get("history_scope")
+    if isinstance(scope,dict) and set(scope)=={"total_completed_turns","visible_turns","omitted_earlier_turns","first_visible_turn","complete_history"}:
+        total,visible=scope["total_completed_turns"],scope["visible_turns"]
+        if (type(total) is int and type(visible) is int and 0<=visible<=total
+                and scope["omitted_earlier_turns"]==total-visible
+                and scope["first_visible_turn"]==(total-visible+1 if visible else None)
+                and scope["complete_history"] is (total==visible)):
+            out["history_scope"]={k:scope[k] for k in ("total_completed_turns","visible_turns","first_visible_turn","complete_history")}
+    candidates=known.get("ma_candidates")
+    if isinstance(candidates,list) and candidates and all(isinstance(c,dict) and isinstance(c.get("source"),str) and c["source"].startswith("ma:") and len(c["source"])>12 for c in candidates):
+        sources=[c["source"] for c in candidates]
+        if len(set(sources))==len(sources):
+            aliases={source:"ma:"+str(i+1) for i,source in enumerate(sources)}
+            rows=[]
+            for c in candidates:
+                row={**c,"source":aliases[c["source"]]}
+                if isinstance(row.get("supersedes"),str) and row["supersedes"] in aliases:
+                    row["supersedes"]=aliases[row["supersedes"]]
+                if row.get("status")=="historical_dialogue_not_verified_fact":
+                    row.pop("status")
+                rows.append(row)
+            out["ma_candidates"]=rows
+    return out
+
+
+def _restore_preflight_sources(original,sent,response):
+    """Decode only aliases actually offered by this exact request.
+    
+    The ledger retains the original model response; existing source and
+    verbatim checks still receive canonical IDs. Unrecognized IDs are not mapped.
+    """
+    try:
+        before=json.loads(original[1]["content"])["known_context"]["ma_candidates"]
+        after=json.loads(sent[1]["content"])["known_context"]["ma_candidates"]
+        if not isinstance(before,list) or not isinstance(after,list) or len(before)!=len(after):
+            return response
+        aliases={a["source"]:b["source"] for i,(b,a) in enumerate(zip(before,after))
+                 if a["source"]=="ma:"+str(i+1) and isinstance(b["source"],str)
+                 and b["source"].startswith("ma:") and len(b["source"])>12}
+        if not aliases:
+            return response
+        result=packet(response.text)
+        evidence=result.get("evidence")
+        if not isinstance(evidence,list):
+            return response
+        changed=False
+        for item in evidence:
+            if isinstance(item,dict) and isinstance(item.get("source"),str) and item["source"] in aliases:
+                item["source"]=aliases[item["source"]]
+                changed=True
+        if changed:
+            from dataclasses import replace
+            return replace(response,text=json.dumps(result,ensure_ascii=False,separators=(",",":")))
+    except (KeyError,TypeError,ValueError,IndexError,AttributeError):
+        pass
+    return response
+
+
 def _preflight_projection(data):
     """Keep evidence, not the dialogue model's output/write protocol.
 
@@ -788,8 +852,8 @@ def _preflight_projection(data):
     known=data.get("known_context")
     if isinstance(known,dict):
         optional={"reference_notes","long_term","selected","recall","ma_candidates"}
-        out["known_context"]={k:v for k,v in known.items()
-                              if k not in duplicates and (k not in optional or v not in (None,"",[],{}))}
+        out["known_context"]=_compact_preflight_metadata({k:v for k,v in known.items()
+                              if k not in duplicates and (k not in optional or v not in (None,"",[],{}))})
     return out
 
 
