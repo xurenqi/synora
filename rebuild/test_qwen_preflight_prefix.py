@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 from rebuild import cognition, cognitive_prompts as cp
-from rebuild.test_ace_dispatch import DispatchTests
+from rebuild import test_ace_dispatch
 
 
 class PreflightPrefixTests(unittest.TestCase):
@@ -65,7 +65,7 @@ class PreflightPrefixTests(unittest.TestCase):
         self.assertTrue(messages[0]["content"].startswith(cp.TASK_PROTOCOL+"\n\n所有者自定义前置规则"))
 
     def test_actual_b_uses_same_two_model_calls(self):
-        result,log,ds,q,snap=DispatchTests().run_route("B",["正常回复。"],
+        result,log,ds,q,snap=test_ace_dispatch.DispatchTests().run_route("B",["正常回复。"],
             ['{"context":"","need":"","evidence":[]}'])
         self.assertEqual(log,["cognition-model","dialogue-model"])
         self.assertIn(cognition.MA_EVIDENCE_INSTRUCTION,q[0][0]["content"])
