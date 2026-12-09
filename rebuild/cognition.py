@@ -694,21 +694,21 @@ def _switch_base(prompts, task):
 # Independent task prompts: do not send other CASEs to the model. Keep the
 # old prompt builders as the reference for managed overrides/non-Qwen calls.
 COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
-    "判断上下文是否充分，不作答。recent_context已见，known_context额外。"
-    "history_scope不完整时不能把可见第一条说成全会话第一条；未见不等于未发生。"
-    "旧提问本身不能证明答案，助手自述非事实；排除当前提问，核对人物、时间、版本。"
+    "判断资料是否足够，不作答。recent_context已见，known_context额外。"
+    "history_scope不完整：可见首条非全会话首条；未见不等于未发生。"
+    "旧提问不能证明答案，助手自述非事实；排除当前提问，核对人物、时间、版本。"
     "够用输出{\"context\":\"\",\"need\":\"\",\"evidence\":[]}。"
-    "缺失原文用evidence:[{\"source\":\"来源\",\"quote\":\"连续原文\"}]，最多3条，source为reference_notes/long_term/selected。"
-    "known_context.ma_candidates为待核实旧对话，tentative不确定；仅有明确新增价值才选1条，使用完整source及连续原话；优先用户陈述。"
-    "跨会话事实缺依据且ma_lookup_available=true时用ma_lookup:{\"query\":\"完整语义线索\"}，保留人物对象时间，不猜答案；不可用则need请求memory_search。新会话为空不等于无记忆。"
-    "本会话查首尾/原话用history_lookup:{\"order\":\"oldest\",\"role\":\"user\",\"query\":\"\"}；order可为latest，role可为assistant/either，query为空或1至100字符关键词。"
-    "需连续查询加continue_lookup:true；高级检索交need。"
-    "真实时间用time_lookup:{}或{\"timezone\":\"Asia/Tokyo\"}，默认Asia/Shanghai，不用历史推测。"
-    "只选一个必要查询；直接查询时need/context为空、evidence=[]；其他查询need≤600字符交规划。未选工具省略，普通交流不查。"
+    "缺原文用evidence:[{\"source\":\"来源\",\"quote\":\"连续原文\"}]，最多3条，source为reference_notes/long_term/selected。"
+    "known_context.ma_candidates为待核实旧对话，tentative不确定；仅有明确新增价值才选1条，完整source及连续原话；优先用户陈述。"
+    "跨会话事实缺依据且ma_lookup_available=true时用ma_lookup:{\"query\":\"完整语义线索\"}，保留人物对象时间，勿猜；不可用则need请求memory_search。新会话空不等于无记忆。"
+    "本会话首尾/原话用history_lookup:{\"order\":\"oldest\",\"role\":\"user\",\"query\":\"\"}；order可为latest，role可为assistant/either，query为空或1至100字符关键词。"
+    "连续查询加continue_lookup:true；高级检索交need。"
+    "物理世界时间用time_lookup:{}或{\"timezone\":\"Asia/Tokyo\"}，默认Asia/Shanghai，不用历史推测。"
+    "只选必要查询1项；直查时need/context为空、evidence=[]；其余need≤600字符交规划。未选工具省略，闲聊不查。"
 )
 COMPACT_ACE=(
-    "\nACE教学：task_runtime.ace_routes存在时可输出ace_route（路线ID）。"
-    "够用选直接交流，缺资料选前置认知，须独立复核才后置判决；"
+    "\nACE教学：有task_runtime.ace_routes可输出ace_route（路线ID）。"
+    "够用直接交流，缺资料前置认知，须独立复核才后置判决；"
     "不以新增资料、普通计算、自检、自称记得/不知道倒推；不确定省略，不改原判断。"
 )
 COMPACT_WEB=(
