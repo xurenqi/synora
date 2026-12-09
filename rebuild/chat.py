@@ -340,7 +340,13 @@ class Chat:
             messages=cognition.switch_messages(provider,feedback.SLOT,messages,prompts,
                 feedback_selection=self.independent_environment,feedback_teaching=bool(teaching_window),
                 feedback_ma=bool(teaching_window and any(row.get("ma_source") for row in teaching_window)))
-            cp.record(self.store,owner,event,feedback.SLOT,provider,messages[0]["content"],context=cp.context_view(messages,feedback.SLOT))
+            basis=None
+            if provider==cp.DEFAULT_PROVIDER and self.independent_environment:
+                messages,basis=feedback.compact_messages(messages,teaching_window,prompts)
+            context=cp.context_view(messages,feedback.SLOT)
+            if basis is not None:
+                context["review_basis"]=basis
+            cp.record(self.store,owner,event,feedback.SLOT,provider,messages[0]["content"],context=context)
             asyncio.run(runtime.respond(provider,messages,event_seq=event,slot=feedback.SLOT))
         except Conflict:
             raise
