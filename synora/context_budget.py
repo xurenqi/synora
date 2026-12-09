@@ -38,6 +38,7 @@ class ContextPlan:
     prefix_digest: str
     retained_turns: int
     omitted_turns: int
+    history_start: int = 0
 
 
 def plan_context(*, prefix: Iterable[Message] = (), context: Iterable[Message] = (),
@@ -112,4 +113,4 @@ def plan_context(*, prefix: Iterable[Message] = (), context: Iterable[Message] =
     digest = hashlib.sha256(json.dumps(stable, ensure_ascii=False, sort_keys=True,
                                       separators=(",", ":")).encode("utf-8")).hexdigest()
     return ContextPlan(messages, units, unit_name, count(stable), digest,
-                       kept, len(pairs) - kept)
+                       kept, len(pairs) - kept, len(required))
