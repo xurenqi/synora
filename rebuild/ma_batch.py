@@ -1,4 +1,4 @@
-"""Replay confirmed six-turn review writes without repeating model calls.
+"""Replay confirmed versioned review writes without repeating model calls.
 
 Use the original prompt receipt and revalidate the reconstructed window.
 No replay of ambiguous provider attempts and no replay of long-term promotion.
@@ -41,7 +41,7 @@ def apply_completed(db, store, owner, session, event, provider):
     snapshot = json.loads(prompt[0]).get("context") or {}
     data = snapshot.get("data") or {}
     window = ace.teaching_window(db,owner,session,event,provider)
-    if len(window)!=6:
+    if len(window)!=ace.review_window_size(json.loads(row["payload"])):
         return finish("changed_window")
     ma_learning.review_sources(db,owner,window)
     dialogue = [{k:v for k,v in r.items() if k not in ("turn","_context_pool")} for r in window]
