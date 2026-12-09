@@ -45,7 +45,7 @@ def apply_review(db, owner, window, corrections):
     if not isinstance(corrections,list):
         return
     by_ref = {r["ref"]:r for r in window if r.get("ma_source") and r.get("visible_context",{}).get("complete")}
-    for p in corrections[:min(len(window),12)]:
+    for p in corrections[:12 if len(window)>6 else 6]:
         if not isinstance(p,dict) or set(p)!={"ref","old_quote","new_quote"}:
             continue
         if not isinstance(p["ref"],str):
