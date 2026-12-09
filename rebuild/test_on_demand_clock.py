@@ -1,4 +1,5 @@
 import json
+from rebuild.test_ace_dispatch import cognitive_evidence
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
@@ -20,7 +21,7 @@ class OnDemandClockTests(unittest.TestCase):
             self.assertEqual(chat.send(owner,s,turn,ds.name,"现在几点")["state"],"done")
             after=datetime.now(timezone.utc)
             self.assertEqual(log,["Qwen","DeepSeek"])
-            data=json.loads(ds.requests[-1][-2]["content"].split("\n",1)[1])
+            data=json.loads(cognitive_evidence(ds.requests[-1]).split("\n",1)[1])
             clock=data["lookup"]
             self.assertEqual(clock["source"],"server_clock")
             self.assertEqual(clock["timezone"],"Asia/Shanghai")
@@ -67,7 +68,7 @@ class OnDemandClockTests(unittest.TestCase):
             ace.save_settings(chat.store,owner,"manual","B",False)
             self.assertEqual(chat.send(owner,s,tid(),ds.name,"UTC时间")["state"],"done")
             self.assertEqual(log,["Qwen","Qwen","DeepSeek"])
-            result=json.loads(json.loads(ds.requests[-1][-2]["content"].split("\n",1)[1])["lookup"])
+            result=json.loads(json.loads(cognitive_evidence(ds.requests[-1]).split("\n",1)[1])["lookup"])
             self.assertEqual(result["timezone"],"UTC")
             self.assertEqual(result["source"],"server_clock")
 
