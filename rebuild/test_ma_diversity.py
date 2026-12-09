@@ -56,6 +56,9 @@ class DiversityTests(unittest.TestCase):
             self.assertLessEqual(len(refs),3)
             self.assertTrue(p["diagnostics"]["review_required"] or p["diagnostics"]["semantic_context_eligible"])
             self.assertNotIn("4:user",refs)
+            # Repeated paraphrases of an unanswered question are one clue,
+            # not independent evidence.
+            self.assertLessEqual(sum(ref in ("1:user","2:user","3:user") for ref in refs),1)
 
 if __name__=="__main__":
     unittest.main()
