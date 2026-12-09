@@ -4,7 +4,7 @@ import tempfile
 import unittest
 import uuid
 from rebuild.chat import Chat,make_app
-from rebuild import cognitive_prompts as cp,observe,longterm,ace
+from rebuild import cognitive_prompts as cp,observe,longterm,ace,cognition
 from rebuild.test_cognition import Sequence
 from synora.store import Conflict
 
@@ -62,8 +62,13 @@ class PromptTests(unittest.TestCase):
             s=chat.create("a"); tid=uuid.uuid4().hex
             self.assertEqual(chat.send("a",s,tid,"DeepSeek","明天天气")["answer"],"明天有雨。")
             with chat.store.transaction(write=False) as db:
-                suffix=ace.call_teaching_prompt(ace.routes(db,"a"))
-            self.assertEqual([x[0]["content"] for x in q.requests],[cp.TASK_PROTOCOL+"\n\n"+x+suffix for x in ("custom-classify","custom-plan","custom-review")])
+                routes={k:{"name":v["name"],"steps":v["steps"]} for k,v in ace.routes(db,"a").items()}
+            self.assertEqual([x[0]["content"] for x in q.requests],[cognition._switch_system()]*3)
+            for request,task in zip(q.requests,("classify","plan","review")):
+                data=json.loads(request[1]["content"])
+                self.assertEqual(list(data)[-1],"task")
+                self.assertEqual(data["task"],task)
+                self.assertEqual(data["task_runtime"],{"ace_routes":routes,"overrides":{task:"custom-"+task},"enabled":["ace_teaching"]})
             snap=observe.snapshot(chat,"a",s,tid)
             records=[x["cognition_prompt"] for x in snap["stages"] if x.get("cognition_prompt")]
             self.assertEqual(len(records),3)
