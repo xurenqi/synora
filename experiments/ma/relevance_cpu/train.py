@@ -7,7 +7,7 @@ DOMAINS=[
 ("水果","橘子 苹果 香蕉 梨 葡萄 桃"),
 ("饮品","绿茶 牛奶 咖啡 豆浆 柠檬茶 乌龙茶"),
 ("乐器","钢琴 小提琴 吉他 长笛 古筝 口琴"),
-("交通工具","自行车 地铁 公交车 火车 电动车 步行"),
+("交通工具","自行车 地铁 公交车 火车 电动车 飞机"),
 ("运动","游泳 跑步 羽毛球 网球 攀岩 篮球"),
 ("颜色","紫色 蓝色 橙色 绿色 粉色 白色"),
 ("动物","猫 狗 兔子 仓鼠 鹦鹉 金鱼"),
@@ -23,7 +23,7 @@ DOMAINS=[
 ("树木","银杏 松树 柳树 枫树 柏树 榕树"),
 ("季节","春天 夏天 秋天 冬天 初秋 深冬"),
 ("海产品","海虾 螃蟹 扇贝 鳕鱼 鱿鱼 牡蛎"),
-("绘画工具","水彩笔 油画棒 彩铅 马克笔 毛笔 炭笔")]
+("绘画工具","水彩笔 油画棒 彩铅 马克笔 排刷 炭笔")]
 SPLITS={"train":range(0,12),"dev":range(12,16),"test":range(16,20)}
 def generate(split,n,seed):
     rng=random.Random(seed)
@@ -31,26 +31,30 @@ def generate(split,n,seed):
     for i in range(n):
         k=ids[i%len(ids)]
         cat,items=DOMAINS[k]; a,b,c,d,e,f=rng.sample(items.split(),6)
-        outsider=rng.choice(DOMAINS[(k+1)%len(DOMAINS)][1].split())
+        outsider=rng.choice(DOMAINS[rng.choice([j for j in ids if j!=k])][1].split())
         subj,other=rng.choice([("我","朋友"),("朋友","我"),("我","我姐"),("我姐","我")])
         negative=(i//len(ids))%2==1; past=(i//(2*len(ids)))%2==1
         rel="不喜欢" if negative else "喜欢"; anti="喜欢" if negative else "不喜欢"
         when="以前" if past else "现在"; opposite="现在" if past else "以前"
         if split=="train":
-            q=f"{subj}{when}{rel}哪种{cat}？"
-            good=f"{subj}{when}{rel}{a}。"
+            q=rng.choice([f"{subj}{when}{rel}哪种{cat}？",f"哪种{cat}是{subj}{when}{rel}的？"])
+            def statement(who,t,neg,obj):
+                r="不喜欢" if neg else "喜欢"
+                return rng.choice([f"{who}{t}{r}{obj}。",f"{obj}是{who}{t}{r}的。"])
         elif split=="dev":
             q=f"还记得{subj}{when}对哪种{cat}{'没好感' if negative else '有好感'}吗？"
-            good=f"{subj}{when}{'对'+a+'没什么好感' if negative else '对'+a+'挺有好感'}。"
+            def statement(who,t,neg,obj):
+                return f"{who}{t}对{obj}{'没什么好感' if neg else '挺有好感'}。"
         else:
             q=f"说到{cat}，{subj}{when}{'不太中意' if negative else '比较中意'}哪一个来着？"
-            good=f"{subj}{when}{'不太待见' if negative else '最中意'}{a}。"
-        candidates=[(good,1,"answer"),
-          (f"{other}{when}{rel}{a}。",0,"subject"),
-          (f"{subj}{when}{anti}{b}。",0,"polarity"),
-          (f"{subj}{opposite}{rel}{c}。",0,"time"),
+            def statement(who,t,neg,obj):
+                return f"{who}{t}{'不太待见' if neg else '最中意'}{obj}。"
+        candidates=[(statement(subj,when,negative,a),1,"answer"),
+          (statement(other,when,negative,a),0,"subject"),
+          (statement(subj,when,not negative,b),0,"polarity"),
+          (statement(subj,opposite,negative,c),0,"time"),
           (f"{subj}昨天见过{d}。",0,"relation"),
-          (f"{subj}{when}{rel}{outsider}。",0,"category"),
+          (statement(subj,when,negative,outsider),0,"category"),
           (f"{cat}有很多种，比如{e}和{f}。",0,"topic")]
         # Some questions have no sufficient answer. Do not invent a positive.
         if i%5==0:candidates=candidates[1:]
