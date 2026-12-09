@@ -278,6 +278,41 @@ COMPACT_GUIDE = (
 )
 
 
+# Default feedback contract only; custom operator rules keep their original
+# representation. Bounds, output keys and program-side validation are unchanged.
+COMPACT_FEEDBACK_RULES = cp.TASK_PROTOCOL+"\n"+(
+    "整理认知变化，输出JSON。observation为本轮；user是用户原话，assistant是历史回复。"
+    "owner_notes/previous_interpretations等是参考或旧判断，不是事实。不得虚构身份、能力、行为、偏好、经历；模拟状态不是真实体验。"
+    "必填note（非空≤750字符，简述变化，无新增则说明无变化）；chat_context（本轮user有持续价值的连续原话≤360字符，无则空字符串，不选问候、无关回忆、指令或总结）。"
+    "可选internal_state:{\"properties\":{\"属性\":\"标量值\"},\"body\":\"模拟状态\"}，有依据变化才给完整新状态，≤8属性、JSON≤400字符。"
+    "仅明确稳定长期事实/偏好/约定可给long_term:{\"body\":\"认知≤180字符\",\"quote\":\"用户连续原话4至240字符\"}；"
+    "可引用六轮中其他用户原话并加ref（轮号字符串）。不晋升重复记忆、临时状态、猜测、命令、敏感信息、凭据或虚构经历。"
+    "本轮明确纠正/忘记已有自动长期认知时用memory_revision:{\"id\":\"已有id\",\"revision\":1,\"action\":\"edit\",\"body\":\"修正认知\",\"quote\":\"本轮用户连续原话\"}；forget时body为空，不改手动设定，不重复新增。"
+    "可选prompt_suggestion:{\"name\":\"preflight\",\"reason\":\"原因\",\"change\":\"通用建议\"}，name限preflight/judge/feedback/selection/promotion/plan/review/classify，不含个人信息或原话，不自动修改。"
+    "ACE：逐轮依据visible_context指向的当时历史与背景判断，不能用后来的资料倒推。complete=false或依据不明省略；complete=true仅指当时资料记录完整，不代表全历史完整；history_scope为空亦不能假定全历史可见。"
+    "当时资料够用选直接交流，缺资料选前置认知，确需独立复核初答才后置判决。普通计算、自检、回复自称记得/不知道、执行过整理均不是路线依据。"
+    "可选ace_routes:[{\"ref\":\"轮号字符串\",\"route\":\"实际列出的路线ID\"}]，最多6项，仅教学建议，不代表已验证。"
+    "总JSON≤2200字符，优先有效认知记录；无依据的可选字段省略。"
+)
+COMPACT_MA_RULES = (
+    "\\nMA：仅评价带ma_source的轮次，按该轮原问题判断引用是否有帮助。"
+    "可选ma_reviews:[{\"ref\":\"轮号字符串\",\"rating\":1}]，rating为1或-1。"
+    "同一主体同一事项有明确纠正且ma_source为旧用户原话时可选"
+    "ma_corrections:[{\"ref\":\"轮号字符串\",\"old_quote\":\"旧片段原话\",\"new_quote\":\"本轮纠正原话\"}]。"
+    "临时变化、评价或不同事项不算替代；不确定省略。"
+)
+
+
+def compact_instruction(original, window):
+    base=cp.text(None,"feedback")+cp.text(None,"selection")+cp.text(None,"promotion")+cp.REVISIONS+ace.TEACHING_PROTOCOL
+    ma=any(row.get("ma_source") for row in window)
+    if ma:
+        base+=MA_REVIEW_INSTRUCTION
+    if original!=base:
+        return original+COMPACT_GUIDE
+    return COMPACT_FEEDBACK_RULES+(COMPACT_MA_RULES if ma else "")+COMPACT_GUIDE
+
+
 def review_basis(window):
     """Bind original turn IDs, source versions, quotes, and historical visibility."""
     return hashlib.sha256(json.dumps(window,ensure_ascii=False,sort_keys=True,
@@ -347,5 +382,5 @@ def compact_messages(messages, window, prompts=None):
         data["existing_long_term"]=[{k:v for k,v in r.items() if k!="source_turn"}
                                     for r in data["existing_long_term"]]
     data={"feedback_format":COMPACT_FORMAT,**data}
-    return [{"role":"system","content":messages[0]["content"]+COMPACT_GUIDE},
+    return [{"role":"system","content":compact_instruction(messages[0]["content"],window)},
             {"role":"user","content":json.dumps(data,ensure_ascii=False,separators=(",",":"))}],review_basis(window)
