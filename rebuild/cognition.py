@@ -728,7 +728,7 @@ def _switch_base(prompts, task):
 # Independent task prompts: do not send other CASEs to the model. Keep the
 # old prompt builders as the reference for managed overrides/non-Qwen calls.
 COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
-    "判断资料，不作答。recent_context历史/设定；auxiliary_context辅助资料；known_context额外。"
+    "只判断资料。recent_context历史/设定；auxiliary_context辅助；known_context额外。"
     "history_scope不完整：可见首条非全会话首条；未见不等于未发生。"
     "旧提问非答案，助手自述非事实；排除本轮，核对人/时/版本。"
     "够用输出{\"context\":\"\",\"need\":\"\",\"evidence\":[]}。"
