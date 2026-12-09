@@ -33,7 +33,7 @@ def recall_cue(query):
 
 
 def answer_like(c):
-    return (c["id"].endswith(":user") and not any(c[k] for k in
+    return (c["id"].endswith(":user") and not recall_cue(c["text"]) and not any(c[k] for k in
             ("cand_is_question","is_ack","subj_mismatch","slot_miss","scalar_unmet")))
 
 
@@ -55,7 +55,7 @@ def diverse_leads(ranked, vectors, primary, reserved=()):
     used={primary["id"],*reserved}
     normalized=lambda c: re.sub(r"[\s。，！？、；：,.!?;:]+","",c["text"]).casefold()
     # Do not compare reserved correction pairs away; they are added by caller.
-    floor=max(0.35,max(relevance(c) for c in ranked)-0.22)
+    floor=max(0.35,max(relevance(c) for c in ranked)-0.26)
     top=max(c["joint_score"] for c in ranked) or 1.0
     pool=[c for c in ranked if c["id"] not in used and relevance(c)>=floor]
     while pool and len(chosen)+len(reserved)<_MAX_CANDIDATES:
@@ -255,10 +255,10 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
     original_top = ranked[0]["id"] if ranked else None
     ranked = [c for c in ranked if c["id"] in by_id and c["id"] not in visible_refs
               and ma_learning.safe(c["text"])]
-    if ranked and not literal and (report["recall_cue"] or not answer_like(ranked[0])):
+    if ranked and not literal and report["recall_cue"]:
         # Preserve the trained ranking except where a comparably related
         # original statement can supply evidence instead of a historical question.
-        floor=max(0.35,max(relevance(c) for c in ranked)-0.18)
+        floor=max(0.35,max(relevance(c) for c in ranked)-0.26)
         if not answer_like(ranked[0]):
             fact=next((c for c in ranked if answer_like(c) and relevance(c)>=floor),None)
             if fact is not None:
@@ -268,6 +268,7 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
     if ranked and ranked[0]["id"] != original_top:
         accepted = False
         report["gate_accepted"] = False
+        report["gate_probability_basis"] = "before_evidence_rerank"
     if ranked:
         c = ranked[0]
         ref = c["id"]
@@ -291,7 +292,7 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         # Relevance is not sufficiency. Permit a bounded historical excerpt
         # on an existing A route only, without upgrading B/C to A.
         report["semantic_context_eligible"] = bool(
-            accepted and not literal and role == "user"
+            accepted and not literal and answer_like(c)
             and not any(c[k] for k in ("cand_is_question", "is_ack",
                 "subj_mismatch", "q_curr", "rel_t", "slot_miss", "scalar_unmet"))
             and -2 not in ratings
