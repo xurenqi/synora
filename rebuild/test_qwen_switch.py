@@ -69,6 +69,30 @@ class SwitchTests(unittest.TestCase):
         data["recent_context"]=[prefix,custom_l1,*history]
         self.assertEqual(cognition._preflight_projection(data)["recent_context"][1],custom_l1)
 
+    def test_preflight_deduplicates_only_exact_visible_memories(self):
+        from rebuild import layers, longterm
+        import copy
+        prefix={"role":"system","content":"基础设定\n\n"+layers.COGNITION_PROTOCOL}
+        durable=[{"id":"a"*32,"body":"用户偏好橘子","revision":2,"source_turn":"b"*32}]
+        selected={"body":"我喜欢猫","created":123,"source":"fixture"}
+        known={"long_term":durable,"selected":selected,"reference_notes":"独立参考资料",
+               "history_scope":{"visible_turns":1,"complete_history":False}}
+        visible=[longterm.message(durable),layers.selection_message(selected),
+                 {"role":"user","content":"你好"},{"role":"assistant","content":"你好"}]
+        data={"recent_context":[prefix,*visible],"known_context":known,"user_message":"还记得吗"}
+        original=copy.deepcopy(data)
+        result=cognition._preflight_projection(data)
+        self.assertEqual(data,original)
+        self.assertEqual(result["recent_context"][1:],visible)
+        self.assertNotIn("long_term",result["known_context"])
+        self.assertNotIn("selected",result["known_context"])
+        self.assertEqual(result["known_context"]["reference_notes"],"独立参考资料")
+        self.assertLess(len(json.dumps(result,ensure_ascii=False)),len(json.dumps(data,ensure_ascii=False)))
+        data["recent_context"]=[prefix,*visible[2:]]
+        self.assertEqual(cognition._preflight_projection(data)["known_context"],known)
+        data["recent_context"]=[prefix,longterm.message([{**durable[0],"body":"用户偏好苹果"}]),*visible[2:]]
+        self.assertEqual(cognition._preflight_projection(data)["known_context"],known)
+
     def test_active_override_and_permission_suffix_preserved(self):
         prompts={"preflight":{"body":"管理员自定义规则"},
                  "review":{"body":"不应发送的其他任务自定义内容"}}
