@@ -54,8 +54,8 @@ class SwitchTests(unittest.TestCase):
             result=cognition._preflight_projection(data)
             self.assertEqual(data,before)
             self.assertEqual(result["recent_context"][0]["content"],"交流模型基础设定：自定义身份与关系")
-            self.assertEqual(result["recent_context"][1]["content"],"我的身份背景：\nL1\n"+layers.DEFAULT_L1.split("\n\n",1)[0])
-            self.assertEqual(result["recent_context"][2:],[custom,*history])
+            self.assertEqual(result["recent_context"][1:],[custom,*history])
+            self.assertNotIn(style,result["recent_context"])
             self.assertEqual(result["known_context"],{k:known[k] for k in ("history_scope","ma_candidates","ma_lookup_available")})
             self.assertEqual(result["user_message"],data["user_message"])
             self.assertLess(len(json.dumps(result,ensure_ascii=False)),len(json.dumps(data,ensure_ascii=False)))
@@ -68,6 +68,10 @@ class SwitchTests(unittest.TestCase):
         custom_l1={"role":"system","content":"我的身份背景：\nL1\n我与网友共同维护项目。"}
         data["recent_context"]=[prefix,custom_l1,*history]
         self.assertEqual(cognition._preflight_projection(data)["recent_context"][1],custom_l1)
+        mixed={"role":"system","content":"我的身份背景：\nL1\n我与网友共同维护项目。\n\n"+layers.DEFAULT_L1}
+        data["recent_context"]=[prefix,mixed,*history]
+        self.assertEqual(cognition._preflight_projection(data)["recent_context"][1],custom_l1)
+        self.assertIn(mixed,data["recent_context"])
 
     def test_preflight_deduplicates_only_exact_visible_memories(self):
         from rebuild import layers, longterm
