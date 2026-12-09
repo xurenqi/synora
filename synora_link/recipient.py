@@ -43,7 +43,8 @@ class JSONClient:
     def call(self,path,data=None,*,timeout=15):
         if not path.startswith("/") or path.startswith("//"):
             raise ValueError("invalid relative path")
-        headers={"Accept":"application/json","Origin":self.origin}
+        headers={"Accept":"application/json","Origin":self.origin,
+                 "User-Agent":"Synora-Link/1.0 (+https://link.clemio.top)"}
         if self.bearer:headers["Authorization"]="Bearer "+self.bearer
         raw=None
         if data is not None:
