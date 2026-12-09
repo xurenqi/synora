@@ -120,9 +120,15 @@ class CorrectionRecoveryTests(unittest.TestCase):
         packet=self.compact_receipt({"1"})
         self.assertEqual(packet["context"]["data"]["feedback_format"],feedback.SELECTIVE_FORMAT)
         self.db.execute("INSERT INTO rebuild_ace_labels VALUES('owner','unused2')")
+        result=json.loads(self.db.execute("SELECT result FROM model_calls").fetchone()[0])
+        note=json.loads(result["text"])
+        note["ace_routes"]=[{"ref":"1","route":"A"},{"ref":"3","route":"A"},{"ref":[],"route":"A"}]
+        result["text"]=json.dumps(note)
+        self.db.execute("UPDATE model_calls SET result=?",(json.dumps(result),))
         self.assertEqual(self.apply(),"applied")
         self.assertEqual(len(self.links()["old:user"]),1)
         self.teach.assert_called_once()
+        self.assertEqual(self.teach.call_args.args[4],[{"ref":"3","route":"A"}])
 
     def test_selective_recovery_rejects_missing_original_label(self):
         self.db.execute("CREATE TABLE rebuild_ace_labels(owner TEXT,turn TEXT)")
