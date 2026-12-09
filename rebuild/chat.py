@@ -47,6 +47,8 @@ class Chat:
         self.ma_archive = ma_archive is True
         self.ma_available = ma_available is True
         self._maintenance_slot = threading.BoundedSemaphore(1)
+        self._ma_warm_slot = threading.BoundedSemaphore(1)
+        self._ma_warm_last = (None, 0.0)
         self.cognitive_tools = dict(cognitive_tools or {})
         self.runtime = Runtime(self.store)
         for provider in providers:
@@ -296,9 +298,12 @@ class Chat:
             with self.store.transaction() as db:
                 if not new_session or db.execute("SELECT 1 FROM rebuild_sessions WHERE id=?",(session,)).fetchone():
                     self._recover_pending(db,owner,session)
-            return self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session,guest=guest)
+            result=self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session,guest=guest)
         finally:
             lock.release()
+        if result.get("state")=="done":
+            self.prepare_next(owner,guest=guest,after_turn=True)
+        return result
 
     def reflect(self, owner, session, turn_id, provider, *, runtime=None, selector=None, prompts=None):
         runtime=runtime or self.runtime
@@ -423,6 +428,7 @@ class Chat:
             raise ValueError("invalid web permission")
         web_allowed=web_allowed and WEB_TOOL in self.cognitive_tools
         requested_at=time.time()
+        prepare_started=time.perf_counter()
         if reply_to is not None and (not isinstance(reply_to,dict) or set(reply_to)!={"turn","role"}
             or not isinstance(reply_to.get("turn"),str) or not ID.fullmatch(reply_to["turn"])
             or reply_to.get("role") not in ("user","ai")):
@@ -576,9 +582,15 @@ class Chat:
                 unified = ma_unified.configured() and not task_blocked and dispatch.get("kind") in ("direct","preflight","postjudge")
                 if unified:
                     visible_ids = evidence["layer_view"]["history_turns"]
+                    ma_started=time.perf_counter()
                     with self.store.transaction(write=ma_archive_enabled) as db:
                         snapshot = ma_unified.prepare(db,owner,request_id,prompt,sampled_at,visible_ids,ma_archive_enabled)
+                    snapshot_finished=time.perf_counter()
                     proposal = ma_unified.propose(snapshot,owner,request_id,prompt,dispatch,sampled_at,visible_ids)
+                    proposal["diagnostics"].update(
+                        context_prepare_ms=round((ma_started-prepare_started)*1000,2),
+                        ma_snapshot_ms=round((snapshot_finished-ma_started)*1000,2),
+                        ma_propose_ms=round((time.perf_counter()-snapshot_finished)*1000,2))
                 effective_dispatch, effective_messages = dispatch, messages
                 with self.store.transaction(write=ma_persist or bool(unified and ma_consume)) as db:
                     if unified and ma_consume:
@@ -699,6 +711,40 @@ class Chat:
             self._completion(db,owner,event,"done")
         # No model dispatch, reflection, ACE learning or deferred maintenance.
         return {"state":"done","answer":answer}
+
+    def prepare_next(self, owner, *, guest=False, after_turn=False):
+        """Bounded idle preparation on authenticated page load or completed turn."""
+        if not self.defer_maintenance or not self.independent_environment:
+            return False
+        if not (self.ma_available or self.ma_shadow or self.ma_consume):
+            return False
+        from . import ma_unified, ma_settings
+        if not ma_unified.configured() or not self._ma_warm_slot.acquire(blocking=False):
+            return False
+        # This is per worker, not a global queue. Repeated UI refreshes cannot
+        # start unlimited work; each completed turn may refresh the live set.
+        now=time.monotonic()
+        last_owner,last_at=self._ma_warm_last
+        if not after_turn and last_owner==owner and now-last_at<10:
+            self._ma_warm_slot.release()
+            return False
+        def work():
+            try:
+                flags=ma_settings.flags(self,owner,guest=guest)
+                if flags[0] or flags[1]:
+                    ma_unified.warm_history(self.store,owner)
+            except Exception as exc:
+                logging.getLogger(__name__).warning("MA prewarm skipped: %s",type(exc).__name__)
+            finally:
+                self._ma_warm_slot.release()
+        try:
+            self._ma_warm_last=(owner,now)
+            threading.Thread(target=work,name="synora-ma-prewarm",daemon=True).start()
+        except Exception as exc:
+            self._ma_warm_slot.release()
+            logging.getLogger(__name__).warning("MA prewarm startup skipped: %s",type(exc).__name__)
+            return False
+        return True
 
     def _schedule_maintenance(self,owner,session,turn,provider,prompt,event,evidence,runtime,selector,prompts,had_demand):
         def work():
@@ -828,7 +874,9 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 from . import ma_settings
                 if settings is not None:
                     chat.configure(settings.providers())
-                return response("200 OK",{**chat.session_lists(owner),"providers":list(chat.runtime.providers) if admin else [name for name in chat.runtime.providers if name=="DeepSeek"],"web_available":"public_web_search" in chat.cognitive_tools,
+                sessions=chat.session_lists(owner)
+                chat.prepare_next(owner,guest=not admin)
+                return response("200 OK",{**sessions,"providers":list(chat.runtime.providers) if admin else [name for name in chat.runtime.providers if name=="DeepSeek"],"web_available":"public_web_search" in chat.cognitive_tools,
                     **({"ma_available":ma_settings.available(chat)} if admin else {"ma_active":ma_settings.flags(chat,owner,guest=True)[1]})})
             if method=="GET" and path.startswith("/api/progress/"):
                 parts=path.split("/")
@@ -844,7 +892,9 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     raise ValueError("invalid observation reference")
                 return response("200 OK",observe.snapshot(chat,owner,parts[3],parts[4]))
             if method=="GET" and path.startswith("/api/history/"):
-                return response("200 OK",chat.history(owner,path.rsplit("/",1)[-1]))
+                history=chat.history(owner,path.rsplit("/",1)[-1])
+                chat.prepare_next(owner,guest=not admin)
+                return response("200 OK",history)
             if method=="POST":
                 if env.get("HTTP_ORIGIN")!=origin:
                     return response("403 Forbidden",{"error":"invalid origin"})
