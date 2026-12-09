@@ -113,6 +113,34 @@ class BGESmallZhEmbedder:
         self._history_allowed = allowed
         self._history_vectors = {k:v for k,v in self._history_vectors.items() if k in allowed}
 
+    def warm_history_batch(self, rows, limit=8):
+        """Pre-encode only current history documents, never a speculative query.
+
+        Caller holds the same lock as normal retrieval and has called
+        begin_history. Newest documents first; stop after a small batch.
+        Parent combinations exactly match retrieval.signals.
+        """
+        by_id = {r["id"]: r for r in rows}
+        missing = []
+        seen = set()
+        for row in reversed(rows[-256:]):
+            text = row["text"]
+            parent = by_id.get(row["parent"])
+            for body in (text, parent["text"] + " " + text if parent else text):
+                key = self._history_key(body)
+                if (key in seen or key not in self._history_allowed
+                        or key in self._history_vectors):
+                    continue
+                seen.add(key)
+                missing.append(body)
+                if len(missing) >= limit:
+                    break
+            if len(missing) >= limit:
+                break
+        if missing:
+            self.encode(missing, is_query=False, batch_size=limit)
+        return len(missing)
+
     def end_history(self):
         self._mem_cache.clear()
         self._history_allowed.clear()
