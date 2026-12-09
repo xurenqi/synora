@@ -1,4 +1,5 @@
 import json
+from rebuild.test_ace_dispatch import cognitive_evidence
 import tempfile
 import unittest
 from rebuild.chat import Chat
@@ -58,7 +59,7 @@ class HistorySearchV2Tests(unittest.TestCase):
             self.assertEqual(log,["DeepSeek"]*3+["Qwen","Qwen","DeepSeek"])
             prior=json.loads(q.requests[1][-1]["content"])["observed_history"]
             self.assertEqual([m["turn_number"] for m in prior[0]["result"]["matches"]],[1,3])
-            result=json.loads(ds.requests[-1][-2]["content"].split("\n",1)[1])
+            result=json.loads(cognitive_evidence(ds.requests[-1]).split("\n",1)[1])
             self.assertEqual([m["turn_number"] for m in result["additional_lookups"][0]["result"]["matches"]],[2,3])
             self.assertEqual(result["followup_status"],"complete")
             snap=observe.snapshot(chat,owner,s,t)
@@ -75,7 +76,7 @@ class HistorySearchV2Tests(unittest.TestCase):
             chat=Chat(root,[ds,q],independent_environment=True);s=chat.create("a")
             ace.save_settings(chat.store,"a","manual","A",False);chat.send("a",s,tid(),ds.name,"b站")
             ace.save_settings(chat.store,"a","manual","B",False);chat.send("a",s,tid(),ds.name,"查之前的b站")
-            result=json.loads(ds.requests[-1][-2]["content"].split("\n",1)[1])
+            result=json.loads(cognitive_evidence(ds.requests[-1]).split("\n",1)[1])
             self.assertEqual(result["followup_status"],"duplicate_stopped")
             self.assertEqual(result["lookup"]["matched_turns"],1)
             self.assertEqual(result["additional_lookups"],[])
