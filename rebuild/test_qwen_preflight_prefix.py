@@ -68,9 +68,8 @@ class PreflightPrefixTests(unittest.TestCase):
         result,log,ds,q,snap=test_ace_dispatch.DispatchTests().run_route("B",["正常回复。"],
             ['{"context":"","need":"","evidence":[]}'])
         self.assertEqual(log,["cognition-model","dialogue-model"])
-        self.assertEqual(q[0][0]["content"],cognition.COMPACT_PREFLIGHT+cognition.COMPACT_ACE)
-        self.assertIn("仅有明确新增价值才选1条",q[0][0]["content"])
-        self.assertIn("完整source及连续原话",q[0][0]["content"])
+        # run_route deliberately uses a non-Qwen selector; retain its full rules.
+        self.assertIn(cognition.MA_EVIDENCE_INSTRUCTION,q[0][0]["content"])
         self.assertIn("ACE教学",q[0][0]["content"])
         self.assertLess(q[0][0]["content"].index("known_context.ma_candidates"),q[0][0]["content"].index("ACE教学"))
         self.assertNotIn("公开联网已获",q[0][0]["content"])
