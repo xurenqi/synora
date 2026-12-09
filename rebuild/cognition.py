@@ -832,6 +832,47 @@ def _restore_preflight_sources(original,sent,response):
     return response
 
 
+def _preflight_auxiliary(data,known):
+    """Default preflight needs facts, not a repeated prior interpretation.
+
+    DS still receives its original note. Later planning/judging keeps the
+    original auxiliary context. Prefer compact evidence in known_context
+    over an exactly equivalent generated auxiliary message.
+    """
+    from . import layers, ace_memory_tasks as mt, longterm
+    rows=data.get("auxiliary_context")
+    if not isinstance(rows,list):
+        return rows,set()
+    preferred=set()
+    compact=_compact_preflight_metadata(known)
+    equivalent={}
+    durable=known.get("long_term")
+    if isinstance(durable,list) and durable and compact.get("long_term")!=durable:
+        original=longterm.message(durable)["content"]
+        if mt.isolate(original)[0]==original:
+            equivalent["long_term_memory"]=("long_term",original)
+    selected=known.get("selected")
+    if isinstance(selected,dict) and compact.get("selected")!=selected:
+        original=layers.selection_message(selected)["content"]
+        if mt.isolate(original)[0]==original:
+            equivalent["historical_user_quote"]=("selected",original)
+    kept=[]
+    for row in rows:
+        if not isinstance(row,dict) or set(row)!={"source","content"} or not isinstance(row["source"],str) or not isinstance(row["content"],str):
+            kept.append(row)
+            continue
+        source=row["source"]
+        if source=="previous_cognition":
+            # This is an interpretation, not independently verifiable evidence.
+            continue
+        match=equivalent.get(source)
+        if match and row["content"]==match[1]:
+            preferred.add(match[0])
+            continue
+        kept.append(row)
+    return kept,preferred
+
+
 def _preflight_projection(data):
     """Keep evidence, not the dialogue model's output/write protocol.
 
@@ -863,7 +904,9 @@ def _preflight_projection(data):
     visible_messages=[item for item in recent[1:] if isinstance(item,dict)]
     visible_contents={item.get("content") for item in visible_messages
                       if item.get("role")=="user" and isinstance(item.get("content"),str)}
-    visible_contents.update(m["content"] for m in data.get("auxiliary_context",[]) if isinstance(m,dict) and isinstance(m.get("content"),str))
+    auxiliary,preferred=_preflight_auxiliary(data,known)
+    if isinstance(auxiliary,list):
+        visible_contents.update(m["content"] for m in auxiliary if isinstance(m,dict) and isinstance(m.get("content"),str))
     duplicates=set()
     # Retain the visible copy; only remove the second copy in known_context.
     # Exact matching avoids collapsing similar but independently sourced facts.
@@ -907,6 +950,10 @@ def _preflight_projection(data):
                 continue
         projected.append(item)
     out={**data,"recent_context":projected}
+    if isinstance(auxiliary,list):
+        if auxiliary:out["auxiliary_context"]=auxiliary
+        else:out.pop("auxiliary_context",None)
+    duplicates.difference_update(preferred)
     known=data.get("known_context")
     if isinstance(known,dict):
         optional={"reference_notes","long_term","selected","recall","ma_candidates"}
