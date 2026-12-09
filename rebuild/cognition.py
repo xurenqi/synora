@@ -694,25 +694,22 @@ def _switch_base(prompts, task):
 # Independent task prompts: do not send other CASEs to the model. Keep the
 # old prompt builders as the reference for managed overrides/non-Qwen calls.
 COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
-    "预检：判断原上下文是否够用，不回答问题。recent_context为已见资料，known_context为额外资料；"
-    "history_scope不完整时不能把可见第一条说成全会话第一条，不能因未见而断言未发生。"
-    "旧提问本身不能证明答案，助手自述不是事实；排除当前提问，核对人物、时间与版本。"
-    "足够或无新增价值输出{\"context\":\"\",\"need\":\"\",\"evidence\":[]}。"
-    "缺失原文可用evidence:[{\"source\":\"来源\",\"quote\":\"连续原文\"}]，最多3条，source为reference_notes/long_term/selected。"
-    "known_context.ma_candidates为待核实旧对话，tentative不确定；仅有明确新增价值才选1条，使用完整source及连续原话；"
-    "优先用户陈述，其他查询时不选MA。"
-    "跨会话事实缺依据且ma_lookup_available=true时用ma_lookup:{\"query\":\"保留人物对象时间的完整语义线索\"}，不猜答案；"
-    "不可用则need请求memory_search。新会话为空不代表没记忆。"
-    "本会话查首尾或字面原话用history_lookup:{\"order\":\"oldest\",\"role\":\"user\",\"query\":\"\"}；order可为latest，role可为assistant/either，query为空或1至100字符关键词。"
-    "需根据首次结果继续时加continue_lookup:true。复杂检索在need说明。"
-    "查真实时间用time_lookup:{}或{\"timezone\":\"Asia/Tokyo\"}，默认Asia/Shanghai，不用历史推测时间。"
-    "每次只选一个必要查询；直接查询时need/context为空、evidence=[]；其他查询need≤600字符，交规划处理。"
-    "未选工具省略，普通交流不查，不预断结果。"
+    "预检：判断上下文够不够，不回答问题。recent_context为已见资料，known_context为额外资料。"
+    "history_scope不完整时不能把可见第一条说成全会话第一条；未见不等于未发生。"
+    "旧提问本身不能证明答案，助手自述不是事实；排除当前提问，核对人物、时间、版本。"
+    "够用输出{\"context\":\"\",\"need\":\"\",\"evidence\":[]}。"
+    "缺失原文用evidence:[{\"source\":\"来源\",\"quote\":\"连续原文\"}]，最多3条，source为reference_notes/long_term/selected。"
+    "known_context.ma_candidates为待核实旧对话，tentative不确定；仅有明确新增价值才选1条，使用完整source及连续原话；优先用户陈述。"
+    "跨会话事实缺依据且ma_lookup_available=true时用ma_lookup:{\"query\":\"完整语义线索\"}，保留人物对象时间，不猜答案；不可用则need请求memory_search。新会话为空不等于无记忆。"
+    "本会话查首尾/原话用history_lookup:{\"order\":\"oldest\",\"role\":\"user\",\"query\":\"\"}；order可为latest，role可为assistant/either，query为空或1至100字符关键词。"
+    "需连续查询加continue_lookup:true；高级检索交need。"
+    "真实时间用time_lookup:{}或{\"timezone\":\"Asia/Tokyo\"}，默认Asia/Shanghai，不用历史推测。"
+    "只选一个必要查询；直接查询时need/context为空、evidence=[]；其他查询need≤600字符交规划。未选工具省略，普通交流不查。"
 )
 COMPACT_ACE=(
-    "\nACE教学：若task_runtime.ace_routes存在，可额外输出ace_route（实际路线ID）。"
+    "\nACE教学：若task_runtime.ace_routes存在，可输出ace_route（实际路线ID）。"
     "原上下文足够选直接交流，缺资料选前置认知，确需独立复核才后置判决；"
-    "不以新增检索资料、普通计算、自检或自称记得/不知道倒推。仅教学建议，不确定省略，不改变原判断。"
+    "不以新增资料、普通计算、自检或自称记得/不知道倒推。不确定省略，不改变原判断。"
 )
 COMPACT_WEB=(
     "\n联网仅按程序提供的task_runtime权限：web_search存在时可用web_lookup:"
