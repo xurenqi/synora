@@ -45,12 +45,26 @@ def apply_completed(db, store, owner, session, event, provider):
         return finish("changed_window")
     ma_learning.review_sources(db,owner,window)
     dialogue = [{k:v for k,v in r.items() if k not in ("turn","_context_pool")} for r in window]
-    if data.get("feedback_format")==feedback.COMPACT_FORMAT:
+    skip_refs=set()
+    if data.get("feedback_format") in (feedback.COMPACT_FORMAT,feedback.SELECTIVE_FORMAT):
         # Compact aliases are not source IDs. Bind the full uncompressed
         # original window and validate the actual model-facing projection.
         if snapshot.get("review_basis")!=feedback.review_basis(window):
             return finish("changed_window")
-        compact_dialogue,compact_pool=feedback.compact_teaching(window)
+        if data.get("feedback_format")==feedback.SELECTIVE_FORMAT:
+            actual=data.get("recent_dialogue")
+            if not isinstance(actual,list) or any(not isinstance(r,dict) for r in actual):
+                return finish("changed_window")
+            skip_refs={r.get("ref") for r in actual
+                       if r.get("visible_context")=={"complete":False,"ace_review":"already_labeled"}
+                       and isinstance(r.get("ref"),str)}
+            if not skip_refs or skip_refs!=feedback.eligible_ace_skips(window,skip_refs):
+                return finish("changed_window")
+            # Confirm those labels still exist; new labels since the call do
+            # not change the original projection or MA source receipt.
+            if not skip_refs.issubset(feedback.labeled_ace_refs(db,owner,window)):
+                return finish("changed_window")
+        compact_dialogue,compact_pool=feedback.compact_teaching(window,skip_refs)
         if compact_dialogue!=data.get("recent_dialogue") or compact_pool!=data.get("context_pool"):
             return finish("changed_window")
     elif ("feedback_format" in data or dialogue!=data.get("recent_dialogue")
@@ -64,7 +78,10 @@ def apply_completed(db, store, owner, session, event, provider):
     ma_supersedes.apply_review(db,owner,window,n.get("ma_corrections"))
     # Independent route labels require the exact route revision used by the teacher.
     if current==data.get("ace_routes"):
-        ace.teach(db,owner,event,window,n.get("ace_routes"),routes)
+        proposals=n.get("ace_routes")
+        if skip_refs and isinstance(proposals,list):
+            proposals=[p for p in proposals if not isinstance(p,dict) or p.get("ref") not in skip_refs]
+        ace.teach(db,owner,event,window,proposals,routes)
         return finish("applied")
     return finish("ma_applied_route_changed")
 
