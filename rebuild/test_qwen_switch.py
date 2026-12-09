@@ -89,9 +89,10 @@ class SwitchTests(unittest.TestCase):
         self.assertEqual(result["known_context"]["reference_notes"],"独立参考资料")
         self.assertLess(len(json.dumps(result,ensure_ascii=False)),len(json.dumps(data,ensure_ascii=False)))
         data["recent_context"]=[prefix,*visible[2:]]
-        self.assertEqual(cognition._preflight_projection(data)["known_context"],known)
+        expected={**known,"long_term":[{"body":durable[0]["body"]}]}
+        self.assertEqual(cognition._preflight_projection(data)["known_context"],expected)
         data["recent_context"]=[prefix,longterm.message([{**durable[0],"body":"用户偏好苹果"}]),*visible[2:]]
-        self.assertEqual(cognition._preflight_projection(data)["known_context"],known)
+        self.assertEqual(cognition._preflight_projection(data)["known_context"],expected)
 
     def test_preflight_omits_only_generated_svg_output_hint(self):
         with tempfile.TemporaryDirectory() as root:
