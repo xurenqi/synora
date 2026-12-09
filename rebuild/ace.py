@@ -203,7 +203,7 @@ def teaching_window(db,owner,session,event,selector):
     return result
 
 def teach(db,owner,event,window,proposals,route_snapshot):
-    if not isinstance(proposals,list) or len(proposals)>min(REVIEW_WINDOW,len(window)): return
+    if not isinstance(proposals,list) or len(proposals)>(REVIEW_WINDOW if len(window)>LEGACY_REVIEW_WINDOW else LEGACY_REVIEW_WINDOW): return
     refs={r["ref"]:r["turn"] for r in window if r.get("visible_context",{}).get("complete") is True}
     known=routes(db,owner)
     for p in proposals:
