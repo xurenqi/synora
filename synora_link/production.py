@@ -122,8 +122,18 @@ class Setup:
         # The owner explicitly provides credentials for this dedicated ordinary
         # account through the private setup page. Verify only via native login.
         try:self.chat_factory(CHAT_ORIGIN,CHAT_USER,password).ensure_ready()
-        except (OSError,APIError,ValueError):
-            raise Problem(400,"dedicated account login failed; check the account and password") from None
+        except APIError as exc:
+            if exc.status==401:
+                raise Problem(400,"专用账号登录失败：请核对账号密码") from None
+            if exc.status==403:
+                raise Problem(403,"Synora 拒绝了接收程序的请求；请联系维护者") from None
+            if exc.status==429:
+                raise Problem(429,"登录请求达到限额；请稍后再试") from None
+            raise Problem(503,"Synora 登录或模型服务暂不可用") from None
+        except OSError:
+            raise Problem(503,"无法连接 Synora 登录服务") from None
+        except ValueError:
+            raise Problem(400,"专用账号登录未确认；请核对账号密码") from None
         token=secrets.token_urlsafe(32)
         cfg={"link_origin":"http://127.0.0.1:"+str(self.mailbox_port),"link_token":token,
             "chat_origin":CHAT_ORIGIN,"chat_username":CHAT_USER,"chat_password":password,
