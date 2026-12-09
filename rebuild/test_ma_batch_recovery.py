@@ -98,18 +98,37 @@ class CorrectionRecoveryTests(unittest.TestCase):
         self.assertEqual(len(self.links()["old:user"]),1)
         self.teach.assert_not_called()
 
-    def compact_receipt(self):
+    def compact_receipt(self, skip_refs=()):
         raw=self.db.execute("SELECT seq,payload FROM events WHERE topic='rebuild.cognition.prompt.used'").fetchone()
         packet=json.loads(raw["payload"])
         ctx=packet["context"]
         messages=[{"role":"system","content":"synthetic"},
                   {"role":"user","content":json.dumps(ctx["data"])}]
-        wire,basis=feedback.compact_messages(messages,self.window)
+        if skip_refs:
+            from rebuild import ace, cognitive_prompts as cp
+            messages[0]["content"]=cp.text(None,"feedback")+cp.text(None,"selection")+cp.text(None,"promotion")+cp.REVISIONS+ace.TEACHING_PROTOCOL+feedback.MA_REVIEW_INSTRUCTION
+        wire,basis=feedback.compact_messages(messages,self.window,skip_refs=skip_refs)
         self.assertIsNotNone(basis)
         ctx["data"]=json.loads(wire[1]["content"])
         ctx["review_basis"]=basis
         self.db.execute("UPDATE events SET payload=? WHERE seq=?",(json.dumps(packet),raw["seq"]))
         return packet
+
+    def test_selective_recovery_uses_original_skip_set(self):
+        self.db.execute("CREATE TABLE rebuild_ace_labels(owner TEXT,turn TEXT)")
+        self.db.execute("INSERT INTO rebuild_ace_labels VALUES('owner','unused1')")
+        packet=self.compact_receipt({"1"})
+        self.assertEqual(packet["context"]["data"]["feedback_format"],feedback.SELECTIVE_FORMAT)
+        self.db.execute("INSERT INTO rebuild_ace_labels VALUES('owner','unused2')")
+        self.assertEqual(self.apply(),"applied")
+        self.assertEqual(len(self.links()["old:user"]),1)
+        self.teach.assert_called_once()
+
+    def test_selective_recovery_rejects_missing_original_label(self):
+        self.db.execute("CREATE TABLE rebuild_ace_labels(owner TEXT,turn TEXT)")
+        self.compact_receipt({"1"})
+        self.assertEqual(self.apply(),"changed_window")
+        self.teach.assert_not_called()
 
     def test_compact_recovery_same_contract(self):
         self.compact_receipt()
