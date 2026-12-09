@@ -63,10 +63,17 @@ class ChatClient:
     def __init__(self, origin, username, password, *, client=None):
         self.client=client or JSONClient(origin)
         self.username,self.password=username,password
+        self.next_login=0.0
+        self.ready_until=0.0
 
     def login(self):
+        now=time.monotonic()
+        if now<self.next_login:raise APIError(429)
+        self.next_login=now+60
+        self.ready_until=0.0
         result=self.client.call("/api/account/login",{"username":self.username,"password":self.password})
         if result.get("ok") is not True:raise ValueError("login unconfirmed")
+        self.next_login=0.0
 
     def call(self,path,data=None,*,timeout=15):
         # An explicit 401 means the authenticated endpoint did not run.
@@ -76,6 +83,12 @@ class ChatClient:
             if exc.status!=401:raise
             self.login()
             return self.client.call(path,data,timeout=timeout)
+
+    def ensure_ready(self):
+        if time.monotonic()<self.ready_until:return
+        data=self.call("/api/sessions")
+        if "DeepSeek" not in data.get("providers",[]):raise APIError(503)
+        self.ready_until=time.monotonic()+30
 
     def send(self,mid,session,new,body):
         return self.call("/api/send",{"session":session,"id":mid,"provider":"DeepSeek",
@@ -218,6 +231,7 @@ class Worker:
                 self.deliver(self.journal.get(mid))
             return
         if message["state"] not in ("queued","processing"):return
+        self.chat.ensure_ready()
         claim=self.link.claim(mid,row["claim_key"])
         if claim.get("message",{}).get("state")!="processing":return
         # Same claim may be recovered after a lost receipt only while the local
