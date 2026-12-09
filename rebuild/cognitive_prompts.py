@@ -198,7 +198,7 @@ def context_view(messages,slot):
     if slot=="rebuild-feedback":
         allowed=("observation","owner_notes","previous_interpretations","owner_supplement",
                  "associative_recall_at_observation","inferred_state_at_observation",
-                 "configured_state_at_observation","environment_update","existing_long_term","identity_background","recent_dialogue","ace_routes","context_pool")
+                 "configured_state_at_observation","environment_update","existing_long_term","identity_background","recent_dialogue","ace_routes","context_pool","feedback_format")
     else:
         allowed=("user_message","my_need","recent_context","source","available_information","known_context","history_scope")
     # The owner-only diagnostic projection also exposes server-generated task selection.
