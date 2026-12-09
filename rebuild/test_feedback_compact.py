@@ -7,8 +7,8 @@ from rebuild import feedback, cognitive_prompts as cp
 
 
 class CompactFeedbackTests(unittest.TestCase):
-    def packet(self):
-        ids=[format(i+100,"032x") for i in range(6)]
+    def packet(self,width=6):
+        ids=[format(i+100,"032x") for i in range(width)]
         bg="b:"+"7"*24
         scope={"total_completed_turns":15,"visible_turns":5,
                "omitted_earlier_turns":10,"first_visible_turn":11,
@@ -24,7 +24,7 @@ class CompactFeedbackTests(unittest.TestCase):
                  "visible_context":{"complete":True,"history_refs":["h:"+t for t in ids[:i]],
                                     "background_ref":bg,"history_scope":scope}}
             window.append(row)
-            if i<5:
+            if i<width-1:
                 pool["h:"+tid]={"user":row["user"],"assistant":row["assistant"]}
         window[-1]["ma_source"]={"ref":"f"*32+":user","role":"user","quote":"合成原话"}
         window[-1]["_context_pool"]=pool
@@ -36,6 +36,22 @@ class CompactFeedbackTests(unittest.TestCase):
               "context_pool":pool,"ace_routes":{"A":{"name":"直接","steps":["chat"],"revision":3}}}
         messages=[{"role":"system","content":"synthetic"},{"role":"user","content":json.dumps(data,ensure_ascii=False,separators=(",",":"))}]
         return window,data,messages
+
+    def test_twelve_turn_batch_retains_each_source_and_accepts_all_labels(self):
+        from rebuild import ace
+        window,data,messages=self.packet(12)
+        wire,basis=feedback.compact_messages(messages,window)
+        compact=json.loads(wire[1]["content"])
+        self.assertEqual(basis,feedback.review_basis(window))
+        self.assertEqual([r["ref"] for r in compact["recent_dialogue"]],[str(i) for i in range(1,13)])
+        self.assertEqual(compact["observation"],{"dialogue_ref":"12"})
+        routes=[{"ref":str(i),"route":"A"} for i in range(1,13)]
+        reviews=[{"ref":str(i),"rating":1} for i in range(1,13)]
+        note=feedback._note({"status":"done","result":json.dumps({"text":json.dumps({"note":"review","ace_routes":routes,"ma_reviews":reviews})}),"provider":"Qwen","turn":window[-1]["turn"]})
+        self.assertEqual(note["ace_routes"],routes)
+        self.assertEqual(note["ma_reviews"],reviews)
+        self.assertEqual(ace.review_window_size({}),6)
+        self.assertEqual(ace.review_window_size({"ma_review_window":12}),12)
 
     def test_exact_source_refs_and_scope_survive(self):
         window,data,messages=self.packet()
