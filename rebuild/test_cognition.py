@@ -104,8 +104,24 @@ class CognitionTests(unittest.TestCase):
             pre=json.loads(q.requests[0][-1]["content"])
             self.assertEqual(pre["recent_context"][-2:],wire[-4:-2])
             self.assertEqual(pre["user_message"],"谁说的？")
-            self.assertEqual(pre["auxiliary_context"],aux)
+            self.assertEqual(pre["auxiliary_context"],[m for m in aux if m["source"]!="assistant_memory_task"])
+            self.assertNotIn("合成项目资料",q.requests[0][-1]["content"])
             self.assertTrue(all(set(m)=={"role","content"} for m in wire))
+
+    def test_selector_omits_only_structured_memory_operations(self):
+        user={"role":"user","content":"【已提交认知任务，仅供回顾】用户原话"}
+        memory={"role":"user","content":"已生效认知事实","_source":"long_term_memory"}
+        task={"role":"user","content":"待处理记忆操作","_source":"assistant_memory_task"}
+        current={"role":"user","content":"本轮问题","_source":"current_user"}
+        messages=[user,memory,*([task]*5),current]
+        raw=json.loads(cognition._messages("fixture",{"recent_context":messages[:-1],"user_message":current["content"]})[1]["content"])
+        self.assertEqual(raw["recent_context"],[user])
+        self.assertEqual(raw["auxiliary_context"],[{"source":"long_term_memory","content":"已生效认知事实"}])
+        self.assertEqual(cognition._recent(messages),[user,memory])
+        only=json.loads(cognition._messages("fixture",{"recent_context":[task]})[1]["content"])
+        self.assertEqual(only,{"recent_context":[]})
+        self.assertEqual(len(auxiliary_block(cognition._dialogue_wire(messages))),6)
+        self.assertEqual(messages[-1],current)
 
     def test_auxiliary_note_is_separate_session_scoped_and_budgeted(self):
         from rebuild import feedback
