@@ -99,7 +99,9 @@ class Chat:
             raise PermissionError("authentication required")
         with self.store.transaction(write=False) as db:
             return [dict(r) for r in db.execute("""SELECT s.id,s.title,s.created,
-                o.pinned_at,o.deleted_at FROM rebuild_sessions s
+                o.pinned_at,o.deleted_at,
+                (SELECT MAX(t.created) FROM rebuild_turns t WHERE t.session=s.id) AS latest_turn_at
+                FROM rebuild_sessions s
                 LEFT JOIN rebuild_session_options o ON o.session=s.id
                 WHERE s.owner=? AND (o.deleted_at IS NOT NULL)=?
                 ORDER BY (o.pinned_at IS NULL),o.pinned_at DESC,s.created DESC""",(owner,int(deleted)))]
