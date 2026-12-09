@@ -381,6 +381,136 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
     return proposal
 
 
+# This second pass is explicitly requested by the already-running B selector.
+# It focuses on original user statements across the owner's existing MA scope,
+# rather than allowing old questions or assistant guesses to occupy the pool.
+_RE_RECALL_PROMPT = re.compile(
+    r"^(?:(?:请|那|再|你|仔细|好好|继续|重新|先|帮我|给我|试着)\s*)*(?:想想|想一想|想一下|想一想看|回忆一下|查一下|找找|查查|看看|记得吗|知道吗|猜猜)[。！!？?呀啊吧呢\s]*$"
+)
+
+def _statement_body(body):
+    from .ma_runtime.retrieval import _RE_ACK
+    body=body.strip()
+    return (bool(body) and ma_learning.safe(body)
+            and not recall_cue(body)
+            and not body.endswith(("？","?"))
+            and not _RE_RECALL_PROMPT.fullmatch(body)
+            and not (len(body)<=16 and _RE_ACK.search(body)))
+
+
+def secondary_proposal(snapshot, owner, request, query, before, visible):
+    """Bounded semantic recall using the existing local MA encoder and scope.
+
+    The query is a search cue, not evidence. Results are unverified historical
+    user utterances; no selector-supplied text becomes a memory fact. Reuse the
+    encoder cache and learning weights, but keep this lane's score separate
+    from the trained primary ranker.
+    """
+    rows, archived, feedback, *extra = snapshot
+    links = extra[0] if extra else {}
+    visible=set(visible)
+    by_id={r["id"]:r for r in rows}
+    result=dict(owner=owner,request=request,route="B",candidates=[],
+                reason="secondary_recall",diagnostics={})
+    if not ma_learning.safe(query):
+        return result
+    from .ma_runtime.retrieval import query_subject_intent, candidate_subject_profile
+    from .ma_runtime.activity import query_temporal_intent
+    historical=query_temporal_intent(query)=="historical"
+    q_self,q_other,_=query_subject_intent(query)
+    eligible=[]
+    for r in rows:
+        ref=r["id"]
+        if (not ref.endswith(":user") or ref.rsplit(":",1)[0] in visible
+            or ref.rsplit(":",1)[0]==request or not _statement_body(r["text"])):
+            continue
+        parent=by_id.get(r["parent"])
+        parent_text=parent["text"] if parent else ""
+        c_self,c_other,_=candidate_subject_profile(r["text"],parent_text)
+        if (q_self and c_other) or (q_other and c_self):
+            continue
+        # Do not surface a superseded statement as the current answer when
+        # a verified correction is already known. Historical queries may
+        # still retrieve it, with its original date and correction marker.
+        if not historical and (links.get(ref) or any(
+                f.get("source")=="user" and f.get("reward")==-2
+                for f in feedback.get(ref,[]))):
+            continue
+        eligible.append(r)
+    result["diagnostics"]["statement_pool"]=len(eligible)
+    if not eligible:
+        return result
+    with _LOCK:
+        encoder,_=_models(configured())
+        encoder.begin_history(owner,rows)
+        try:
+            vectors=encoder.encode([r["text"] for r in eligible])
+            cue=encoder.encode([query],is_query=True)[0]
+            sims=vectors@cue
+            scored=[]
+            for i,r in enumerate(eligible):
+                similarity=float(sims[i])
+                if similarity<0.35:
+                    continue
+                cred,utility=ma_learning.fact_weights(feedback.get(r["id"],[]),query,encoder,True)
+                score=similarity*(0.55+0.45*cred)*utility
+                scored.append(dict(row=r,index=i,similarity=similarity,score=score))
+            if not scored:
+                return result
+            # Keep all leads plausibly related and distinct. Never fill three
+            # slots just for a count; similar but conflicting facts survive.
+            best=max(c["similarity"] for c in scored)
+            pool=[c for c in scored if c["similarity"]>=max(0.35,best-0.15)]
+            chosen=[]
+            norm=lambda text:re.sub(r"[\s。，！？、；：,.!?;:]+","",text).casefold()
+            while pool and len(chosen)<_MAX_CANDIDATES:
+                distinct=[c for c in pool if all(
+                    norm(c["row"]["text"])!=norm(p["row"]["text"]) for p in chosen)]
+                if not distinct:
+                    break
+                def merit(c):
+                    redundancy=max((float(vectors[c["index"]]@vectors[p["index"]])
+                                    for p in chosen),default=0.0)
+                    return c["score"]-0.12*max(0.,redundancy)
+                lead=max(distinct,key=lambda c:(merit(c),c["similarity"],c["row"]["id"]))
+                chosen.append(lead)
+                pool.remove(lead)
+        finally:
+            encoder.end_history()
+    for lead in chosen:
+        r=lead["row"];ref=r["id"]
+        result["candidates"].append(dict(
+            ref=ref,turn=ref.rsplit(":",1)[0],role="user",
+            score=lead["score"],gain=0.0,digest=ma_advisor._digest(r["text"]),
+            origin="archive" if ref in archived else "recent",
+            confidence="tentative",similarity=lead["similarity"],
+            historical_day=r["day"],superseded=bool(links.get(ref))))
+    return result
+
+
+def secondary_recall(store,owner,request,query,*,before,visible,archive):
+    """Read the turn-scoped snapshot, then revalidate source versions before use."""
+    if not configured() or not ma_learning.safe(query):
+        return {"source":"ma_secondary_recall","status":"unavailable","evidence":[]}
+    with store.transaction(write=archive) as db:
+        snapshot=prepare(db,owner,request,query,before,visible,archive)
+    proposal=secondary_proposal(snapshot,owner,request,query,before,visible)
+    evidence=[]
+    with store.transaction(write=False) as db:
+        for excerpt in ma_advisor.previews(db,owner,request,proposal):
+            item=next(c for c in proposal["candidates"] if c["ref"]==excerpt["source"][3:])
+            if not ma_learning.safe(ma_advisor._source(db,owner,item["turn"],"user")):
+                continue
+            evidence.append(dict(source="ma_historical_dialogue",ref=item["ref"],
+                role="user",quote=excerpt["quote"],
+                status="historical_dialogue_not_verified_fact",
+                confidence="tentative",created=round(item["historical_day"]*86400,3),
+                superseded=item["superseded"]))
+    return dict(source="ma_secondary_recall",
+                status="candidates" if evidence else "no_candidate",
+                evidence=evidence,statement_pool=proposal["diagnostics"].get("statement_pool",0))
+
+
 def joint_score(c, max_sim, intent, temporal, day, credibility):
     from .ma_runtime.activity import _RE_THIRD_PARTY_ONLY
 
