@@ -20,12 +20,13 @@ _QUOTE = re.compile(
 # Explicit autobiographical recall, not every question beginning with 我.
 # This is a conservative dispatch cue, not a semantic answer classifier.
 _RE_RECALL = re.compile(
-    r"(还记得|你记得|你忘了|我(?:以前|之前|曾经)(?:说|提|告诉|用|选|喜欢)|"
+    r"(还记得|你记得|你忘了|我(?:以前|之前|曾经)(?:说|提|告诉|用|选|喜欢)[^。！？?\n]{0,35}(?:什么|哪个|哪种|哪里|吗|没有|多少)|"
     r"来着[？?。！!\s]*$|(?:我|我的)(?:最)?(?:喜欢|爱吃|偏好|习惯|名字|昵称|生日|"
     r"养的|用的|买的|说过的|选的|住的|常用的)[^。！？?\n]{0,35}"
     r"(?:什么|哪(?:个|种|里|儿|些|位)?|多少|几[年月日个只]|是谁))"
 )
 _MAX_CANDIDATES = 3
+_NON_ANSWER = re.compile(r"^(?:(?:我|暂时|目前|还|确实|不太|也|真的)\s*)*(?:不知道|不清楚|不确定|没印象|没记住|不记得|无法确认)[。！!？?\s]*$")
 
 
 def recall_cue(query):
@@ -35,6 +36,22 @@ def recall_cue(query):
 def answer_like(c):
     return (c["id"].endswith(":user") and not recall_cue(c["text"]) and not any(c[k] for k in
             ("cand_is_question","is_ack","subj_mismatch","slot_miss","scalar_unmet")))
+
+
+def non_answer(c):
+    return bool(c["id"].endswith(":ai") and _NON_ANSWER.fullmatch(c["text"].strip()))
+
+
+def evidence_lead(ranked):
+    """Independent original-statement lane, not compared against question echoes.
+
+    Select a potentially useful statement for review, never certify its truth
+    from this heuristic. Reject very weak standalone/contextual similarity.
+    """
+    pool=[c for c in ranked if answer_like(c) and relevance(c)>=0.35]
+    if not pool:
+        return None
+    return max(pool,key=lambda c:(relevance(c),c["joint_score"],c["id"]))
 
 
 def relevance(c):
@@ -57,7 +74,7 @@ def diverse_leads(ranked, vectors, primary, reserved=()):
     # Do not compare reserved correction pairs away; they are added by caller.
     floor=max(0.35,max(relevance(c) for c in ranked)-0.26)
     top=max(c["joint_score"] for c in ranked) or 1.0
-    pool=[c for c in ranked if c["id"] not in used and relevance(c)>=floor]
+    pool=[c for c in ranked if c["id"] not in used and relevance(c)>=floor and not non_answer(c)]
     while pool and len(chosen)+len(reserved)<_MAX_CANDIDATES:
         eligible=[c for c in pool if all(normalized(c)!=normalized(p) for p in chosen)]
         if not eligible: break
@@ -258,9 +275,8 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
     if ranked and not literal and report["recall_cue"]:
         # Preserve the trained ranking except where a comparably related
         # original statement can supply evidence instead of a historical question.
-        floor=max(0.35,max(relevance(c) for c in ranked)-0.26)
         if not answer_like(ranked[0]):
-            fact=next((c for c in ranked if answer_like(c) and relevance(c)>=floor),None)
+            fact=evidence_lead(ranked)
             if fact is not None:
                 ranked.remove(fact)
                 ranked.insert(0,fact)
