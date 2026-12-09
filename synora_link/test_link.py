@@ -85,6 +85,32 @@ class LinkTests(unittest.TestCase):
         for asset in ("/","/style.css","/app.js","/favicon.svg"):
             self.assertEqual(self.call(None,"GET",asset)[0],200)
 
+    def test_http_transport(self):
+        from threading import Thread
+        from urllib.request import Request,urlopen
+        from wsgiref.simple_server import make_server
+        with make_server("127.0.0.1",0,self.app) as server:
+            worker=Thread(target=server.serve_forever,daemon=True)
+            worker.start()
+            try:
+                base="http://127.0.0.1:"+str(server.server_port)
+                with urlopen(base+"/health",timeout=3) as r:
+                    self.assertEqual(json.load(r)["status"],"ok")
+                def call(actor,route,body=None):
+                    payload=json.dumps(body,ensure_ascii=False).encode() if body is not None else None
+                    req=Request(base+route,data=payload,headers={
+                        "Authorization":"Bearer "+self.tokens[actor],
+                        "Content-Type":"application/json"})
+                    with urlopen(req,timeout=3) as r:return json.load(r)
+                message=call("mio","/api/messages",{"to":"yuexi","conversation":"http-0001","request_key":"http-0002","body":"实际HTTP投递"})
+                mid=message["id"]
+                self.assertEqual(call("yuexi","/api/messages")["messages"][0]["id"],mid)
+                self.assertTrue(call("yuexi",f"/api/messages/{mid}/claim",{"claim_key":"http-0003"})["fresh"])
+                call("yuexi",f"/api/messages/{mid}/finish",{"claim_key":"http-0003","state":"done","reply":"HTTP回执"})
+                self.assertEqual(call("mio",f"/api/messages/{mid}")["reply"],"HTTP回执")
+            finally:
+                server.shutdown();worker.join(3)
+
     def test_bad_completion_and_input(self):
         mid=self.send()[1]["id"]
         self.assertEqual(self.call("yuexi","POST",f"/api/messages/{mid}/finish",{"claim_key":"claim-0001","state":"done","reply":"test"})[0],409)
