@@ -23,6 +23,18 @@ class SwitchTests(unittest.TestCase):
                 self.assertLess(len(wrapped[0]["content"]),1000)
         self.assertEqual(len(cognition.SWITCH_TASKS),9)
 
+    def test_digital_physical_world_boundary(self):
+        from rebuild import feedback, layers
+        rule = "数字世界状态不能证明物理世界现况；缺依据则按需查询或说明未知。"
+        for task in ("preflight", "judge", "feedback", "plan", "review", "classify"):
+            self.assertIn(rule, cp.text(None, task))
+        raw, _ = cognition._preflight_messages(None, "物理世界气温", [], {}, {})
+        request = cognition.switch_messages("Qwen", "rebuild-cognition-preflight", raw)
+        self.assertIn(rule, request[0]["content"])
+        self.assertLess(len(request[0]["content"]), 1000)
+        self.assertIn(rule, layers.COGNITION_PROTOCOL)
+        self.assertIn(rule, feedback.COMPACT_FEEDBACK_RULES)
+
     def test_active_override_and_permission_suffix_preserved(self):
         prompts={"preflight":{"body":"管理员自定义规则"},
                  "review":{"body":"不应发送的其他任务自定义内容"}}
