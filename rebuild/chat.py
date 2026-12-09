@@ -330,11 +330,12 @@ class Chat:
             if self.independent_environment and event_data.get("environment_update") is False:
                 observed=None
             teaching_window=ace.teaching_window(db,owner,session,event,selector) if self.independent_environment else []
-            if event_data.get("ma_review_due") and len(teaching_window)==6:
+            width=ace.review_window_size(event_data)
+            if event_data.get("ma_review_due") and len(teaching_window)==width:
                 from . import ma_learning
                 ma_learning.review_sources(db,owner,teaching_window)
             route_options=ace.routes(db,owner) if teaching_window else {}
-            skip_refs=feedback.labeled_ace_refs(db,owner,teaching_window) if provider==cp.DEFAULT_PROVIDER and len(teaching_window)==6 else set()
+            skip_refs=feedback.labeled_ace_refs(db,owner,teaching_window) if provider==cp.DEFAULT_PROVIDER and len(teaching_window)==width else set()
             visible_memory=longterm.selected(db,owner)
             messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=visible_memory,prompts=prompts,teaching_window=teaching_window,route_options=route_options)
         try:
@@ -408,7 +409,7 @@ class Chat:
                     if observation.get("ma_joint_context"):
                         # A busy maintenance slot can defer a batch. Resume the oldest
                         # completed boundary that has no durable provider attempt.
-                        batch=db.execute("""SELECT t.id,t.event FROM rebuild_turns t JOIN events e ON e.seq=t.event
+                        batch=db.execute("""SELECT t.id,t.event,e.payload FROM rebuild_turns t JOIN events e ON e.seq=t.event
                             WHERE t.session=? AND t.event<=? AND t.state='done'
                             AND json_extract(e.payload,'$.ma_review_due')=1 AND NOT EXISTS(
                                 SELECT 1 FROM model_calls c WHERE c.event_seq=t.event AND c.provider=? AND c.slot=?)
@@ -420,7 +421,8 @@ class Chat:
                         selected=auto_feedback.choose(db,owner,event,providers,reply_provider,prompt,observation)
                 if selected is None:
                     return
-                auxiliary=cognition.model_runtime(runtime,selected,limit=768,timeout=25)
+                limit=1280 if observation.get("ma_joint_context") and batch and ace.review_window_size(json.loads(batch["payload"]))==ace.REVIEW_WINDOW else 768
+                auxiliary=cognition.model_runtime(runtime,selected,limit=limit,timeout=25)
                 self.reflect(owner,session,turn_id,selected,runtime=auxiliary,selector=selector,prompts=prompts)
         except Timeout:
             return
@@ -540,7 +542,8 @@ class Chat:
                     if ma_unified.verbatim(prompt):
                         evidence["ma_visible_versions"]={r["id"]:hashlib.sha256(r["prompt"].encode()).hexdigest()
                             for r in rows[:visible]}
-                    evidence["ma_review_due"]=(total+1)%6==0
+                    evidence["ma_review_window"]=ace.REVIEW_WINDOW
+                    evidence["ma_review_due"]=ace.review_due(db,owner,session)
                 if web_allowed:
                     evidence["web_allowed"]=True
                 evidence["layer_view"]={"history_turns":[r["id"] for r in reversed(rows[:plan.retained_turns])],
