@@ -76,7 +76,17 @@ def diverse_leads(ranked, vectors, primary, reserved=()):
     top=max(c["joint_score"] for c in ranked) or 1.0
     pool=[c for c in ranked if c["id"] not in used and relevance(c)>=floor and not non_answer(c)]
     while pool and len(chosen)+len(reserved)<_MAX_CANDIDATES:
-        eligible=[c for c in pool if all(normalized(c)!=normalized(p) for p in chosen)]
+        def redundant(c,p):
+            if normalized(c)==normalized(p):
+                return True
+            # Old questions may ground a topic, but near-paraphrases of the
+            # same unresolved question should not exhaust the evidence budget.
+            c_question=c["cand_is_question"] or recall_cue(c["text"])
+            p_question=p["cand_is_question"] or recall_cue(p["text"])
+            if c_question and p_question:
+                return float(vectors[c["id"]] @ vectors[p["id"]])>=0.80
+            return False
+        eligible=[c for c in pool if not any(redundant(c,p) for p in chosen)]
         if not eligible: break
         def merit(c):
             sim=max(float(vectors[c["id"]] @ vectors[p["id"]]) for p in chosen)
