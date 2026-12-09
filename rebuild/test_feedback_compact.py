@@ -76,6 +76,26 @@ class CompactFeedbackTests(unittest.TestCase):
         self.assertEqual(compact["observation"],data["observation"])
         self.assertEqual(compact["identity_background"],data["identity_background"])
 
+    def test_default_prompt_compact_with_and_without_ma(self):
+        from rebuild import ace
+        window,data,messages=self.packet()
+        original=cp.text(None,"feedback")+cp.text(None,"selection")+cp.text(None,"promotion")+cp.REVISIONS+ace.TEACHING_PROTOCOL
+        for enabled in (True,False):
+            if not enabled:
+                window[-1].pop("ma_source",None)
+                data["recent_dialogue"][-1].pop("ma_source",None)
+            messages[0]["content"]=original+(feedback.MA_REVIEW_INSTRUCTION if enabled else "")
+            messages[1]["content"]=json.dumps(data,ensure_ascii=False,separators=(",",":"))
+            wire,basis=feedback.compact_messages(messages,window)
+            self.assertIsNotNone(basis)
+            instruction=wire[0]["content"]
+            self.assertEqual(instruction,feedback.COMPACT_FEEDBACK_RULES+(feedback.COMPACT_MA_RULES if enabled else "")+feedback.COMPACT_GUIDE)
+            self.assertLess(len(instruction),len(messages[0]["content"]))
+            for key in ("note","chat_context","long_term","memory_revision","internal_state","ace_routes","prompt_suggestion","history_scope"):
+                self.assertIn(key,instruction)
+            self.assertEqual("ma_corrections" in instruction,enabled)
+            self.assertEqual("ma_reviews" in instruction,enabled)
+
     def test_custom_rules_and_non_six_turns_keep_original(self):
         window,data,messages=self.packet()
         self.assertEqual(feedback.compact_messages(messages,window,{"selection":{"body":"custom"}}),(messages,None))
