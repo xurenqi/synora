@@ -4,6 +4,7 @@ import json
 import math
 import os
 import re
+import time
 from functools import lru_cache
 from threading import Lock
 
@@ -113,6 +114,48 @@ def _models(path):
     return BGESmallZhEmbedder(path), json.loads(PARAMETERS.read_text())
 
 
+def warm_history(store, owner, *, budget_seconds=1.5):
+    """Best-effort prepare the next turn's existing document vectors.
+
+    No model API, no writes, no guessed question. A foreground turn always
+    reads live sources again and revalidates the history cache by owner/digest.
+    """
+    path = configured()
+    if not path:
+        return 0
+    started = time.monotonic()
+    with store.transaction(write=False) as db:
+        if db.execute("SELECT 1 FROM rebuild_turns WHERE state='pending' AND created>=? LIMIT 1",
+                      (time.time()-180,)).fetchone():
+            return 0
+        rows = ma_history_sync.safe_events(
+            ma_advisor.history(db, owner, "", before=time.time())
+        )
+    warmed = 0
+    # Yield the inference lock between small batches; never queue behind an
+    # active query, and do not warm archive candidates (they depend on a cue).
+    while warmed < 64 and time.monotonic()-started < budget_seconds:
+        with store.transaction(write=False) as db:
+            if db.execute("SELECT 1 FROM rebuild_turns WHERE state='pending' AND created>=? LIMIT 1",
+                          (time.time()-180,)).fetchone():
+                break
+        if not _LOCK.acquire(blocking=False):
+            break
+        try:
+            encoder, _ = _models(path)
+            encoder.begin_history(owner, rows)
+            try:
+                count = encoder.warm_history_batch(rows, limit=8)
+            finally:
+                encoder.end_history()
+        finally:
+            _LOCK.release()
+        warmed += count
+        if count < 8:
+            break
+    return warmed
+
+
 def prepare(db, owner, request, query, before, visible, archive):
     from . import ma_archive
 
@@ -199,6 +242,7 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         ]
         for ref, records in feedback.items()
     }
+    bridge_started = time.perf_counter()
     raw = call_ma_bridge(
         dict(
             rows=rows,
@@ -208,6 +252,7 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
             now=before * 1000,
         )
     )
+    report['bridge_ms'] = round((time.perf_counter()-bridge_started)*1000, 2)
     intent, pg = classify(
         query,
         grounding(
@@ -229,11 +274,21 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         verbatim_query=bool(literal),
         visible_hit=visible_hit,
     )
+    lock_started = time.perf_counter()
     with _LOCK:
+        report["lock_wait_ms"] = round((time.perf_counter()-lock_started)*1000, 2)
+        load_started = time.perf_counter()
         encoder, params = _models(configured())
+        report["encoder_load_ms"] = round((time.perf_counter()-load_started)*1000, 2)
         encoder.begin_history(owner, rows)
         try:
+            encoded_before = encoder.total_encoded
+            signal_started = time.perf_counter()
             case = signals(rows, [packet], encoder, ma_res=raw)[0]
+            report["signals_ms"] = round((time.perf_counter()-signal_started)*1000, 2)
+            report["bge_ms"] = round(case["timing_split_ms"]["bge"], 2)
+            report["bm25_ms"] = round(case["timing_split_ms"]["bm25"], 2)
+            report["new_encoded"] = encoder.total_encoded-encoded_before
             ranked, probability, accepted = assess(case, params)
             if ranked:
                 original = ranked[0]["id"]
