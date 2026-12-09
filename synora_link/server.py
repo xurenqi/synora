@@ -74,7 +74,7 @@ class Mailbox:
     def expire(self, db, actor):
         now=self.now()
         db.execute("""UPDATE messages SET state='uncertain',updated=?
-            WHERE recipient=? AND state='processing' AND lease_until<=?""",(now,actor,now))
+            WHERE (recipient=? OR sender=?) AND state='processing' AND lease_until<=?""",(now,actor,actor,now))
 
     @staticmethod
     def view(row):
@@ -127,7 +127,7 @@ class Mailbox:
     def get(self, actor, mid):
         with self.transaction() as db:
             row=self.row(db,actor,valid_key(mid))
-            self.expire(db,row["recipient"])
+            self.expire(db,actor)
             return self.view(self.row(db,actor,mid))
 
     def claim(self, actor, mid, claim_key):
