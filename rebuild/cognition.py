@@ -725,6 +725,19 @@ COMPACT_WEB=(
 def _compact_preflight_metadata(known):
     """Only compact fields with a deterministic, turn-local representation."""
     out=dict(known)
+    # These extra evidence categories are selected by category and exact quote,
+    # not by a storage ID. Keep the source records intact in the application.
+    durable=known.get("long_term")
+    if isinstance(durable,list) and durable and all(
+            isinstance(r,dict) and set(r)=={"id","body","source_turn","revision"}
+            and isinstance(r["body"],str) for r in durable):
+        out["long_term"]=[{"body":r["body"]} for r in durable]
+    selected=known.get("selected")
+    if isinstance(selected,dict) and set(selected)=={"body","turn"} and isinstance(selected["body"],str):
+        out["selected"]={"body":selected["body"]}
+    recalled=known.get("recall")
+    if isinstance(recalled,dict) and set(recalled)=={"body","turn","observed_at"} and isinstance(recalled["body"],str):
+        out["recall"]={"body":recalled["body"],"observed_at":recalled["observed_at"]}
     scope=known.get("history_scope")
     if isinstance(scope,dict) and set(scope)=={"total_completed_turns","visible_turns","omitted_earlier_turns","first_visible_turn","complete_history"}:
         total,visible=scope["total_completed_turns"],scope["visible_turns"]
@@ -882,7 +895,13 @@ def switch_messages(provider,slot,messages,prompts=None,*,options=None,tools=Non
     data=_preflight_projection(data)
     runtime={}
     if options is not None:
-        runtime["ace_routes"]={k:{"name":v["name"],"steps":v["steps"]} for k,v in options.items()}
+        catalogue={k:{"name":v["name"],"steps":v["steps"]} for k,v in options.items()}
+        if catalogue==ace.ROUTES:
+            # Built-in names and execution order are sufficient; owner-defined
+            # route catalogues retain the exact original representation.
+            runtime["ace_routes"]={"A":"直接交流","B":"认知→交流","C":"交流→认知→可选交流"}
+        else:
+            runtime["ace_routes"]=catalogue
     if web.TOOL in tools:
         runtime["web_search"]=True
     direct=[name for name in sorted(direct_web.NAMES) if name in tools]
