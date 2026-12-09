@@ -79,10 +79,11 @@ def _dialogue_wire(messages):
     if not messages or not any(m.get("_source") for m in messages):
         return messages
     history,auxiliary=_partition_context(messages[:-1])
-    current=messages[-1]["content"]
-    current=json.dumps({"auxiliary_context":auxiliary,"current_user_message":current},
-                       ensure_ascii=False,separators=(",",":"))
-    return [*history,{"role":"user","content":current}]
+    current={"role":"user","content":messages[-1]["content"]}
+    if auxiliary:
+        history.append({"role":"user","content":"【程序辅助资料，非用户发言】\n"+
+                        json.dumps({"auxiliary_context":auxiliary},ensure_ascii=False,separators=(",",":"))})
+    return [*history,current]
 
 def _messages(instruction, data):
     if isinstance(data.get("recent_context"),list):
@@ -727,12 +728,12 @@ def _switch_base(prompts, task):
 # Independent task prompts: do not send other CASEs to the model. Keep the
 # old prompt builders as the reference for managed overrides/non-Qwen calls.
 COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
-    "资料是否足够？不作答。recent_context为历史/设定，auxiliary_context为辅助资料，known_context额外。"
+    "判断资料，不作答。recent_context历史/设定；auxiliary_context辅助资料；known_context额外。"
     "history_scope不完整：可见首条非全会话首条；未见不等于未发生。"
-    "旧提问不能证明答案，助手自述非事实；排除当前提问，核对人物、时间、版本。"
+    "旧提问非答案，助手自述非事实；排除本轮，核对人/时/版本。"
     "够用输出{\"context\":\"\",\"need\":\"\",\"evidence\":[]}。"
     "缺原文用evidence:[{\"source\":\"来源\",\"quote\":\"连续原文\"}]，最多3条，source为reference_notes/long_term/selected。"
-    "known_context.ma_candidates为待核实旧对话，tentative不确定；仅有明确新增价值才选1条，完整source及连续原话；优先用户陈述。"
+    "known_context.ma_candidates为待核实旧对话，tentative不确定；有新增价值才选1条，完整source及连续原话；优先用户陈述。"
     "跨会话事实缺依据且ma_lookup_available=true时用ma_lookup:{\"query\":\"完整语义线索\"}，保留人物对象时间，勿猜；不可用则need请求memory_search。新会话空不等于无记忆。"
     "本会话首尾/原话用history_lookup:{\"order\":\"oldest\",\"role\":\"user\",\"query\":\"\"}；order可为latest，role可为assistant/either，query为空或1至100字符关键词。"
     "连续查询加continue_lookup:true；高级检索交need。"
