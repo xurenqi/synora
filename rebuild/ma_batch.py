@@ -80,7 +80,8 @@ def apply_completed(db, store, owner, session, event, provider):
     if current==data.get("ace_routes"):
         proposals=n.get("ace_routes")
         if skip_refs and isinstance(proposals,list):
-            proposals=[p for p in proposals if not isinstance(p,dict) or p.get("ref") not in skip_refs]
+            proposals=[p for p in proposals if isinstance(p,dict)
+                       and isinstance(p.get("ref"),str) and p["ref"] not in skip_refs]
         ace.teach(db,owner,event,window,proposals,routes)
         return finish("applied")
     return finish("ma_applied_route_changed")
