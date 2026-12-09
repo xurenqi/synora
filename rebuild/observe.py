@@ -5,7 +5,7 @@ long-lived connections, raw provider reasoning, credentials or tool payloads.
 """
 from __future__ import annotations
 import json
-from synora.calls import normalize_usage
+from synora.calls import normalize_usage, reasoning_usage
 
 SLOTS={
     "rebuild-chat":"初次生成",
@@ -79,12 +79,15 @@ def snapshot(chat,owner,session,turn):
         for c in calls:
             if c["slot"] not in SLOTS:
                 continue
-            usage=normalize_usage(obj(c["result"]).get("usage"))
+            receipt=obj(c["result"])
+            usage=normalize_usage(receipt.get("usage"))
             usages.append(usage)
             model_usages.setdefault((c["provider"],c["model"]),[]).append(usage)
             stages.append({"kind":"model","key":c["provider"]+":"+c["slot"],
                 "label":SLOTS[c["slot"]],"provider":c["provider"],"model":c["model"],"status":c["status"],
                 "started":c["created"],"finished":c["finished"],"elapsed":c["elapsed"],"usage":usage,
+                "thinking_mode":receipt.get("thinking_mode") if receipt.get("thinking_mode") in ("enabled","disabled") else None,
+                "reasoning_tokens":reasoning_usage(receipt.get("usage")),
                 "cognition_prompt":prepared.get((c["provider"],c["slot"]))})
         # Filter by both the owner and the exact parent event. Only project known fields.
         events=db.execute("""SELECT seq,topic,payload,created FROM events
@@ -131,7 +134,8 @@ def snapshot(chat,owner,session,turn):
         selection=evidence.get("selected_context_snapshot")
         context=clip(selection.get("body")) if isinstance(selection,dict) else None
         decision=db.execute("SELECT decision FROM rebuild_ace_dispatch WHERE owner=? AND turn=?",(owner,turn)).fetchone()
-        return {"ace_dispatch":obj(decision["decision"]) if decision else None,"turn":turn,"state":row["state"],"answer":row["answer"] if row["state"]=="done" else None,
+        operations=[dict(r) for r in db.execute("SELECT op,layer,state FROM rebuild_ace_memory_tasks WHERE owner=? AND session=? AND turn=? ORDER BY ordinal",(owner,session,turn))]
+        return {"memory_operations":operations,"ace_dispatch":obj(decision["decision"]) if decision else None,"turn":turn,"state":row["state"],"answer":row["answer"] if row["state"]=="done" else None,
             "provider":"FF Logs" if evidence.get("direct_tool")=="fflogs" else row["provider"],"requested":requested,"assembled":row["assembled_at"],
             "finished":finished,"elapsed":max(0,finished-requested) if finished is not None else None,
             "stages":stages,"call_count":len(usages),"usage":totals,"usage_by_model":by_model,"selected_context":context}
