@@ -121,7 +121,7 @@ class Setup:
             raise Problem(400,"password must contain 12–128 characters")
         # The owner explicitly provides credentials for this dedicated ordinary
         # account through the private setup page. Verify only via native login.
-        try:self.chat_factory(CHAT_ORIGIN,CHAT_USER,password).login()
+        try:self.chat_factory(CHAT_ORIGIN,CHAT_USER,password).ensure_ready()
         except (OSError,APIError,ValueError):
             raise Problem(400,"dedicated account login failed; check the account and password") from None
         token=secrets.token_urlsafe(32)
