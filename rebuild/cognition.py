@@ -719,6 +719,57 @@ COMPACT_WEB=(
     "复杂来源或参数交need规划；不查私人资料、凭据、违法危险内容、受限页面，不发送私密聊天，不以need绕过禁止查询。"
 )
 
+def _preflight_projection(data):
+    """Keep evidence, not the dialogue model's output/write protocol.
+
+    Only recognize the exact generated dialogue prefix; unknown callers or
+    custom system text keep their original contents. Never modify the chat
+    request, original history, or tool permissions.
+    """
+    from . import layers, ace_memory_tasks as mt
+    recent=data.get("recent_context")
+    if not isinstance(recent,list) or not recent:
+        return data
+    first=recent[0]
+    if not isinstance(first,dict) or first.get("role")!="system":
+        return data
+    content=first.get("content")
+    if not isinstance(content,str):
+        return data
+    core="\n\n"+layers.COGNITION_PROTOCOL
+    suffix=next((s for s in (core+mt.protocol(True),core+mt.protocol(False),core)
+                 if content.endswith(s)),None)
+    if suffix is None:
+        return data
+    identity=content[:-len(suffix)]
+    projected=[{**first,"content":"交流模型基础设定："+identity}]
+    # Remove only known default presentation wording, never infer which
+    # custom identity facts or preferences are dispensable.
+    default=layers.DEFAULT_L1
+    short="日常闲聊默认20字以内，普通问答尽量50字以内，复杂问题按实际需要展开。不主动反问，不额外解释表达动机，不擅自展开话题。"
+    for item in recent[1:]:
+        if isinstance(item,dict) and item.get("role")=="system":
+            value=item.get("content","")
+            label="我的身份背景：\nL1\n"
+            if isinstance(value,str) and value.startswith(label):
+                body=value[len(label):]
+                if body==default:
+                    body=default.split("\n\n",1)[0]
+                elif body.endswith(short):
+                    body=body[:-len(short)].rstrip()
+                if body:
+                    projected.append({**item,"content":label+body})
+                continue
+        projected.append(item)
+    out={**data,"recent_context":projected}
+    known=data.get("known_context")
+    if isinstance(known,dict):
+        optional={"reference_notes","long_term","selected","recall","ma_candidates"}
+        out["known_context"]={k:v for k,v in known.items()
+                              if k not in optional or v not in (None,"",[],{})}
+    return out
+
+
 def switch_messages(provider,slot,messages,prompts=None,*,options=None,tools=None,
                     judge_ma=False,feedback_selection=False,feedback_teaching=False,feedback_ma=False):
     """Send only the actual task. Compact the default Qwen preflight safely."""
@@ -741,6 +792,7 @@ def switch_messages(provider,slot,messages,prompts=None,*,options=None,tools=Non
         return messages
     if not isinstance(data,dict) or "task_runtime" in data:
         return messages
+    data=_preflight_projection(data)
     runtime={}
     if options is not None:
         runtime["ace_routes"]={k:{"name":v["name"],"steps":v["steps"]} for k,v in options.items()}
