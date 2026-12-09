@@ -204,6 +204,8 @@ def context_view(messages,slot):
     # The owner-only diagnostic projection also exposes server-generated task selection.
     if "task" in raw and "task_runtime" in raw:
         allowed=allowed+("task_runtime","task")
+    elif slot=="rebuild-cognition-preflight" and "task_runtime" in raw:
+        allowed=allowed+("task_runtime",)
     data={k:raw[k] for k in allowed if k in raw}
     known=data.get("known_context")
     if isinstance(known,dict) and "ma_candidates" in known:
