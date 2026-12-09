@@ -35,6 +35,40 @@ class SwitchTests(unittest.TestCase):
         self.assertIn(rule, layers.COGNITION_PROTOCOL)
         self.assertIn(rule, feedback.COMPACT_FEEDBACK_RULES)
 
+    def test_independent_preflight_context_projection(self):
+        from rebuild import layers, ace_memory_tasks as mt
+        import copy
+        for suffix in ("", mt.protocol(False), mt.protocol(True)):
+            prefix={"role":"system","content":"自定义身份与关系\n\n"+layers.COGNITION_PROTOCOL+suffix}
+            style={"role":"system","content":"我的身份背景：\nL1\n"+layers.DEFAULT_L1}
+            custom={"role":"system","content":"我的基本认知：\nL0\n保留事实"}
+            history=[{"role":"user","content":"我喜欢橘子"},{"role":"assistant","content":"知道了"},
+                     {"role":"user","content":"数字世界温度：24度"}]
+            candidate={"source":"ma:example","quote":"我喜欢橘子","role":"user","confidence":"tentative"}
+            known={"reference_notes":"","selected":None,"recall":None,"long_term":[],
+                   "history_scope":{"visible_turns":1,"complete_history":False},
+                   "ma_candidates":[candidate],"ma_lookup_available":True}
+            data={"recent_context":[prefix,style,custom,*history],"known_context":known,
+                  "user_message":"你还记得吗"}
+            before=copy.deepcopy(data)
+            result=cognition._preflight_projection(data)
+            self.assertEqual(data,before)
+            self.assertEqual(result["recent_context"][0]["content"],"交流模型基础设定：自定义身份与关系")
+            self.assertEqual(result["recent_context"][1]["content"],"我的身份背景：\nL1\n"+layers.DEFAULT_L1.split("\n\n",1)[0])
+            self.assertEqual(result["recent_context"][2:],[custom,*history])
+            self.assertEqual(result["known_context"],{k:known[k] for k in ("history_scope","ma_candidates","ma_lookup_available")})
+            self.assertEqual(result["user_message"],data["user_message"])
+            self.assertLess(len(json.dumps(result,ensure_ascii=False)),len(json.dumps(data,ensure_ascii=False)))
+            raw,_=cognition._preflight_messages(None,data["user_message"],data["recent_context"]+[{"role":"user","content":data["user_message"]}],known,{})
+            sent=cognition.switch_messages("Qwen","rebuild-cognition-preflight",raw)
+            self.assertEqual(json.loads(sent[1]["content"])["recent_context"],result["recent_context"])
+            self.assertIs(cognition.switch_messages("DeepSeek","rebuild-cognition-preflight",raw),raw)
+        unknown={"recent_context":[{"role":"system","content":"自定义协议"}],"known_context":{"selected":None}}
+        self.assertIs(cognition._preflight_projection(unknown),unknown)
+        custom_l1={"role":"system","content":"我的身份背景：\nL1\n我与网友共同维护项目。"}
+        data["recent_context"]=[prefix,custom_l1,*history]
+        self.assertEqual(cognition._preflight_projection(data)["recent_context"][1],custom_l1)
+
     def test_active_override_and_permission_suffix_preserved(self):
         prompts={"preflight":{"body":"管理员自定义规则"},
                  "review":{"body":"不应发送的其他任务自定义内容"}}
@@ -102,6 +136,9 @@ class SwitchTests(unittest.TestCase):
             self.assertEqual(result2["state"],"done")
             self.assertEqual(log,["Qwen","Qwen","Qwen","DeepSeek","Qwen"])
             self.assertEqual(q.requests[0][0]["content"],cognition.COMPACT_PREFLIGHT+cognition.COMPACT_ACE)
+            pre=json.loads(q.requests[0][1]["content"])
+            self.assertNotIn("【认知通信协议】",pre["recent_context"][0]["content"])
+            self.assertIn("【认知通信协议】",ds.requests[0][0]["content"])
             with chat.store.transaction(write=False) as db:
                 suffix=ace.call_teaching_prompt(ace.routes(db,owner))
             self.assertEqual(q.requests[1][0]["content"],cp.text(None,"plan")+suffix)
