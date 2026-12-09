@@ -40,7 +40,7 @@ class AutoFeedbackTests(unittest.TestCase):
             send("a"*110)
             self.assertEqual(len(b.requests),2)
             reopened=Chat(root,[a,b],automatic_feedback=True)
-            for _ in range(5):
+            for _ in range(11):
                 send(instance=reopened)
             self.assertEqual(len(b.requests),2)
             before=len(a.requests)
