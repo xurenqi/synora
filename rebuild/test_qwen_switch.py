@@ -93,6 +93,24 @@ class SwitchTests(unittest.TestCase):
         data["recent_context"]=[prefix,longterm.message([{**durable[0],"body":"用户偏好苹果"}]),*visible[2:]]
         self.assertEqual(cognition._preflight_projection(data)["known_context"],known)
 
+    def test_preflight_omits_only_generated_svg_output_hint(self):
+        with tempfile.TemporaryDirectory() as root:
+            chat=Chat(root,[],independent_environment=True)
+            owner="test-owner"
+            chat.create(owner)
+            with chat.store.transaction(write=False) as db:
+                plan=chat.layers.assemble(db,owner,[],"画结构图",state={"engine":"fixture"})
+            recent=plan.messages[:-1]
+            hints=[m for m in recent if m["role"]=="system" and "svg Markdown" in m["content"]]
+            self.assertEqual(len(hints),1)
+            data={"recent_context":recent,"known_context":{},"user_message":"画结构图"}
+            projected=cognition._preflight_projection(data)
+            self.assertNotIn(hints[0],projected["recent_context"])
+            self.assertIn(hints[0],recent)
+            custom={"role":"system","content":hints[0]["content"]+" 用户自定义补充"}
+            data["recent_context"]=[*recent,custom]
+            self.assertIn(custom,cognition._preflight_projection(data)["recent_context"])
+
     def test_active_override_and_permission_suffix_preserved(self):
         prompts={"preflight":{"body":"管理员自定义规则"},
                  "review":{"body":"不应发送的其他任务自定义内容"}}
