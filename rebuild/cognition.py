@@ -80,9 +80,8 @@ def _dialogue_wire(messages):
         return messages
     history,auxiliary=_partition_context(messages[:-1])
     current=messages[-1]["content"]
-    if auxiliary:
-        current=json.dumps({"auxiliary_context":auxiliary,"current_user_message":current},
-                           ensure_ascii=False,separators=(",",":"))
+    current=json.dumps({"auxiliary_context":auxiliary,"current_user_message":current},
+                       ensure_ascii=False,separators=(",",":"))
     return [*history,{"role":"user","content":current}]
 
 def _messages(instruction, data):
