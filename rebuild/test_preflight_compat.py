@@ -1,4 +1,5 @@
 import json
+from rebuild.test_ace_dispatch import cognitive_evidence
 import tempfile
 import unittest
 from rebuild.chat import Chat
@@ -33,7 +34,7 @@ class PreflightCompatTests(unittest.TestCase):
             self.assertEqual(log,["DeepSeek","Qwen","Qwen","DeepSeek"])
             plan=json.loads(q.requests[1][-1]["content"])
             self.assertEqual(plan["my_need"],"查最早的原话")
-            data=json.loads(ds.requests[-1][-2]["content"].split("\n",1)[1])
+            data=json.loads(cognitive_evidence(ds.requests[-1]).split("\n",1)[1])
             self.assertEqual(json.loads(data["lookup"])["matches"][0]["user"]["text"],"你好")
 
     def test_failed_preflight_keeps_evidence_status_without_retry(self):
@@ -43,7 +44,7 @@ class PreflightCompatTests(unittest.TestCase):
             owner="a";s=chat.create(owner);ace.save_settings(chat.store,owner,"manual","B",False)
             self.assertEqual(chat.send(owner,s,tid(),ds.name,"最初说了什么")["answer"],"尚未确认")
             self.assertEqual(log,["Qwen","DeepSeek"])
-            data=json.loads(ds.requests[-1][-2]["content"].split("\n",1)[1])
+            data=json.loads(cognitive_evidence(ds.requests[-1]).split("\n",1)[1])
             self.assertEqual(data["lookup"],cognition.FAIL)
             self.assertIn("不能把当前可见窗口当作完整历史",data["evidence_status"])
 
