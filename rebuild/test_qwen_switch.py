@@ -152,6 +152,44 @@ class SwitchTests(unittest.TestCase):
         custom,_=cognition._preflight_messages(override,"现在喜欢什么",[prefix,{"role":"user","content":"现在喜欢什么"}],known,{})
         self.assertIs(cognition.switch_messages("Qwen","rebuild-cognition-preflight",custom,override),custom)
 
+    def test_extra_evidence_keeps_text_and_semantic_metadata(self):
+        from rebuild import layers
+        import copy
+        known={"long_term":[{"id":"a"*32,"body":"用户喜欢橘子","source_turn":"b"*32,"revision":3}],
+               "selected":{"body":"我的猫叫小白","turn":"c"*32},
+               "recall":{"body":"过去的认知摘要","turn":"d"*32,"observed_at":12345.0}}
+        original=copy.deepcopy(known)
+        prefix={"role":"system","content":"身份\n\n"+layers.COGNITION_PROTOCOL}
+        messages=[prefix,{"role":"user","content":"你记得什么"}]
+        raw,_=cognition._preflight_messages(None,"你记得什么",messages,known,{})
+        sent=cognition.switch_messages("Qwen","rebuild-cognition-preflight",raw)
+        compact=json.loads(sent[1]["content"])["known_context"]
+        self.assertEqual(known,original)
+        self.assertEqual(compact,{"long_term":[{"body":"用户喜欢橘子"}],
+            "selected":{"body":"我的猫叫小白"},"recall":{"body":"过去的认知摘要","observed_at":12345.0}})
+        self.assertEqual(cognition.source_evidence([
+            {"source":"long_term","quote":"喜欢橘子"},{"source":"selected","quote":"我的猫叫小白"}],
+            known,messages),[{"source":"long_term","quote":"喜欢橘子"},{"source":"selected","quote":"我的猫叫小白"}])
+        self.assertLess(len(json.dumps(compact,ensure_ascii=False)),len(json.dumps(known,ensure_ascii=False)))
+        extra={"long_term":[{**known["long_term"][0],"custom":"不可省略"}]}
+        self.assertEqual(cognition._compact_preflight_metadata(extra),extra)
+
+    def test_builtin_ace_catalogue_only_is_compact(self):
+        import copy
+        options={k:{**v,"revision":0} for k,v in ace.ROUTES.items()}
+        raw,_=cognition._preflight_messages(None,"你好",[],{}, {})
+        raw[0]["content"]+=ace.call_teaching_prompt(options)
+        sent=cognition.switch_messages("Qwen","rebuild-cognition-preflight",raw,options=options)
+        self.assertEqual(json.loads(sent[1]["content"])["task_runtime"]["ace_routes"],
+                         {"A":"直接交流","B":"认知→交流","C":"交流→认知→可选交流"})
+        custom=copy.deepcopy(options)
+        custom["D"]={"name":"额外查询","steps":["tool","dialogue"],"revision":1}
+        raw,_=cognition._preflight_messages(None,"你好",[],{}, {})
+        raw[0]["content"]+=ace.call_teaching_prompt(custom)
+        sent=cognition.switch_messages("Qwen","rebuild-cognition-preflight",raw,options=custom)
+        self.assertEqual(json.loads(sent[1]["content"])["task_runtime"]["ace_routes"],
+                         {k:{"name":v["name"],"steps":v["steps"]} for k,v in custom.items()})
+
     def test_active_override_and_permission_suffix_preserved(self):
         prompts={"preflight":{"body":"管理员自定义规则"},
                  "review":{"body":"不应发送的其他任务自定义内容"}}
