@@ -694,9 +694,9 @@ def _switch_base(prompts, task):
 # Independent task prompts: do not send other CASEs to the model. Keep the
 # old prompt builders as the reference for managed overrides/non-Qwen calls.
 COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
-    "预检：判断上下文够不够，不回答问题。recent_context为已见资料，known_context为额外资料。"
+    "判断上下文是否充分，不作答。recent_context已见，known_context额外。"
     "history_scope不完整时不能把可见第一条说成全会话第一条；未见不等于未发生。"
-    "旧提问本身不能证明答案，助手自述不是事实；排除当前提问，核对人物、时间、版本。"
+    "旧提问本身不能证明答案，助手自述非事实；排除当前提问，核对人物、时间、版本。"
     "够用输出{\"context\":\"\",\"need\":\"\",\"evidence\":[]}。"
     "缺失原文用evidence:[{\"source\":\"来源\",\"quote\":\"连续原文\"}]，最多3条，source为reference_notes/long_term/selected。"
     "known_context.ma_candidates为待核实旧对话，tentative不确定；仅有明确新增价值才选1条，使用完整source及连续原话；优先用户陈述。"
@@ -708,8 +708,8 @@ COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
 )
 COMPACT_ACE=(
     "\nACE教学：task_runtime.ace_routes存在时可输出ace_route（路线ID）。"
-    "原上下文够用选直接交流，缺资料选前置认知，须独立复核才后置判决；"
-    "不以新增资料、普通计算、自检或自称记得/不知道倒推。不确定省略，不改变原判断。"
+    "够用选直接交流，缺资料选前置认知，须独立复核才后置判决；"
+    "不以新增资料、普通计算、自检、自称记得/不知道倒推；不确定省略，不改原判断。"
 )
 COMPACT_WEB=(
     "\n联网仅按程序提供的task_runtime权限：web_search存在时可用web_lookup:"
