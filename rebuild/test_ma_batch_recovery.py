@@ -98,6 +98,47 @@ class CorrectionRecoveryTests(unittest.TestCase):
         self.assertEqual(len(self.links()["old:user"]),1)
         self.teach.assert_not_called()
 
+    def compact_receipt(self):
+        raw=self.db.execute("SELECT seq,payload FROM events WHERE topic='rebuild.cognition.prompt.used'").fetchone()
+        packet=json.loads(raw["payload"])
+        ctx=packet["context"]
+        messages=[{"role":"system","content":"synthetic"},
+                  {"role":"user","content":json.dumps(ctx["data"])}]
+        wire,basis=feedback.compact_messages(messages,self.window)
+        self.assertIsNotNone(basis)
+        ctx["data"]=json.loads(wire[1]["content"])
+        ctx["review_basis"]=basis
+        self.db.execute("UPDATE events SET payload=? WHERE seq=?",(json.dumps(packet),raw["seq"]))
+        return packet
+
+    def test_compact_recovery_same_contract(self):
+        self.compact_receipt()
+        self.assertEqual(self.apply(),"applied")
+        self.assertEqual(len(self.links()["old:user"]),1)
+        self.assertEqual(self.apply(),"already_applied")
+        self.teach.assert_called_once()
+
+    def test_compact_recovery_rejects_changed_source_id_even_if_text_same(self):
+        self.compact_receipt()
+        self.window[0]["turn"]="different_source"
+        self.assertEqual(self.apply(),"changed_window")
+        self.assertEqual(self.links(),{})
+        self.teach.assert_not_called()
+
+    def test_compact_recovery_missing_basis_is_rejected(self):
+        packet=self.compact_receipt()
+        packet["context"].pop("review_basis")
+        self.db.execute("UPDATE events SET payload=? WHERE topic='rebuild.cognition.prompt.used'",(json.dumps(packet),))
+        self.assertEqual(self.apply(),"changed_window")
+        self.assertEqual(self.links(),{})
+
+    def test_compact_route_drift_preserves_ma_only(self):
+        self.compact_receipt()
+        self.route_mock.return_value={"A":{**self.routes["A"],"revision":2}}
+        self.assertEqual(self.apply(),"ma_applied_route_changed")
+        self.assertEqual(len(self.links()["old:user"]),1)
+        self.teach.assert_not_called()
+
     def test_rollback_and_retry_without_another_call(self):
         self.teach.side_effect=RuntimeError("interrupted")
         self.db.execute("SAVEPOINT batch")
