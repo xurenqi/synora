@@ -4,7 +4,7 @@ import json
 from .feedback import SLOT, SELECTOR
 
 MIN_INTERVAL = 3
-NORMAL_INTERVAL = 6
+NORMAL_INTERVAL = 12
 LONG_PROMPT = 100
 
 
