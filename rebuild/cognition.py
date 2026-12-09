@@ -64,10 +64,12 @@ def model_runtime(runtime, name, limit=768, timeout=20):
     aux.register_provider(adapter)
     return aux
 
-def _partition_context(recent):
+def _partition_context(recent, *, include_memory_tasks=True):
     history=[]; auxiliary=[]
     for m in recent:
         if isinstance(m,dict) and m.get("_source"):
+            if not include_memory_tasks and m["_source"]=="assistant_memory_task":
+                continue
             auxiliary.append({"source":m["_source"],"content":m["content"]})
         else:
             history.append(m)
@@ -87,9 +89,12 @@ def _dialogue_wire(messages):
 
 def _messages(instruction, data):
     if isinstance(data.get("recent_context"),list):
-        history,auxiliary=_partition_context(data["recent_context"])
+        # Cognition selectors need evidence, not dialogue-only ACO commands.
+        # Classify using trusted assembly metadata, never message wording.
+        history,auxiliary=_partition_context(data["recent_context"],include_memory_tasks=False)
+        data={**data,"recent_context":history}
         if auxiliary:
-            data={**data,"recent_context":history,"auxiliary_context":auxiliary}
+            data["auxiliary_context"]=auxiliary
 
     # Preserve the exact JSON contract while keeping the common prefix stable.
     # recent_context already contains stable identity/background plus ordered
@@ -571,7 +576,7 @@ def judgment_packet(obj,draft):
 
 def _recent(messages):
     history=[m for m in messages[:-1] if m["role"]!="system" and not m.get("_source")][-4:]
-    auxiliary=[m for m in messages[:-1] if m.get("_source")][-4:]
+    auxiliary=[m for m in messages[:-1] if m.get("_source") and m["_source"]!="assistant_memory_task"][-4:]
     return [{**m,"content":m["content"][:1000]} for m in history+auxiliary]
 
 def source_evidence(proposals,known_context,messages):
