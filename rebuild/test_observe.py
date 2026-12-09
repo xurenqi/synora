@@ -91,6 +91,42 @@ class ObserveTests(unittest.TestCase):
         self.assertIsNone(observe.sum_usage([known,unknown])["cache_hit_ratio"])
         self.assertIsNone(observe.sum_usage([unknown])["total_tokens"])
 
+    def test_reasoning_metrics_are_observed_and_owner_only(self):
+        from synora.calls import reasoning_usage
+        class Thinking(Capture):
+            thinking="enabled"
+            async def complete(self,messages):
+                return Reply("答复",{"prompt_tokens":10,"completion_tokens":12,"total_tokens":22,
+                    "completion_tokens_details":{"reasoning_tokens":9}})
+        with tempfile.TemporaryDirectory() as root:
+            chat=Chat(root,[Thinking()])
+            sid=chat.create("owner");turn=uuid.uuid4().hex
+            chat.send("owner",sid,turn,"DeepSeek","合成测试")
+            snap=observe.snapshot(chat,"owner",sid,turn)
+            self.assertEqual(snap["stages"][0]["thinking_mode"],"enabled")
+            self.assertEqual(snap["stages"][0]["reasoning_tokens"],9)
+            self.assertEqual(snap["stages"][0]["usage"]["output_tokens"],12)
+            self.assertNotIn("reasoning_tokens",repr(observe.public_projection(snap)))
+            self.assertEqual(snap["memory_operations"],[])
+        for value in (None,{},{"completion_tokens_details":{"reasoning_tokens":True}},
+                      {"completion_tokens":4,"completion_tokens_details":{"reasoning_tokens":5}}):
+            self.assertIsNone(reasoning_usage(value))
+        self.assertEqual(reasoning_usage({"completion_tokens_details":{"reasoning_tokens":0}}),0)
+
+    def test_auxiliary_diagnostics_counts_only(self):
+        from rebuild import cognitive_prompts as cp
+        data={"user_message":"合成提问","auxiliary_context":[
+            {"source":"previous_cognition","content":"不得展示原文"},
+            {"source":"previous_cognition","content":"不得展示原文2"},
+            {"source":"assistant_memory_task","content":"不得展示操作"},
+            {"source":"unknown internal value","content":"不得展示其他"}],
+            "known_context":{"ma_candidates":[{"role":"user","quote":"不得展示候选原文"}]}}
+        view=cp.context_view([{"role":"system","content":"test"},{"role":"user","content":json.dumps(data)}],"rebuild-cognition-preflight")
+        self.assertEqual(view["auxiliary_overview"],{"previous_cognition":2,"assistant_memory_task":1,"other":1})
+        self.assertIn("auxiliary_context",view["omitted_fields"])
+        self.assertNotIn("不得展示",repr(view))
+        self.assertNotIn("unknown internal value",repr(view))
+
     def test_pending_observable_without_waiting_for_reply(self):
         class Blocking(Capture):
             async def complete(self,messages):
