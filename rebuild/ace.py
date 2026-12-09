@@ -22,6 +22,8 @@ MAX_SAMPLES=400
 INCREMENT_RATE=.01
 PREFER_B_MARGIN=.10
 TEACHING_CONTEXT_LIMIT=32000
+LEGACY_REVIEW_WINDOW=6
+REVIEW_WINDOW=12
 
 def init(store):
     from . import ace_memory_tasks
@@ -117,13 +119,41 @@ def _source(db,owner,turn):
         JOIN rebuild_sessions s ON s.id=t.session LEFT JOIN rebuild_session_options o ON o.session=s.id
         WHERE t.id=? AND s.owner=? AND o.deleted_at IS NULL AND t.state='done'""",(turn,owner)).fetchone()
 
+def review_window_size(payload):
+    # Historical receipts lack the new width marker. Keep their original
+    # six-turn reconstruction even after a release or delayed recovery.
+    return REVIEW_WINDOW if payload.get("ma_review_window")==REVIEW_WINDOW else LEGACY_REVIEW_WINDOW
+
+
+def review_due(db,owner,session):
+    # Count completed joint dialogue rounds since the last recorded boundary,
+    # including old six-turn boundaries. Tool-only/non-joint turns do not
+    # consume the new review quota. A pending/unconfirmed provider attempt is
+    # never retried just because the interval changed.
+    count=db.execute("""SELECT count(*) FROM rebuild_turns t
+        JOIN events e ON e.seq=t.event JOIN rebuild_sessions s ON s.id=t.session
+        WHERE s.owner=? AND t.session=? AND t.state='done'
+        AND json_extract(e.payload,'$.ma_joint_context')=1
+        AND t.event>COALESCE((SELECT max(b.event) FROM rebuild_turns b
+            JOIN events be ON be.seq=b.event
+            WHERE b.session=t.session AND b.state='done'
+            AND json_extract(be.payload,'$.ma_review_due')=1),0)""",
+        (owner,session)).fetchone()[0]
+    return count+1>=REVIEW_WINDOW
+
+
 def teaching_window(db,owner,session,event,selector):
-    # Review the latest six completed turns, not just turns since maintenance.
+    anchor=db.execute("SELECT payload FROM events WHERE seq=? AND actor=?",(event,owner)).fetchone()
+    width=review_window_size(json.loads(anchor["payload"])) if anchor else LEGACY_REVIEW_WINDOW
+    # New batches count joint dialogue only. Legacy receipts retain their
+    # original selection and numbering, including any tool-only rows.
     rows=db.execute("""SELECT t.id,t.prompt,t.answer,e.payload FROM rebuild_turns t
         JOIN rebuild_sessions s ON s.id=t.session JOIN events e ON e.seq=t.event
         LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE s.owner=? AND t.session=? AND o.deleted_at IS NULL
-        AND t.state='done' AND t.event<=? ORDER BY t.event DESC LIMIT 6""",
-        (owner,session,event)).fetchall()
+        AND t.state='done' AND t.event<=?
+        AND (?=6 OR json_extract(e.payload,'$.ma_joint_context')=1)
+        ORDER BY t.event DESC LIMIT ?""",
+        (owner,session,event,width,width)).fetchall()
     pool={}; total=0; result=[]
     for i,r in enumerate(rows):
         payload=json.loads(r["payload"]); view=payload.get("layer_view",{})
@@ -173,7 +203,7 @@ def teaching_window(db,owner,session,event,selector):
     return result
 
 def teach(db,owner,event,window,proposals,route_snapshot):
-    if not isinstance(proposals,list) or len(proposals)>6: return
+    if not isinstance(proposals,list) or len(proposals)>min(REVIEW_WINDOW,len(window)): return
     refs={r["ref"]:r["turn"] for r in window if r.get("visible_context",{}).get("complete") is True}
     known=routes(db,owner)
     for p in proposals:
@@ -500,12 +530,12 @@ def view(store,owner):
 TEACHING_PROTOCOL = (
     "\n任务：复盘 recent_dialogue 中各条真实交流，按 ace_routes 推荐当时适用的路线。"
     "推荐是教学意见而非已验证结果；省略无法判断的条目。"
-    "逐条独立复盘最近六轮；以每条 visible_context 指向 context_pool 的历史和背景为当时交流可见资料，不能用后来对话或现在的记忆倒推。"
+    "逐条独立复盘本批次；以每条 visible_context 指向 context_pool 的历史和背景为当时交流可见资料，不能用后来对话或现在的记忆倒推。"
     "visible_context.complete 只表示可见上下文记录完整，不代表全会话历史完整；history_scope 表示当时历史覆盖范围，为空时不得推断全部历史可见。"
     "complete=false 或不能确定依据时省略该条。普通交流和现有资料足够的任务推荐直接交流；复杂计算或普通自检不等于需要独立复核。"
     "需要当前上下文没有的历史或其他资料时推荐前置认知；只有确实需要独立复核初答时推荐后置判决。"
     "不要仅凭回复说了不知道或自称记得来判断上下文是否充分，不要因执行过认知整理就推荐认知路线。"
-    "可选字段 ace_routes 为数组，每项仅含 ref（recent_dialogue 的编号字符串）和 route（已列出的路线ID），最多6项。"
+    "可选字段 ace_routes 为数组，每项仅含 ref（recent_dialogue 的编号字符串）和 route（已列出的路线ID），最多本批次轮数（上限12项）。"
     "长期认知的 quote 可引用 recent_dialogue 中用户的连续原话；若不是 observation 本轮，long_term 另加 ref 指定该轮。"
     "总 JSON 不超过2200字符，优先保持原认知记录有效。"
 )
