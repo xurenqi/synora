@@ -48,6 +48,27 @@ class SessionMenuTests(unittest.TestCase):
             self.assertEqual(chat.sessions("alice",deleted=True),[])
             self.assertEqual(len(memory_search(chat.store,"alice","记忆测试物")["history"]),1)
 
+    def test_latest_turn_timestamp_is_owner_scoped_and_independent_of_pins(self):
+        with tempfile.TemporaryDirectory() as root:
+            chat=Chat(root,[MockProvider()])
+            old=chat.create("alice","old")
+            new=chat.create("alice","new")
+            empty=chat.create("alice","empty")
+            other=chat.create("bob","other")
+            chat.send("alice",new,uuid.uuid4().hex,"DeepSeek","first")
+            chat.send("alice",old,uuid.uuid4().hex,"DeepSeek","latest")
+            chat.update_session("alice",new,"pin",True)
+            chat.send("bob",other,uuid.uuid4().hex,"DeepSeek","separate")
+            rows=chat.sessions("alice")
+            self.assertEqual(rows[0]["id"],new)
+            by_id={r["id"]:r["latest_turn_at"] for r in rows}
+            self.assertEqual(set(by_id),{old,new,empty})
+            self.assertIsNone(by_id[empty])
+            self.assertEqual(by_id[old],chat.history("alice",old)[-1]["created"])
+            self.assertGreater(by_id[old],by_id[new])
+            chat.update_session("alice",old,"delete",True)
+            self.assertNotIn(old,{r["id"] for r in chat.sessions("alice")})
+
     def test_export_full_history_default_no_internal_data(self):
         with tempfile.TemporaryDirectory() as root:
             chat=Chat(root,[MockProvider()])
