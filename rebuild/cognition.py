@@ -856,10 +856,15 @@ def _preflight_projection(data):
             label="我的身份背景：\nL1\n"
             if isinstance(value,str) and value.startswith(label):
                 body=value[len(label):]
-                for style in style_parts:
-                    if style:
-                        body=body.replace(style,"")
-                body="\n\n".join(part.strip() for part in body.split("\n\n") if part.strip())
+                parts=[]
+                for part in body.split("\n\n"):
+                    if part.strip() in style_parts:
+                        continue
+                    if part.endswith(short):
+                        part=part[:-len(short)].rstrip()
+                    if part.strip() and part.strip() not in style_parts:
+                        parts.append(part)
+                body="\n\n".join(parts)
                 if body:
                     projected.append({**item,"content":label+body})
                 continue
