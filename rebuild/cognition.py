@@ -841,10 +841,13 @@ def _preflight_projection(data):
         original=layers.selection_message(selected)["content"]
         if original==mt.isolate(original)[0] and original in visible_contents:
             duplicates.add("selected")
-    # Remove only known default presentation wording, never infer which
-    # custom identity facts or preferences are dispensable.
+    # The selector reasons about facts; the dialogue model owns expression.
+    # Drop exact built-in personality/presentation text even within a custom
+    # L1, but retain unknown owner-authored clauses (they may be identity facts).
     default=layers.DEFAULT_L1
+    default_parts=default.split("\n\n")
     short="日常闲聊默认20字以内，普通问答尽量50字以内，复杂问题按实际需要展开。不主动反问，不额外解释表达动机，不擅自展开话题。"
+    style_parts=(*default_parts, default_parts[-1].removesuffix(short).rstrip(), short)
     for item in recent[1:]:
         if isinstance(item,dict) and item.get("role")=="system":
             value=item.get("content","")
@@ -853,10 +856,10 @@ def _preflight_projection(data):
             label="我的身份背景：\nL1\n"
             if isinstance(value,str) and value.startswith(label):
                 body=value[len(label):]
-                if body==default:
-                    body=default.split("\n\n",1)[0]
-                elif body.endswith(short):
-                    body=body[:-len(short)].rstrip()
+                for style in style_parts:
+                    if style:
+                        body=body.replace(style,"")
+                body="\n\n".join(part.strip() for part in body.split("\n\n") if part.strip())
                 if body:
                     projected.append({**item,"content":label+body})
                 continue
