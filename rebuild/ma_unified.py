@@ -17,6 +17,63 @@ _QUOTE = re.compile(
 )
 
 
+# Explicit autobiographical recall, not every question beginning with 我.
+# This is a conservative dispatch cue, not a semantic answer classifier.
+_RE_RECALL = re.compile(
+    r"(还记得|你记得|你忘了|我(?:以前|之前|曾经)(?:说|提|告诉|用|选|喜欢)|"
+    r"来着[？?。！!\s]*$|(?:我|我的)(?:最)?(?:喜欢|爱吃|偏好|习惯|名字|昵称|生日|"
+    r"养的|用的|买的|说过的|选的|住的|常用的)[^。！？?\n]{0,35}"
+    r"(?:什么|哪(?:个|种|里|儿|些|位)?|多少|几[年月日个只]|是谁))"
+)
+_MAX_CANDIDATES = 3
+
+
+def recall_cue(query):
+    return bool(_RE_RECALL.search(query))
+
+
+def answer_like(c):
+    return (c["id"].endswith(":user") and not any(c[k] for k in
+            ("cand_is_question","is_ack","subj_mismatch","slot_miss","scalar_unmet")))
+
+
+def relevance(c):
+    # Prefer standalone evidence too; Q->A context can over-rank old questions.
+    return max(c["bge_dense"], c["bge_qa_ctx"])
+
+
+def diverse_leads(ranked, vectors, primary, reserved=()):
+    """Bounded, relevance-aware MMR; never pad with unrelated or duplicate leads.
+
+    Keep primary and verified correction pairs. Prefer a distinct statement
+    over multiple paraphrases of an old question. Similar contradictory facts
+    remain eligible; exact duplicates do not add evidence.
+    """
+    if not ranked:
+        return []
+    chosen=[primary]
+    used={primary["id"],*reserved}
+    normalized=lambda c: re.sub(r"[\s。，！？、；：,.!?;:]+","",c["text"]).casefold()
+    # Do not compare reserved correction pairs away; they are added by caller.
+    floor=max(0.35,max(relevance(c) for c in ranked)-0.22)
+    top=max(c["joint_score"] for c in ranked) or 1.0
+    pool=[c for c in ranked if c["id"] not in used and relevance(c)>=floor]
+    while pool and len(chosen)+len(reserved)<_MAX_CANDIDATES:
+        eligible=[c for c in pool if all(normalized(c)!=normalized(p) for p in chosen)]
+        if not eligible: break
+        def merit(c):
+            sim=max(float(vectors[c["id"]] @ vectors[p["id"]]) for p in chosen)
+            same_turn=any(c["id"].rsplit(":",1)[0]==p["id"].rsplit(":",1)[0] for p in chosen)
+            same_kind=any(answer_like(c)==answer_like(p) for p in chosen)
+            return (0.6*c["joint_score"]/top+0.4*relevance(c)
+                    +0.16*answer_like(c)-0.36*max(0.,sim)
+                    -0.15*same_turn-0.05*same_kind)
+        best=max(eligible,key=lambda c:(merit(c),c["joint_score"],c["id"]))
+        chosen.append(best)
+        pool.remove(best)
+    return chosen
+
+
 def configured():
     return os.environ.get("SYNORA_MA_MODEL_CACHE")
 
@@ -99,8 +156,10 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         reason="calibrated_rejection",
     )
     report["verbatim_query"] = bool(_QUOTE.fullmatch(query.strip()))
+    report["recall_cue"] = recall_cue(query)
     if not rows or not ma_learning.safe(query):
         proposal["reason"] = "empty_or_excluded"
+        report["review_required"] = bool(not rows and ma_learning.safe(query) and report["recall_cue"])
         return proposal
     packet = dict(
         qid=request, q=query, day=day, visible=list(visible_refs & by_id.keys())
@@ -173,6 +232,12 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
                     report["gate_policy"] = "1to2"
                 else:
                     report["gate_policy"] = "1to1"
+                # Reuse document vectors already encoded by signals(). Only
+                # bounded ranked history is used and no additional inference.
+                vectors=dict(zip((c["id"] for c in ranked),
+                                 encoder.encode([c["text"] for c in ranked])))
+            else:
+                vectors={}
         finally:
             encoder.end_history()
     report.update(
@@ -190,6 +255,16 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
     original_top = ranked[0]["id"] if ranked else None
     ranked = [c for c in ranked if c["id"] in by_id and c["id"] not in visible_refs
               and ma_learning.safe(c["text"])]
+    if ranked and not literal and (report["recall_cue"] or not answer_like(ranked[0])):
+        # Preserve the trained ranking except where a comparably related
+        # original statement can supply evidence instead of a historical question.
+        floor=max(0.35,max(relevance(c) for c in ranked)-0.18)
+        if not answer_like(ranked[0]):
+            fact=next((c for c in ranked if answer_like(c) and relevance(c)>=floor),None)
+            if fact is not None:
+                ranked.remove(fact)
+                ranked.insert(0,fact)
+                report["primary_reranked_for_evidence"]=True
     if ranked and ranked[0]["id"] != original_top:
         accepted = False
         report["gate_accepted"] = False
@@ -212,18 +287,6 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         proposal["reason"] = "calibrated_candidate" if accepted else "tentative_candidate"
         report["candidate_confidence"] = "calibrated" if accepted else "tentative"
         report["candidate_similarity"] = c["bge_qa_ctx"]
-        # If the strongest lead is an assistant echo, also offer its paired
-        # original user statement for interpretation, never as a certificate.
-        if not literal and role == "ai":
-            parent = by_id.get(by_id[ref]["parent"])
-            if parent and parent["id"].endswith(":user") and parent["id"] not in visible_refs and ma_learning.safe(parent["text"]):
-                source_ref = parent["id"]
-                proposal["candidates"].append(dict(
-                    ref=source_ref, turn=source_ref.rsplit(":",1)[0], role="user",
-                    score=0.0, gain=0.0, digest=ma_advisor._digest(parent["text"]),
-                    origin="archive" if source_ref in archived else "recent",
-                    confidence="tentative"))
-
         ratings = {r["reward"] for r in feedback.get(ref, []) if abs(r["reward"]) == 2}
         # Relevance is not sufficiency. Permit a bounded historical excerpt
         # on an existing A route only, without upgrading B/C to A.
@@ -262,16 +325,32 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
                 sufficient=False,
                 explanation_required=True,
             )
+        # A correction pair takes precedence over diversity. Additional leads
+        # are always tentative and never inherit the primary gate certificate.
+        if not literal:
+            reserved=tuple(item["ref"] for item in proposal["candidates"][1:])
+            for lead in diverse_leads(ranked,vectors,c,reserved)[1:]:
+                lead_ref=lead["id"]
+                lead_turn,lead_role=lead_ref.rsplit(":",1)
+                proposal["candidates"].append(dict(
+                    ref=lead_ref,turn=lead_turn,role=lead_role,
+                    score=lead["joint_score"],gain=lead["ma_G"],
+                    digest=ma_advisor._digest(lead["text"]),
+                    origin="archive" if lead_ref in archived else "recent",
+                    confidence="tentative"))
+        report["diverse_candidates"]=len(proposal["candidates"])
         # ACE sees the weak lead even if it does not schedule a selector.
         # The similarity floor is a provisional routing heuristic, NOT an
         # exclusion threshold for MA. Avoid paying for every unrelated turn.
         report["review_required"] = bool(
             not report.get("sufficient")
             and not report.get("semantic_context_eligible")
-            and (c["bge_qa_ctx"] >= 0.45 or literal or c["q_hist"]
+            and (max(relevance(lead) for lead in ranked) >= 0.45 or report["recall_cue"] or literal or c["q_hist"]
                  or intent in ("prior_statement_check", "accuse_omission",
                                "direct_correction", "uncertain_tentative"))
         )
+    elif report["recall_cue"] and not report["sufficient"]:
+        report["review_required"] = True
     return proposal
 
 
@@ -402,7 +481,7 @@ def semantic_projection(db, owner, request, proposal, messages, dispatch, *, web
             continue
         ref = excerpt["source"][3:]
         item = next((c for c in proposal["candidates"] if c["ref"] == ref), None)
-        if item is None or not ma_learning.safe(ma_advisor._source(db, owner, item["turn"], "user")):
+        if item is None or item["ref"] != proposal["candidates"][0]["ref"] or not ma_learning.safe(ma_advisor._source(db, owner, item["turn"], "user")):
             continue
         if any(excerpt["quote"] in m["content"] for m in messages):
             continue
