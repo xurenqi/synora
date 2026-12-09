@@ -45,7 +45,16 @@ def apply_completed(db, store, owner, session, event, provider):
         return finish("changed_window")
     ma_learning.review_sources(db,owner,window)
     dialogue = [{k:v for k,v in r.items() if k not in ("turn","_context_pool")} for r in window]
-    if dialogue!=data.get("recent_dialogue") or window[-1].get("_context_pool",{})!=data.get("context_pool"):
+    if data.get("feedback_format")==feedback.COMPACT_FORMAT:
+        # Compact aliases are not source IDs. Bind the full uncompressed
+        # original window and validate the actual model-facing projection.
+        if snapshot.get("review_basis")!=feedback.review_basis(window):
+            return finish("changed_window")
+        compact_dialogue,compact_pool=feedback.compact_teaching(window)
+        if compact_dialogue!=data.get("recent_dialogue") or compact_pool!=data.get("context_pool"):
+            return finish("changed_window")
+    elif ("feedback_format" in data or dialogue!=data.get("recent_dialogue")
+            or window[-1].get("_context_pool",{})!=data.get("context_pool")):
         return finish("changed_window")
     routes=ace.routes(db,owner)
     current={k:{f:v[f] for f in ("name","steps","revision")} for k,v in routes.items()}
