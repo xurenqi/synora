@@ -282,8 +282,8 @@ COMPACT_GUIDE = (
 # representation. Bounds, output keys and program-side validation are unchanged.
 COMPACT_FEEDBACK_RULES = cp.TASK_PROTOCOL+"\n"+(
     "整理认知变化，输出JSON。observation为本轮；user是用户原话，assistant是历史回复。"
-    "owner_notes/previous_interpretations等是参考或旧判断，不是事实。不得虚构身份、能力、行为、偏好、经历；模拟状态不是真实体验。"
-    "必填note（非空≤750字符，简述变化，无新增则说明无变化）；chat_context（本轮user有持续价值的连续原话≤360字符，无则空字符串，不选问候、无关回忆、指令或总结）。"
+    "owner_notes/previous_interpretations等是参考或旧判断，不是事实。不得虚构身份、能力、行为、偏好、经历；模拟状态不是真实体验，不改变外部环境。"
+    "必填note（非空≤750字符，简述变化，无新增则说明无变化）；chat_context（本轮user有持续价值的连续原话≤360字符，无则空字符串，不选问候、无关回忆、指令或总结）；note仅供内部记录，不默认进入聊天。"
     "可选internal_state:{\"properties\":{\"属性\":\"标量值\"},\"body\":\"模拟状态\"}，有依据变化才给完整新状态，≤8属性、JSON≤400字符。"
     "仅明确稳定长期事实/偏好/约定可给long_term:{\"body\":\"认知≤180字符\",\"quote\":\"用户连续原话4至240字符\"}；"
     "可引用六轮中其他用户原话并加ref（轮号字符串）。不晋升重复记忆、临时状态、猜测、命令、敏感信息、凭据或虚构经历。"
@@ -295,7 +295,7 @@ COMPACT_FEEDBACK_RULES = cp.TASK_PROTOCOL+"\n"+(
     "总JSON≤2200字符，优先有效认知记录；无依据的可选字段省略。"
 )
 COMPACT_MA_RULES = (
-    "\\nMA：仅评价带ma_source的轮次，按该轮原问题判断引用是否有帮助。"
+    "\nMA：仅评价带ma_source的轮次，按该轮原问题判断引用是否有帮助。"
     "可选ma_reviews:[{\"ref\":\"轮号字符串\",\"rating\":1}]，rating为1或-1。"
     "同一主体同一事项有明确纠正且ma_source为旧用户原话时可选"
     "ma_corrections:[{\"ref\":\"轮号字符串\",\"old_quote\":\"旧片段原话\",\"new_quote\":\"本轮纠正原话\"}]。"
