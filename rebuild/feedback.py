@@ -5,6 +5,8 @@ instructions or new user messages. No separate inference loop or history copy.
 """
 from __future__ import annotations
 
+import copy
+import hashlib
 import json
 import re
 from synora.store import Conflict
@@ -259,3 +261,91 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
         {"role":"system","content":cp.text(prompts,"feedback")+selection_prompt},
         {"role": "user", "content": json.dumps(ordered, ensure_ascii=False, separators=(",", ":"))}
     ]
+
+
+# Compact only the model-facing representation. The full source window stays
+# in SQLite, and the receipt binds it by digest for version-safe recovery.
+COMPACT_FORMAT = "compact-v1"
+_SCOPE_FIELDS = ("total_completed_turns","visible_turns","omitted_earlier_turns",
+                 "first_visible_turn","complete_history")
+COMPACT_GUIDE = (
+    "\n紧凑输入：recent_dialogue的ref为轮号。observation或context_pool条目的"
+    "dialogue_ref指该轮完整user/assistant原话；history_refs和background_ref指池中短编号。"
+    "history_scope数组依次为[总完成轮数,可见轮数,省略轮数,首个可见轮号,全历史完整]。"
+    "identity_background的background_ref指池中背景（base即base_l0）。"
+    "缺省空资料视为空；长期认知id/revision仍为真实值，来源由程序核验。"
+    "按引用恢复资料含义后执行原任务，输出格式不变。"
+)
+
+
+def review_basis(window):
+    """Bind original turn IDs, source versions, quotes, and historical visibility."""
+    return hashlib.sha256(json.dumps(window,ensure_ascii=False,sort_keys=True,
+                         separators=(",",":")).encode("utf-8")).hexdigest()
+
+
+def compact_teaching(window):
+    rows=[{k:copy.deepcopy(v) for k,v in row.items()
+           if k not in ("turn","_context_pool")} for row in window]
+    original=window[-1].get("_context_pool",{}) if window else {}
+    aliases={key:("h" if key.startswith("h:") else "b" if key.startswith("b:") else "p")+str(i)
+             for i,key in enumerate(original,1)}
+    by_turn={"h:"+row["turn"]:row for row in window}
+    pool={}
+    for key,value in original.items():
+        match=by_turn.get(key)
+        if (match and isinstance(value,dict)
+                and value=={"user":match.get("user"),"assistant":match.get("assistant")}):
+            pool[aliases[key]]={"dialogue_ref":match["ref"]}
+        else:
+            pool[aliases[key]]=copy.deepcopy(value)
+    for row in rows:
+        vc=row.get("visible_context",{})
+        if "history_refs" in vc:
+            vc["history_refs"]=[aliases[k] for k in vc["history_refs"]]
+        if "background_ref" in vc:
+            vc["background_ref"]=aliases[vc["background_ref"]]
+        scope=vc.get("history_scope")
+        if isinstance(scope,dict) and set(scope)==set(_SCOPE_FIELDS):
+            vc["history_scope"]=[scope[k] for k in _SCOPE_FIELDS]
+    return rows,pool
+
+
+def compact_messages(messages, window, prompts=None):
+    """Use the short wire format for the default six-turn feedback only."""
+    if len(window)!=6 or any(prompts and name in prompts
+            and prompts[name]["body"]!=cp.DEFAULTS[name]
+            for name in ("feedback","selection","promotion")):
+        return messages,None
+    if len(messages)!=2 or [m.get("role") for m in messages]!=["system","user"]:
+        return messages,None
+    data=json.loads(messages[1]["content"])
+    original=[{k:v for k,v in r.items() if k not in ("turn","_context_pool")} for r in window]
+    if (data.get("recent_dialogue")!=original
+            or data.get("context_pool")!=window[-1].get("_context_pool",{})):
+        return messages,None
+    rows,pool=compact_teaching(window)
+    data["recent_dialogue"]=rows
+    data["context_pool"]=pool
+    for row in reversed(rows):
+        if data.get("observation")=={k:row[k] for k in ("user","assistant")}:
+            data["observation"]={"dialogue_ref":row["ref"]}
+            break
+    # Only alias identical backgrounds; retain differences between the
+    # current settings and any earlier historical snapshot.
+    for key,background in pool.items():
+        if (key.startswith("b") and isinstance(background,dict)
+                and data.get("identity_background")=={
+                    "base_l0":background.get("base"),
+                    "L0":background.get("L0"),"L1":background.get("L1")}):
+            data["identity_background"]={"background_ref":key}
+            break
+    for key in ("owner_notes","owner_supplement","previous_interpretations"):
+        if key in data and data[key] in ("",[],{}):
+            del data[key]
+    if isinstance(data.get("existing_long_term"),list):
+        data["existing_long_term"]=[{k:v for k,v in r.items() if k!="source_turn"}
+                                    for r in data["existing_long_term"]]
+    data={"feedback_format":COMPACT_FORMAT,**data}
+    return [{"role":"system","content":messages[0]["content"]+COMPACT_GUIDE},
+            {"role":"user","content":json.dumps(data,ensure_ascii=False,separators=(",",":"))}],review_basis(window)
