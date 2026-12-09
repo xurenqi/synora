@@ -564,6 +564,7 @@ class Chat:
         # A and direct tools never gain a selector call.
         ma_trial=None
         ma_previews=[]
+        ma_lookup=None
         if (ma_shadow or ma_consume) and self.independent_environment and command is None:
             try:
                 from . import ma_advisor, ma_unified
@@ -611,6 +612,13 @@ class Chat:
                         if ma_previews:
                             ma_trial=(request_id,proposal)
                 dispatch,messages = effective_dispatch,effective_messages
+                if unified and ma_consume and dispatch.get("kind")=="preflight" and not ma_unified.verbatim(prompt):
+                    # Internal, turn-scoped capability. No account, time range,
+                    # archive permission or source identifier can be supplied
+                    # by the selector.
+                    def ma_lookup(query):
+                        return ma_unified.secondary_recall(self.store,owner,request_id,query,
+                            before=sampled_at,visible=visible_ids,archive=ma_archive_enabled)
                 self.store.emit("rebuild.ma.shadow",{
                     "turn":request_id,"route":proposal["route"],"reason":proposal["reason"],
                     "mode":"consume" if ma_consume else "shadow","archive":ma_archive_enabled,
@@ -621,6 +629,7 @@ class Chat:
             except Exception as exc:
                 ma_trial=None
                 ma_previews=[]
+                ma_lookup=None
                 logging.getLogger(__name__).warning("MA observer skipped: %s",type(exc).__name__)
         had_demand=False
         try:
@@ -628,7 +637,7 @@ class Chat:
                 extras={k:v for k,v in self.cognitive_tools.items() if k not in ({WEB_TOOL}|DIRECT_WEB_TOOLS) or web_allowed}
                 tools=cognition.available_tools(self.store,owner,extras)
                 # Explicit per-turn consent permits, but does not compel, a search.
-                answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"history_scope":history_scope,"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":cp.recognition_view(selected),"recall":cp.recognition_view(remembered),**({"ma_candidates":ma_previews} if ma_trial else {})},ma_trial=ma_trial))
+                answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"history_scope":history_scope,"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":cp.recognition_view(selected),"recall":cp.recognition_view(remembered),**({"ma_candidates":ma_previews} if ma_trial else {})},ma_trial=ma_trial,ma_lookup=ma_lookup))
             else:
                 reply=asyncio.run(runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
                 answer=reply.text
