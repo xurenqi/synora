@@ -222,4 +222,14 @@ def context_view(messages,slot):
         data["known_context"]={**known,"ma_candidates":[
             {k:v for k,v in row.items() if k!="quote"}
             for row in known["ma_candidates"] if isinstance(row,dict)]}
-    return {"data":data,"omitted_fields":[k for k in raw if k not in allowed]}
+    view={"data":data,"omitted_fields":[k for k in raw if k not in allowed]}
+    auxiliary=raw.get("auxiliary_context")
+    if isinstance(auxiliary,list):
+        counts={}
+        labels={"quoted_history","previous_cognition","historical_user_quote","long_term_memory","user_supplied_background","background_data","assistant_memory_task","cognition_evidence"}
+        for row in auxiliary:
+            kind=row.get("source") if isinstance(row,dict) else None
+            kind=kind if isinstance(kind,str) and kind in labels else "other"
+            counts[kind]=counts.get(kind,0)+1
+        view["auxiliary_overview"]=counts
+    return view
