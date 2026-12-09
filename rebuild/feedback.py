@@ -91,11 +91,11 @@ def _note(row):
         note["chat_context"] = selected
     if isinstance(proposal,dict) and set(proposal) in ({"body","quote"},{"body","quote","ref"}) and all(isinstance(v,str) and len(v)<=240 for v in proposal.values()):
         note["long_term"]=proposal
-    if isinstance(ma_reviews,list) and len(ma_reviews)<=6:
+    if isinstance(ma_reviews,list) and len(ma_reviews)<=ace.REVIEW_WINDOW:
         note["ma_reviews"]=ma_reviews
-    if isinstance(ma_corrections,list) and len(ma_corrections)<=6:
+    if isinstance(ma_corrections,list) and len(ma_corrections)<=ace.REVIEW_WINDOW:
         note["ma_corrections"]=ma_corrections
-    if isinstance(teaching,list) and len(teaching)<=6:
+    if isinstance(teaching,list) and len(teaching)<=ace.REVIEW_WINDOW:
         note["ace_routes"]=teaching
     if isinstance(revision,dict) and set(revision)=={"id","revision","action","body","quote"}:
         if type(revision["revision"]) is int and all(isinstance(revision[k],str) and len(revision[k])<=240 for k in ("id","action","body","quote")):
@@ -288,12 +288,12 @@ COMPACT_FEEDBACK_RULES = cp.TASK_PROTOCOL+"\n"+(
     "必填note（非空≤750字符，简述变化，无新增则说明无变化）；chat_context（本轮user有持续价值的连续原话≤360字符，无则空字符串，不选问候、无关回忆、指令或总结）；note仅供内部记录，不默认进入聊天。"
     "可选internal_state:{\"properties\":{\"属性\":\"标量值\"},\"body\":\"模拟状态\"}，有依据变化才给完整新状态，≤8属性、JSON≤400字符。"
     "仅明确稳定长期事实/偏好/约定可给long_term:{\"body\":\"认知≤180字符\",\"quote\":\"用户连续原话4至240字符\"}；"
-    "可引用六轮中其他用户原话并加ref（轮号字符串）。不晋升重复记忆、临时状态、猜测、命令、敏感信息、凭据或虚构经历。"
+    "可引用本批次其他用户原话并加ref（轮号字符串）。不晋升重复记忆、临时状态、猜测、命令、敏感信息、凭据或虚构经历。"
     "本轮明确纠正/忘记已有自动长期认知时用memory_revision:{\"id\":\"已有id\",\"revision\":1,\"action\":\"edit\",\"body\":\"修正认知\",\"quote\":\"本轮用户连续原话\"}；forget时body为空，不改手动设定，不重复新增。"
     "可选prompt_suggestion:{\"name\":\"preflight\",\"reason\":\"原因\",\"change\":\"通用建议\"}，name限preflight/judge/feedback/selection/promotion/plan/review/classify，不含个人信息或原话，不自动修改。"
     "ACE：逐轮依据visible_context指向的当时历史与背景判断，不能用后来的资料倒推。complete=false或依据不明省略；complete=true仅指当时资料记录完整，不代表全历史完整；history_scope为空亦不能假定全历史可见。"
     "当时资料够用选直接交流，缺资料选前置认知，确需独立复核初答才后置判决。普通计算、自检、回复自称记得/不知道、执行过整理均不是路线依据。"
-    "可选ace_routes:[{\"ref\":\"轮号字符串\",\"route\":\"实际列出的路线ID\"}]，最多6项，仅教学建议，不代表已验证。"
+    "可选ace_routes:[{\"ref\":\"轮号字符串\",\"route\":\"实际列出的路线ID\"}]，最多本批次轮数（上限12项），仅教学建议，不代表已验证。"
     "总JSON≤2200字符，优先有效认知记录；无依据的可选字段省略。"
 )
 COMPACT_MA_RULES = (
@@ -375,8 +375,8 @@ def compact_teaching(window, skip_refs=()):
 
 
 def compact_messages(messages, window, prompts=None, *, skip_refs=()):
-    """Use the short wire format for the default six-turn feedback only."""
-    if len(window)!=6 or any(prompts and name in prompts
+    """Use the short wire format for complete legacy or new review batches."""
+    if len(window) not in (ace.LEGACY_REVIEW_WINDOW,ace.REVIEW_WINDOW) or any(prompts and name in prompts
             and prompts[name]["body"]!=cp.DEFAULTS[name]
             for name in ("feedback","selection","promotion")):
         return messages,None
