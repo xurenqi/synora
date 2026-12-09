@@ -98,6 +98,44 @@ class SwitchTests(unittest.TestCase):
         data["recent_context"]=[prefix,longterm.message([{**durable[0],"body":"用户偏好苹果"}]),*visible[2:]]
         self.assertEqual(cognition._preflight_projection(data)["known_context"],expected)
 
+    def test_preflight_auxiliary_uses_task_scope_and_compact_evidence(self):
+        from rebuild import layers, longterm
+        import copy
+        prefix={"role":"system","content":"基础设定\n\n"+layers.COGNITION_PROTOCOL}
+        durable=[{"id":"a"*32,"body":"用户偏好橘子","revision":2,"source_turn":"b"*32}]
+        selected={"body":"我喜欢猫","turn":"c"*32}
+        def item(source,content):
+            return {"source":source,"content":content}
+        note=item("previous_cognition","先前推测，非事实")
+        old_memory=item("long_term_memory",longterm.message(durable)["content"])
+        old_selected=item("historical_user_quote",layers.selection_message(selected)["content"])
+        quote=item("quoted_history","独立引用原文")
+        other=item("background_data","独立背景事实")
+        mismatched=item("long_term_memory","不同版本的记忆")
+        extension={**note,"new_field":"未知扩展"}
+        user={"role":"user","content":"先前推测，非事实"}
+        known={"long_term":durable,"selected":selected,"reference_notes":"独立参考资料"}
+        data={"recent_context":[prefix,user],"known_context":known,
+              "auxiliary_context":[note,old_memory,old_selected,quote,other,mismatched,extension],"user_message":"还记得吗"}
+        original=copy.deepcopy(data)
+        result=cognition._preflight_projection(data)
+        self.assertEqual(data,original)
+        self.assertEqual(result["recent_context"][1:],[user])
+        self.assertEqual(result["auxiliary_context"],[quote,other,mismatched,extension])
+        self.assertEqual(result["known_context"],{"long_term":[{"body":"用户偏好橘子"}],
+            "selected":{"body":"我喜欢猫"},"reference_notes":"独立参考资料"})
+        self.assertLess(len(json.dumps(result,ensure_ascii=False)),len(json.dumps(data,ensure_ascii=False)))
+        # Unknown evidence schema/versions must retain the original data.
+        only={"recent_context":[prefix],"known_context":{},"auxiliary_context":[note]}
+        self.assertNotIn("auxiliary_context",cognition._preflight_projection(only))
+        only["recent_context"]=[{"role":"system","content":"自定义未知前缀"}]
+        self.assertEqual(cognition._preflight_projection(only),only)
+        # Planning and judging use the existing context, not the B projection.
+        for slot,task in (("rebuild-cognition-plan","plan"),("rebuild-cognition-judge","judge")):
+            raw=cognition._messages(cognition._switch_base(None,task),data)
+            self.assertIs(cognition.switch_messages("Qwen",slot,raw),raw)
+            self.assertIn("先前推测，非事实",raw[1]["content"])
+
     def test_preflight_omits_only_generated_svg_output_hint(self):
         with tempfile.TemporaryDirectory() as root:
             chat=Chat(root,[],independent_environment=True)
