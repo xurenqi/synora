@@ -111,6 +111,47 @@ class SwitchTests(unittest.TestCase):
             data["recent_context"]=[*recent,custom]
             self.assertIn(custom,cognition._preflight_projection(data)["recent_context"])
 
+    def test_compact_ma_aliases_and_scope_are_turn_local(self):
+        from synora.runtime import Reply
+        from rebuild import layers
+        import copy
+        refs=["ma:"+"a"*32,"ma:"+"b"*32]
+        rows=[{"source":refs[0],"role":"user","quote":"我喜欢橘子","confidence":"tentative",
+               "status":"historical_dialogue_not_verified_fact"},
+              {"source":refs[1],"role":"user","quote":"现在更喜欢苹果","supersedes":refs[0],
+               "old_quote":"我喜欢橘子","new_quote":"现在更喜欢苹果",
+               "status":"historical_dialogue_not_verified_fact"}]
+        scope={"total_completed_turns":20,"visible_turns":5,"omitted_earlier_turns":15,
+               "first_visible_turn":16,"complete_history":False}
+        known={"ma_candidates":rows,"history_scope":scope}
+        original=copy.deepcopy(known)
+        prefix={"role":"system","content":"身份\n\n"+layers.COGNITION_PROTOCOL}
+        raw,_=cognition._preflight_messages(None,"现在喜欢什么",[prefix,{"role":"user","content":"现在喜欢什么"}],known,{})
+        sent=cognition.switch_messages("Qwen","rebuild-cognition-preflight",raw)
+        projected=json.loads(sent[1]["content"])["known_context"]
+        self.assertEqual(known,original)
+        self.assertEqual([r["source"] for r in projected["ma_candidates"]],["ma:1","ma:2"])
+        self.assertEqual(projected["ma_candidates"][1]["supersedes"],"ma:1")
+        self.assertEqual(projected["ma_candidates"][1]["old_quote"],rows[1]["old_quote"])
+        self.assertEqual(projected["ma_candidates"][1]["new_quote"],rows[1]["new_quote"])
+        self.assertEqual(projected["ma_candidates"][0]["confidence"],"tentative")
+        self.assertNotIn("status",projected["ma_candidates"][0])
+        self.assertNotIn("omitted_earlier_turns",projected["history_scope"])
+        self.assertEqual(projected["history_scope"]["first_visible_turn"],16)
+        reply=Reply(json.dumps({"context":"","need":"","evidence":[{"source":"ma:2","quote":"现在更喜欢苹果"},{"source":"ma:9","quote":"无效"}]},ensure_ascii=False),{})
+        restored=cognition._restore_preflight_sources(raw,sent,reply)
+        evidence=json.loads(restored.text)["evidence"]
+        self.assertEqual(evidence[0]["source"],refs[1])
+        self.assertEqual(evidence[1]["source"],"ma:9")
+        self.assertIs(cognition._restore_preflight_sources(raw,raw,reply),reply)
+        self.assertEqual(json.loads(reply.text)["evidence"][0]["source"],"ma:2")
+        self.assertLess(len(json.dumps(projected,ensure_ascii=False)),len(json.dumps(known,ensure_ascii=False)))
+        bad={**scope,"omitted_earlier_turns":14}
+        self.assertEqual(cognition._compact_preflight_metadata({"history_scope":bad})["history_scope"],bad)
+        override={"preflight":{"body":"自定义规则"}}
+        custom,_=cognition._preflight_messages(override,"现在喜欢什么",[prefix,{"role":"user","content":"现在喜欢什么"}],known,{})
+        self.assertIs(cognition.switch_messages("Qwen","rebuild-cognition-preflight",custom,override),custom)
+
     def test_active_override_and_permission_suffix_preserved(self):
         prompts={"preflight":{"body":"管理员自定义规则"},
                  "review":{"body":"不应发送的其他任务自定义内容"}}
