@@ -707,8 +707,8 @@ COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
     "只选一个必要查询；直接查询时need/context为空、evidence=[]；其他查询need≤600字符交规划。未选工具省略，普通交流不查。"
 )
 COMPACT_ACE=(
-    "\nACE教学：若task_runtime.ace_routes存在，可输出ace_route（实际路线ID）。"
-    "原上下文足够选直接交流，缺资料选前置认知，确需独立复核才后置判决；"
+    "\nACE教学：task_runtime.ace_routes存在时可输出ace_route（路线ID）。"
+    "原上下文够用选直接交流，缺资料选前置认知，须独立复核才后置判决；"
     "不以新增资料、普通计算、自检或自称记得/不知道倒推。不确定省略，不改变原判断。"
 )
 COMPACT_WEB=(
