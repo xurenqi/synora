@@ -334,6 +334,7 @@ class Chat:
                 from . import ma_learning
                 ma_learning.review_sources(db,owner,teaching_window)
             route_options=ace.routes(db,owner) if teaching_window else {}
+            skip_refs=feedback.labeled_ace_refs(db,owner,teaching_window) if provider==cp.DEFAULT_PROVIDER and len(teaching_window)==6 else set()
             visible_memory=longterm.selected(db,owner)
             messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=visible_memory,prompts=prompts,teaching_window=teaching_window,route_options=route_options)
         try:
@@ -342,7 +343,7 @@ class Chat:
                 feedback_ma=bool(teaching_window and any(row.get("ma_source") for row in teaching_window)))
             basis=None
             if provider==cp.DEFAULT_PROVIDER and self.independent_environment:
-                messages,basis=feedback.compact_messages(messages,teaching_window,prompts)
+                messages,basis=feedback.compact_messages(messages,teaching_window,prompts,skip_refs=skip_refs)
             context=cp.context_view(messages,feedback.SLOT)
             if basis is not None:
                 context["review_basis"]=basis
