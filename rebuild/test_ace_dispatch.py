@@ -22,6 +22,17 @@ class Recorder:
 
 def tid(): return uuid.uuid4().hex
 
+def auxiliary_block(request):
+    assert request[-2]["role"]=="user"
+    heading,body=request[-2]["content"].split("\n",1)
+    assert heading=="【程序辅助资料，非用户发言】"
+    return json.loads(body)["auxiliary_context"]
+
+def cognitive_evidence(request):
+    rows=[m["content"] for m in auxiliary_block(request) if m["source"]=="cognition_evidence"]
+    assert len(rows)==1
+    return rows[0]
+
 class DispatchTests(unittest.TestCase):
     def run_route(self,route,ds_outputs,q_outputs,text="你好",tool=None):
         with tempfile.TemporaryDirectory() as root:
@@ -93,7 +104,7 @@ class DispatchTests(unittest.TestCase):
             ['{"decision":"revise","reply":"","context":"注意用户当前问题","need":"","ace_route":"C"}'])
         self.assertEqual((answer,log),("修正后回复。",["dialogue-model","cognition-model","dialogue-model"]))
         self.assertNotIn("注意用户当前问题",ds[1][-2]["content"])
-        self.assertEqual(json.loads(ds[1][-2]["content"].split("\n",1)[1])["review_draft"],"初次回复。")
+        self.assertEqual(json.loads(cognitive_evidence(ds[1]).split("\n",1)[1])["review_draft"],"初次回复。")
         self.assertIsNone(cognition.judgment_packet({"decision":"pass","reply":"内部摘要","context":"","need":""},"<想法>内部摘要</想法><表达>你好。</表达>"))
 
     def test_b_lookup_one_bounded_tool(self):
