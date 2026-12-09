@@ -89,7 +89,7 @@ class SecondaryRecallTests(unittest.TestCase):
             result=lookup()
             self.assertEqual([x["quote"] for x in result["evidence"]],["我喜欢橘子。"])
             self.assertEqual(lookup([tid])["evidence"],[])
-            chat.update_session("a",session,"delete")
+            chat.update_session("a",session,"delete",True)
             self.assertEqual(lookup()["evidence"],[])
 
 
