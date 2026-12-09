@@ -266,6 +266,8 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
 # Compact only the model-facing representation. The full source window stays
 # in SQLite, and the receipt binds it by digest for version-safe recovery.
 COMPACT_FORMAT = "compact-v1"
+SELECTIVE_FORMAT = "compact-v2"
+SELECTIVE_GUIDE = "\nace_review=already_labeled的轮次已有路线标注，不再给该轮ace_routes；原对话仍用于记忆整理。MA证据及未标注轮次保持完整。"
 _SCOPE_FIELDS = ("total_completed_turns","visible_turns","omitted_earlier_turns",
                  "first_visible_turn","complete_history")
 COMPACT_GUIDE = (
@@ -319,7 +321,22 @@ def review_basis(window):
                          separators=(",",":")).encode("utf-8")).hexdigest()
 
 
-def compact_teaching(window):
+def eligible_ace_skips(window, refs):
+    return {row["ref"] for row in window if row["ref"] in refs
+            and row.get("visible_context",{}).get("complete") is True
+            and not row.get("ma_source") and not row.get("supplemental_evidence")}
+
+
+def labeled_ace_refs(db, owner, window):
+    # ace.teach only inserts revision 1; any prior label/tombstone prevents
+    # another label. Do not prune turns with MA evidence or incomplete data.
+    refs={row["ref"] for row in window if db.execute(
+        "SELECT 1 FROM rebuild_ace_labels WHERE owner=? AND turn=? LIMIT 1",
+        (owner,row["turn"])).fetchone() is not None}
+    return eligible_ace_skips(window,refs)
+
+
+def compact_teaching(window, skip_refs=()):
     rows=[{k:copy.deepcopy(v) for k,v in row.items()
            if k not in ("turn","_context_pool")} for row in window]
     original=window[-1].get("_context_pool",{}) if window else {}
@@ -334,7 +351,11 @@ def compact_teaching(window):
             pool[aliases[key]]={"dialogue_ref":match["ref"]}
         else:
             pool[aliases[key]]=copy.deepcopy(value)
+    skip_refs=eligible_ace_skips(window,skip_refs)
     for row in rows:
+        if row["ref"] in skip_refs:
+            row["visible_context"]={"complete":False,"ace_review":"already_labeled"}
+            continue
         vc=row.get("visible_context",{})
         if "history_refs" in vc:
             vc["history_refs"]=[aliases[k] for k in vc["history_refs"]]
@@ -343,10 +364,17 @@ def compact_teaching(window):
         scope=vc.get("history_scope")
         if isinstance(scope,dict) and set(scope)==set(_SCOPE_FIELDS):
             vc["history_scope"]=[scope[k] for k in _SCOPE_FIELDS]
+    if skip_refs:
+        used=set()
+        for row in rows:
+            vc=row.get("visible_context",{})
+            used.update(vc.get("history_refs",[]))
+            if "background_ref" in vc:used.add(vc["background_ref"])
+        pool={k:v for k,v in pool.items() if k in used}
     return rows,pool
 
 
-def compact_messages(messages, window, prompts=None):
+def compact_messages(messages, window, prompts=None, *, skip_refs=()):
     """Use the short wire format for the default six-turn feedback only."""
     if len(window)!=6 or any(prompts and name in prompts
             and prompts[name]["body"]!=cp.DEFAULTS[name]
@@ -359,7 +387,12 @@ def compact_messages(messages, window, prompts=None):
     if (data.get("recent_dialogue")!=original
             or data.get("context_pool")!=window[-1].get("_context_pool",{})):
         return messages,None
-    rows,pool=compact_teaching(window)
+    # Selective projection is opt-in for the exact default instruction only.
+    default=cp.text(None,"feedback")+cp.text(None,"selection")+cp.text(None,"promotion")+cp.REVISIONS+ace.TEACHING_PROTOCOL
+    if any(row.get("ma_source") for row in window):
+        default+=MA_REVIEW_INSTRUCTION
+    skip_refs=eligible_ace_skips(window,skip_refs) if messages[0]["content"]==default else set()
+    rows,pool=compact_teaching(window,skip_refs)
     data["recent_dialogue"]=rows
     data["context_pool"]=pool
     for row in reversed(rows):
@@ -381,6 +414,8 @@ def compact_messages(messages, window, prompts=None):
     if isinstance(data.get("existing_long_term"),list):
         data["existing_long_term"]=[{k:v for k,v in r.items() if k!="source_turn"}
                                     for r in data["existing_long_term"]]
-    data={"feedback_format":COMPACT_FORMAT,**data}
-    return [{"role":"system","content":compact_instruction(messages[0]["content"],window)},
+    data={"feedback_format":SELECTIVE_FORMAT if skip_refs else COMPACT_FORMAT,**data}
+    instruction=compact_instruction(messages[0]["content"],window)
+    if skip_refs:instruction+=SELECTIVE_GUIDE
+    return [{"role":"system","content":instruction},
             {"role":"user","content":json.dumps(data,ensure_ascii=False,separators=(",",":"))}],review_basis(window)
