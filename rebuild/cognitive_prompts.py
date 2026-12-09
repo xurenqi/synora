@@ -201,6 +201,9 @@ def context_view(messages,slot):
                  "configured_state_at_observation","environment_update","existing_long_term","identity_background","recent_dialogue","ace_routes","context_pool")
     else:
         allowed=("user_message","my_need","recent_context","source","available_information","known_context","history_scope")
+    # The owner-only diagnostic projection also exposes server-generated task selection.
+    if "task" in raw and "task_runtime" in raw:
+        allowed=allowed+("task_runtime","task")
     data={k:raw[k] for k in allowed if k in raw}
     known=data.get("known_context")
     if isinstance(known,dict) and "ma_candidates" in known:
