@@ -225,10 +225,28 @@ body[data-view="admin"] .composer{padding-top:0}
 .turn-usage-table tfoot{font-weight:600}
 .turn-usage-table small{display:block;font-size:10px;color:#81778f}
 #latest-round-refresh{font-size:12px;padding:7px 9px;white-space:nowrap}
+
+/* Runtime details: compact cards, expandable source groups, safe literal text. */
+.observe-body .trace-stage{border:1px solid #e5e1eb;border-radius:11px;padding:10px;margin:9px 0;min-width:0}
+.observe-body .trace-stage .observe-line{padding:0;margin:0;display:flex;justify-content:space-between;gap:5px;align-items:baseline}
+.bubble.ai .observe-body .trace-stage .observe-line::before{display:none}
+.trace-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:9px 0}
+.trace-metric{background:#f5f3f8;border-radius:7px;padding:7px 8px;min-width:0;overflow-wrap:anywhere}
+.trace-metric small{display:block;color:#81778f;font-size:11px}
+.trace-metric strong{display:block;font-size:14px;color:#40384c;font-variant-numeric:tabular-nums}
+.trace-group{border-top:1px solid #eeeaf2;margin-top:7px;padding-top:6px;min-width:0}
+.trace-group>summary{font-weight:600;min-height:30px;overflow-wrap:anywhere}
+.trace-row{margin:6px 0;padding:7px 8px;border-radius:7px;background:#f7f5fa;white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+.trace-row.trace-user{border-left:3px solid #9c8bc4}
+.trace-row.trace-assistant{border-left:3px solid #9babbf}
+.trace-row b{display:block;color:#5b536a;font-size:11px;margin-bottom:3px}
+.trace-raw{white-space:pre-wrap;overflow-wrap:anywhere;max-height:420px;overflow:auto;font-size:11px;font-family:ui-monospace,monospace}
+.trace-note{font-size:11px;color:#81778f;overflow-wrap:anywhere}
+@media(min-width:550px){.trace-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}}
 </style></head><body><header><strong id="brand"><img src="data:image/webp;base64,UklGRrIFAABXRUJQVlA4IKYFAACQIACdASrwAEMAPp1GnEolpCKhq/W6OLATiWUA1PMF0Dl04cLbv8+H6Uv9ffSOAv/2nt4/ymSAb8RJrWu+6XZccOl0ml+UX649gwyckhuurOFWhjW0VxkpV7iMvQRUuyE/M9vVIrkz3gzslSJRavqkxpWuQDpjO1xjONgovvbkP53QOOBNc3s4HiuhPnsdZfZAuTS6LzuPftzRaUWetpfvEEwqi4txrMR76Op5L4jPC+5W1QeBmS8QaG3GkKriwn+8B2vyDcF/3Nw7jgwUVeRu+17pLg6s+CLflrJGB0kpxLVukJVHg++Ne6fvR+X3ymn5X37FEdSTvQ9kU6hpAgXRuP+pzDQVuO7FI8ie4AD++w0j9SBqyCPyxQFnAk4Gvri/4DJw5hUTzWnlTMLFZf0Xclj+/cO3/P7KA7IQ3fhXiGnTJoI3RNsa1SUoJDtfG/FW1eZfHLeaVDOGvw8syyVGVdwBdPHnHU4IipJAShcSYBSQuFpRxAazjJ4rIHQ+DBAcUv16hNVMfTtuaj5x0TiTUIrGzzy2E2Gq5N3gne6gkVB0X3pA/U916JUWl/U8vekH/XgasYWXzzJu4N4XWyPHhqqUvwbzaxa9MVqXmRn600kKvMwrSXYcAWqJpfy+mNEjKAGG+OIvm2uZ4+iqgfItjbajRV3m3ehDH+f0td2Y8MX/bM1RSbHrdX4zqkGIgPY0MQ9bu0fbKpVo8UrNyDJarIFwc05Aivl7As6gt3pFuDsEzczokk8BarUcj+J1NFab70EpyI0vZctclWtDIm8ZIy4f0muXz83VjbNJPjK/3ygc4MdfrrCmQvzuqojzukfMrhLsw1fLAojYY60ttu8w/yr3PUaVmiLDwH/Ei3tLi826ULJclDx3uiEPEMwWzWKjNNJHqus+/ZWXSrJZjp9fPvzQWnDDksbg6mVP+QJS992vtrfTjk4B2yCAw7wt2YypEjPvwQxZdbN8aUhE+unWQcIVB6ZbTeHBZDS+m5dj3X3FP/fHb5ESwFqCVpc5PF3Fy2waEYrahdhzK4MIj3fHDjj4Bf/5NBAvbxy6N+ePvqWPzvaL5Nl+Ums9/n2Z+YJISi565gAgrVeqzUMPrBXgsPDRP1Z8qtXTyI+YN5T12TFYGe4AjlQKXjHCkrtOaEayDHFLlwEv2MEQ7OJQdf54WEEZV2gfgtgKt0Hq3Z9VueMasFodd/jzdToyDHIhwaq7iqRrsVi+6QIRe5A2zG41O2W05HGZ0LylagDC0t2kDvXU5dcPjdYTho0HToyEz9sehKbU6KgQt8E4uJGd2p2zM71ffWFArqHLLSSIG/q+WG3RXFA7/mEzjQPl+WVbSjF78odYxATeXOkx+UdrDHMj5IfQVF+wc2z3yly6jnSJUeJnRSlWj/DQnfC6orFAacuFB/jaHhJ5PX/doDcU++OIO/RofX1AdDFqf/nY2kn9RncXi/Q4xth+Ci7Dc5a8sU3nJTA+OPHBSPVzbT4yoUAHNsgtARcqjIoztJTp2B5lN6ddd3g2HnW4OM9Y/0PnsXPZy+UjEEKc+BWQ+Jwe8uA59zLSu26JWaWaepmRHsx5CYCjD49QAHwDgADMVBE3Ohy4p6YsiXuO4TfdL2wTGSTzS6gLVe9uLT7BqMIzhWi7327qkP1m3Y4aVx8kmQxmUAr3uubkAqyS9M4+UKSsXh5zfgkGXpznBlB3kQaW2u+crKSbDOQDf99/2Nx03PvHS1dWsE0sBFmeFXPoURGNZgarNAgMO4mctMvIHC9Ln+H+bHOxwcH23SSZzoD7oj+r0pHd6KQImlppHfl2d//dOwiNGniyUWBUHCc3WqsPnMB8IllQsc0BIMLmqY2Ai0esgfXhMTz4J+y6ImAS1ogR+HxOPRvMDjL1nMuyTi1W9unwSuJw4lI7B+Qa8rZhoAAAlsogAAAAAAA=" width="240" height="67" alt="Synora"><span id="brand-suffix"></span></strong><div style="display:flex;gap:8px"><button id="admin-entry" class="admin-entry">后台</button><button id="local-account" hidden>账号</button><button id="toggle" aria-label="会话列表">会话</button></div></header><div class="layout"><aside id="sidebar"><button class="primary" id="new" style="width:100%">＋ 新对话</button><h2>最近会话</h2><div id="sessions"></div><details id="deleted-list" hidden><summary>最近删除</summary><div id="deleted-items"></div></details></aside><main><section class="admin-dashboard admin-only" aria-label="管理员设置"><h1>管理后台</h1><p>仅限管理员 · 认知、模型与运行记录</p><div class="admin-modules"><button id="admin-cognition"><strong>认知管理</strong><small>记忆、提示词与 ACO</small></button><button id="settings"><strong>模型设置</strong><small>模型与 API</small></button><button id="state-open"><strong>状态空间</strong><small>环境状态及历史版本</small></button><button id="feedback"><strong>自动认知</strong><small>共享判断与反馈记录</small></button><button id="admin-invites"><strong>用户管理</strong><small>邀请邮箱、撤销访问</small></button><button id="local-accounts-admin" hidden><strong>账号密码管理</strong><small>创建账号、重置密码</small></button><button id="fflogs-settings"><strong>FF Logs 设置</strong><small>公开战绩查询 · 无模型调用</small></button></div></section><div class="bar"><strong id="title">聊天</strong><div style="display:flex;align-items:center;gap:6px;min-width:0"><select id="provider" aria-label="模型" style="max-width:140px"></select></div></div><div id="messages" aria-live="polite"></div><div class="composer"><div id="status" role="status"></div><section id="followup-queue" hidden aria-label="追问队列"></section><div id="share-toolbar" hidden><span id="share-count">已选 0 条</span><button id="share-export" type="button">分享所选</button><button id="share-cancel" type="button">取消</button></div><div id="reply-draft" hidden><span id="reply-text"></span><button id="reply-cancel" type="button">×</button></div><p id="ma-guest-notice" hidden style="max-width:820px;margin:0 auto 5px;font-size:12px;color:var(--muted)">记忆联想已启用 · 仅使用本账号历史对话</p><label id="web-consent" hidden style="display:none;max-width:820px;margin:0 auto 5px;font-size:12px;color:var(--muted)"><input type="checkbox" id="web-allowed"> 本会话允许联网，关闭前持续有效（必要搜索词将发送至外部服务，请勿含私人信息）</label><form id="form"><textarea id="text" rows="3" aria-label="消息" placeholder="说点什么…" maxlength="8000"></textarea><div class="composer-tools"><span class="composer-hint" id="composer-hint">Enter 发送 · Shift + Enter 换行</span><span id="draft-count" aria-label="字数"></span><button id="send" class="primary" type="submit" disabled>发送</button></div></form></div></main></div>
 <dialog id="fflogs-dialog"><form method="dialog"><h2>FF Logs 查询设置</h2><p>在 <a href="https://www.fflogs.com/api/clients/" target="_blank" rel="noopener noreferrer">FF Logs 官方网站</a> 创建 V2 Public Client。此凭据仅用于公开战绩查询，不需要绑定角色。</p><p id="fflogs-config-state" role="status"></p><label>Client ID<input id="fflogs-id" autocomplete="off" maxlength="256"></label><label>Client Secret<input id="fflogs-secret" type="password" autocomplete="off" maxlength="256"></label><p>凭据只保存在服务器，已保存的内容不会回显。查询示例：#fflogs 白银乡 角色名；开启联网后使用。</p><div class="dialog-actions"><button type="button" id="fflogs-save" class="primary">保存</button><button>关闭</button></div></form></dialog>
 <dialog id="invite-dialog"><h2>用户管理</h2><small>管理员身份固定；邀请用户仅能使用自己的聊天空间。撤销不删除聊天记录。</small><form id="invite-form"><label for="invite-email">朋友的邮箱</label><input id="invite-email" type="email" maxlength="254" autocomplete="off" required placeholder="name@example.com"><footer><button type="submit" class="primary">添加白名单</button></footer></form><div id="invite-list"></div><p id="invite-sync-state"></p><details><summary>Cloudflare 自动同步设置</summary><p><small>只需配置一次限定本应用 Access 策略编辑权限的 API Token。未配置时，需另外在 Cloudflare 的邮箱名单中添加朋友。</small></p><form id="invite-token-form"><label for="invite-token">Cloudflare API Token（不回显）</label><input id="invite-token" type="password" autocomplete="new-password" maxlength="512" required placeholder="一次性配置专用令牌"><footer><button type="submit">保存并同步</button></footer></form><button id="invite-sync" type="button">重新同步</button></details><p id="invite-status" role="status"></p><footer><button id="invite-close">关闭</button></footer></dialog>
-<dialog id="config"><h2>模型设置</h2><small>连接你的模型服务。密钥仅在保存时提交，不会回显。</small><form id="config-form"><label for="config-provider">供应商</label><select id="config-provider"><option>DeepSeek</option></select><label><input type="checkbox" id="config-enabled" checked> 启用</label><label for="config-model">模型 ID</label><input id="config-model" maxlength="128" autocomplete="off" placeholder="供应商实际模型 ID"><div id="config-custom-endpoint"><label for="config-endpoint">自定义 Chat Completions 地址</label><input id="config-endpoint" type="url" autocomplete="off" maxlength="300" placeholder="https://.../compatible-mode/v1/chat/completions"></div><label for="config-key">API 密钥</label><input id="config-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="首次配置请填写"><p id="config-status" role="status"></p><footer><button type="button" id="config-close">关闭</button><button class="primary" type="submit">保存</button></footer></form></dialog>
+<dialog id="config"><h2>模型设置</h2><small>连接你的模型服务。密钥仅在保存时提交，不会回显。</small><form id="config-form"><label for="config-provider">供应商</label><select id="config-provider"><option>DeepSeek</option></select><label><input type="checkbox" id="config-enabled" checked> 启用</label><label for="config-model">模型 ID</label><input id="config-model" maxlength="128" autocomplete="off" placeholder="供应商实际模型 ID"><div id="config-custom-endpoint"><label for="config-endpoint">自定义 Chat Completions 地址</label><input id="config-endpoint" type="url" autocomplete="off" maxlength="300" placeholder="https://.../compatible-mode/v1/chat/completions"></div><div id="config-thinking-wrap"><label for="config-thinking">DeepSeek 思考模式</label><select id="config-thinking"><option value="disabled">关闭（默认）</option><option value="enabled">开启</option></select><small>开启可能增加耗时与输出 Token。仅在保存后生效。</small></div><label for="config-key">API 密钥</label><input id="config-key" type="password" maxlength="8192" autocomplete="new-password" placeholder="首次配置请填写"><p id="config-status" role="status"></p><footer><button type="button" id="config-close">关闭</button><button class="primary" type="submit">保存</button></footer></form></dialog>
 <dialog id="ma-feedback-dialog"><h2>MA 联想详情</h2><small>区分候选、认知选择、回答上下文；模型是否真正依赖资料只能通过验证或人工评价判断。</small><div id="ma-feedback-list"></div><p id="ma-feedback-status" role="status"></p><footer><button id="ma-feedback-close">关闭</button></footer></dialog>
 <dialog id="cognition-dialog"><h2>认知管理</h2><small>手动认知与自动认知并存，历史证据不改写。保存后用于后续交流，不额外调用模型。</small><div id="cognition-tabs" class="cognition-tabs"></div><div id="cognition-body"></div><p id="cognition-status" role="status"></p><footer><button id="cognition-close">关闭</button></footer></dialog>
 <dialog id="feedback-dialog"><h2>共享认知</h2><small>共享判断及自行推断的内部状态，可以保留分歧。推断不等于真实感受。</small><p id="feedback-note" style="white-space:pre-wrap;overflow-wrap:anywhere"></p><small id="feedback-source"></small><p id="feedback-status" role="status"></p><footer><button id="feedback-manage" class="primary">管理认知</button><button id="feedback-close">关闭</button></footer><small>认知由系统按需自动更新，此处仅供查看。</small></dialog>
@@ -473,29 +491,84 @@ function observeText(x){
  for(const p of x.stages||[]){lines.push([stamp(p.started),p.provider,p.label==='ACE 降级'?'ACO 降级':p.label,p.status,p.kind==='model'?seconds(p.elapsed):null].filter(Boolean).join(' · '));if(p.usage)lines.push('  '+usageLine(p.usage),'  '+cacheLine(p.usage)+'；完成：'+stamp(p.finished));if(p.detail)lines.push('  '+p.detail);}
  return lines.join('\n');
 }
+// BEGIN STRUCTURED TRACE
+function traceEl(tag,cls,text){const el=document.createElement(tag);if(cls)el.className=cls;if(text!=null)el.textContent=String(text);return el;}
+function traceGroup(label,children,open=false){
+ const d=traceEl('details','trace-group');d.open=open;d.append(traceEl('summary','',label),...children);return d;
+}
+function traceRow(label,value,cls=''){
+ const d=traceEl('div','trace-row '+cls);d.append(traceEl('b','',label),traceEl('div','',typeof value==='string'?value:JSON.stringify(value,null,2)));return d;
+}
+function traceMetrics(u,elapsed){
+ const grid=traceEl('div','trace-metrics');
+ for(const [k,v] of [['输入 Token',count(u?.input_tokens)],['输出 Token',count(u?.output_tokens)],['缓存命中',cacheRate(u)],['耗时',seconds(elapsed)]]){const d=traceEl('div','trace-metric');d.append(traceEl('small','',k),traceEl('strong','',v));grid.append(d);}
+ return grid;
+}
+function traceContext(p){
+ const ctx=p.context||{},data=ctx.data||{},nodes=[];
+ if(typeof data.user_message==='string')nodes.push(traceRow('本轮用户原话',data.user_message,'trace-user'));
+ const recent=Array.isArray(data.recent_context)?data.recent_context:[];
+ const historical=recent.filter(m=>m&&['user','assistant'].includes(m.role)&&typeof m.content==='string');
+ const setup=recent.filter(m=>m?.role==='system'&&typeof m.content==='string');
+ if(historical.length)nodes.push(traceGroup('近期历史 · '+historical.length+' 条',historical.map(m=>traceRow(m.role==='user'?'用户 · 历史发言':'月汐 · 历史回复',m.content,m.role==='user'?'trace-user':'trace-assistant'))));
+ if(setup.length)nodes.push(traceGroup('基础设定 · '+setup.length+' 项',setup.map(m=>traceRow('系统设定',m.content))));
+ const known=data.known_context||{},scope=known.history_scope||data.history_scope,mem=[];
+ if(scope&&typeof scope==='object')mem.push(traceRow('历史范围',count(scope.visible_turns)+' / '+count(scope.total_completed_turns)+' 轮'+(scope.complete_history===false?' · 历史未完全载入':'')));
+ if(known.selected?.body)mem.push(traceRow('已选记忆',known.selected.body));
+ if(Array.isArray(known.long_term))for(const row of known.long_term)if(typeof row?.body==='string')mem.push(traceRow('长期认知',row.body));
+ if(typeof known.reference_notes==='string'&&known.reference_notes)mem.push(traceRow('参考资料',known.reference_notes));
+ if(known.recall?.body)mem.push(traceRow('历史认知摘要',known.recall.body));
+ if(Array.isArray(known.ma_candidates)&&known.ma_candidates.length){
+  const candidates=known.ma_candidates.map(m=>traceRow('候选 '+(m.source||'')+' · '+({user:'用户',ai:'月汐',assistant:'月汐'}[m.role]||'来源未标注'),({tentative:'关联待确认',calibrated:'已校准'}[m.confidence]||m.confidence||'未知')+' · 原文未展示'));
+  mem.push(traceGroup('MA 联想候选 · '+candidates.length+' 条',candidates));
+ }
+ if(typeof known.ma_lookup_available==='boolean')mem.push(traceRow('MA 检索',known.ma_lookup_available?'可用':'不可用'));
+ if(mem.length)nodes.push(traceGroup('已知记忆与检索',mem));
+ const sources={quoted_history:'引用历史',previous_cognition:'先前认知整理',historical_user_quote:'历史用户原话',long_term_memory:'长期认知',user_supplied_background:'用户提供的背景',background_data:'背景资料',assistant_memory_task:'ACO 操作回执',cognition_evidence:'认知证据',other:'其他资料'};
+ if(ctx.auxiliary_overview&&typeof ctx.auxiliary_overview==='object'){
+  const items=Object.entries(ctx.auxiliary_overview).map(([k,v])=>traceRow(sources[k]||'其他资料',count(v)+' 项 · 原文未展示'));
+  if(items.length)nodes.push(traceGroup('辅助资料来源',items));
+ }
+ if(data.task_runtime&&typeof data.task_runtime==='object')nodes.push(traceGroup('任务与可用能力',[traceRow('运行参数',data.task_runtime)]));
+ const raw=[traceRow('认知指令',p.instruction||'未记录')];
+ if(p.context)raw.push(traceEl('pre','trace-raw',JSON.stringify(data,null,2)));
+ if(ctx.omitted_fields?.length)raw.push(traceEl('div','trace-note','未展示字段：'+ctx.omitted_fields.join('、')+'（不会从其他记录补全）'));
+ nodes.push(traceGroup('原始诊断数据（可查看部分）',raw));
+ return traceGroup('本次认知上下文',nodes);
+}
+// END STRUCTURED TRACE
 function updateObserve(panel,x){
  panel._snapshot=x;
  const latest=x.stages?.at(-1);
- panel.querySelector('summary').textContent=x.state==='pending'?(latest?'运行详情 · '+(latest.label==='ACE 降级'?'ACO 降级':latest.label)+' '+(latest.status==='pending'?'进行中':''):'运行详情 · 准备中'):(typeof x.elapsed==='number'?'运行详情（用时 '+seconds(x.elapsed)+'）':'运行详情');
+ panel.querySelector('summary').textContent=x.state==='pending'?(latest?'运行详情 · '+latest.label+' '+(latest.status==='pending'?'进行中':''):'运行详情 · 准备中'):(typeof x.elapsed==='number'?'运行详情（用时 '+seconds(x.elapsed)+'）':'运行详情');
  const body=panel.querySelector('.observe-body');
+ const opened=new Set(Array.from(body.querySelectorAll('details[open]')).map(d=>d.dataset.traceKey).filter(Boolean));
  body.replaceChildren();
  if(x.state==='not_started'){body.textContent='请求尚未登记';return;}
- const totals=document.createElement('div');totals.className='observe-totals';
- totals.textContent=['请求 '+stamp(x.requested),'完成 '+stamp(x.finished)+' · '+seconds(x.elapsed),'合计 · '+count(x.call_count)+' 次',usageLine(x.usage),cacheLine(x.usage)].join('\n');
- if(x.usage_by_model?.length){const by=document.createElement('details');by.className='observe-detail';const sum=document.createElement('summary');sum.textContent='分模型汇总';const content=document.createElement('div');content.className='observe-detail';content.textContent=modelUsageLines(x).join('\n');by.append(sum,content);totals.append(by);}
- body.append(totals,turnUsageTable(x));
- if(x.ace_dispatch){const el=document.createElement('div');el.className='observe-detail';el.textContent='ACO 认知路线：'+(x.ace_dispatch.route||'原流程')+' · '+aceReason(x.ace_dispatch.reason);body.append(el);}
- if(x.selected_context){const el=document.createElement('div');el.className='observe-detail';el.textContent='本轮已选认知：'+x.selected_context;body.append(el);}
+ const totals=traceEl('div','observe-totals');
+ totals.append(traceEl('strong','','本轮概览 · '+count(x.call_count)+' 次调用'),traceMetrics(x.usage,x.elapsed),
+  traceEl('div','trace-note','总计 '+count(x.usage?.total_tokens)+' Token · '+cacheLine(x.usage)));
+ if(x.ace_dispatch)totals.append(traceRow('ACE 路线',(x.ace_dispatch.route||'原流程')+' · '+aceReason(x.ace_dispatch.reason)));
+ if(x.usage_by_model?.length)totals.append(traceGroup('分模型汇总',[turnUsageTable(x),traceEl('div','observe-detail',modelUsageLines(x).join('\n'))]));
+ totals.append(traceGroup('请求时间',[traceRow('请求 / 上下文准备 / 完成',[stamp(x.requested),stamp(x.assembled),stamp(x.finished)].join('\n'))]));
+ body.append(totals);
+ if(x.selected_context)body.append(traceRow('本轮已选认知',x.selected_context));
  const states={pending:'进行中',done:'完成',uncertain:'未确认',selected:'已选取',unavailable:'不可用',not_selected:'未选取',not_usable:'未采用',invalid_arguments:'参数无效',result_too_large:'结果过大'};
  for(const p of x.stages||[]){
-  const line=document.createElement('div');line.className='observe-line';
-  const title=document.createElement('span');title.textContent=(p.provider?p.provider+' · ':'')+(p.label==='ACE 降级'?'ACO 降级':p.label);
-  const meta=document.createElement('small');meta.textContent=[stamp(p.started),states[p.status]||p.status,p.kind==='model'?seconds(p.elapsed):null].filter(Boolean).join(' · ');
-  line.append(title,meta);body.append(line);
-  if(p.detail||p.usage){const d=document.createElement('div');d.className='observe-detail';d.textContent=p.detail||(usageLine(p.usage)+'\n'+cacheLine(p.usage)+'；完成 '+stamp(p.finished));body.append(d);}
-  if(p.cognition_prompt){const details=document.createElement('details');const title=document.createElement('summary');title.textContent='本次认知提示词与上下文';const prompt=document.createElement('div');prompt.className='observe-detail';prompt.textContent=p.cognition_prompt.instruction;details.append(title,prompt);const ctx=p.cognition_prompt.context;if(ctx){const context=document.createElement('div');context.className='observe-detail';context.textContent='本次输入（可查看部分）：\n'+JSON.stringify(ctx.data,null,2)+(ctx.omitted_fields?.length?'\n未展示的内部草稿或原始资料字段：'+ctx.omitted_fields.join('、'):'');details.append(context);}body.append(details);}
+  const card=traceEl('section','trace-stage');
+  const line=traceEl('div','observe-line');line.append(traceEl('strong','',(p.provider?p.provider+' · ':'')+(p.label==='ACE 降级'?'ACO 降级':p.label)),traceEl('small','',[states[p.status]||p.status,stamp(p.started)].filter(Boolean).join(' · ')));card.append(line);
+  if(p.usage){card.append(traceMetrics(p.usage,p.elapsed),traceEl('div','trace-note',cacheLine(p.usage)+' · 合计 '+count(p.usage.total_tokens)+' Token'));}
+  if(p.provider==='DeepSeek'&&p.kind==='model'){
+   const mode=({enabled:'已开启',disabled:'已关闭'}[p.thinking_mode]||'未记录');
+   card.append(traceRow('思考模式',mode+' · 推理 Token：'+count(p.reasoning_tokens)+(p.reasoning_tokens!=null?'（包含在输出 Token 内）':'')));
+  }else if(p.reasoning_tokens!=null){card.append(traceRow('推理 Token',count(p.reasoning_tokens)));}
+  if(p.detail)card.append(traceRow('实际事件',p.detail));
+  if(p.cognition_prompt){const d=traceContext(p.cognition_prompt);d.dataset.traceKey=p.key+':context';d.open=opened.has(d.dataset.traceKey);card.append(d);}
+  body.append(card);
  }
- body.append(smallButton('复制运行详情',()=>copyText(observeText(x))));
+ if(x.memory_operations?.length)body.append(traceGroup('ACO 记忆操作 · '+x.memory_operations.length+' 项',x.memory_operations.map(m=>traceRow(({ADD:'新增',REPLACE:'修订',DELETE:'删除'}[m.op]||m.op)+' · '+m.layer,({pending:'待生效',done:'已应用',rejected:'未应用'}[m.state]||m.state)))));
+ if(x.state==='done'&&typeof x.answer==='string')body.append(traceGroup('最终回复',[traceRow('月汐',x.answer,'trace-assistant')]));
+ body.append(smallButton('复制运行摘要',()=>copyText(observeText(x))));
 }
 function updatePublicProgress(panel,x){
  const labels={not_started:'等待处理',pending:'正在处理消息',done:'回复已完成',uncertain:'结果未确认'};
@@ -1326,12 +1399,12 @@ function showFeedback(data){const notes=data.perspectives||(data.note?[data.note
 $('feedback').onclick=async()=>{if(busy)return;try{const x=await api('/api/feedback');showFeedback(x);$('feedback-status').textContent='';controls();$('feedback-dialog').showModal();}catch(e){status(e.message);}};
 $('feedback-close').onclick=()=>$('feedback-dialog').close();
 let configRows={};
-function fillConfig(){const name=$('config-provider').value;const x=configRows[name]||{};$('config-enabled').checked=x.enabled===true;$('config-model').value=x.model||'';$('config-endpoint').value=x.endpoint||'';$('config-custom-endpoint').hidden=name==='DeepSeek';$('config-key').value='';$('config-key').placeholder=x.configured?'已配置，留空保留原密钥':'首次配置请填写';$('config-status').textContent='';}
+function fillConfig(){const name=$('config-provider').value;const x=configRows[name]||{};$('config-enabled').checked=x.enabled===true;$('config-model').value=x.model||'';$('config-endpoint').value=x.endpoint||'';$('config-custom-endpoint').hidden=name==='DeepSeek';$('config-thinking-wrap').hidden=name!=='DeepSeek';$('config-thinking').value=x.thinking==='enabled'?'enabled':'disabled';$('config-key').value='';$('config-key').placeholder=x.configured?'已配置，留空保留原密钥':'首次配置请填写';$('config-status').textContent='';}
 $('settings').onclick=async()=>{try{configRows=await api('/api/settings');const sel=$('config-provider');const prior=sel.value;sel.replaceChildren(...Object.keys(configRows).map(name=>new Option(name,name)));if(Object.hasOwn(configRows,prior))sel.value=prior;fillConfig();$('config').showModal();}catch(e){status(e.message);}};
 $('config-provider').onchange=fillConfig;
 $('config-close').onclick=()=>{$('config-key').value='';$('config').close();};
 $('config').addEventListener('close',()=>{$('config-key').value='';});
-$('config-form').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{configRows=await api('/api/settings',{provider:$('config-provider').value,enabled:$('config-enabled').checked,model:$('config-model').value,endpoint:$('config-endpoint').value,key:$('config-key').value});fillConfig();$('config-status').textContent='已保存；请返回聊天发送消息进行实际验证。';await load();}catch(err){$('config-status').textContent='未保存：'+err.message;}finally{$('config-key').value='';b.disabled=false;}};
+$('config-form').onsubmit=async e=>{e.preventDefault();const b=e.submitter;b.disabled=true;try{configRows=await api('/api/settings',{provider:$('config-provider').value,enabled:$('config-enabled').checked,model:$('config-model').value,endpoint:$('config-endpoint').value,key:$('config-key').value,...($('config-provider').value==='DeepSeek'?{thinking:$('config-thinking').value}:{})});fillConfig();$('config-status').textContent='已保存；请返回聊天发送消息进行实际验证。';await load();}catch(err){$('config-status').textContent='未保存：'+err.message;}finally{$('config-key').value='';b.disabled=false;}};
 let stateRevision=0,stateHistory=[];
 function field(tag,value,placeholder){const e=document.createElement(tag);e.value=value??'';if(placeholder)e.placeholder=placeholder;return e;}
 function frequencySelect(value='fast',label='变化频率'){const e=document.createElement('select');e.setAttribute('aria-label',label);e.title=label;for(const [v,t] of [['stable','固定'],['slow','低频'],['fast','高频']])e.append(new Option(t,v));e.value=value;return e;}
