@@ -647,7 +647,7 @@ def projection(db, owner, request, query, proposal, messages):
     if report.get("visible_hit"):
         # The fitted context may truncate or transform a stored message.
         report["visible_hit"] = any(
-            m["role"] == "user" and match[1] in m["content"] for m in messages[1:-1]
+            m["role"] == "user" and not m.get("_source") and match[1] in m["content"] for m in messages[1:-1]
         )
         if report["visible_hit"]:
             return None
