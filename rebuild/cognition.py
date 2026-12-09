@@ -64,11 +64,37 @@ def model_runtime(runtime, name, limit=768, timeout=20):
     aux.register_provider(adapter)
     return aux
 
+def _partition_context(recent):
+    history=[]; auxiliary=[]
+    for m in recent:
+        if isinstance(m,dict) and m.get("_source"):
+            auxiliary.append({"source":m["_source"],"content":m["content"]})
+        else:
+            history.append(m)
+    return history,auxiliary
+
+def _dialogue_wire(messages):
+    # Preserve real dialogue roles. Background and quoted text are data in
+    # the current request, not extra human turns or system instructions.
+    if not messages or not any(m.get("_source") for m in messages):
+        return messages
+    history,auxiliary=_partition_context(messages[:-1])
+    current=messages[-1]["content"]
+    if auxiliary:
+        current=json.dumps({"auxiliary_context":auxiliary,"current_user_message":current},
+                           ensure_ascii=False,separators=(",",":"))
+    return [*history,{"role":"user","content":current}]
+
 def _messages(instruction, data):
+    if isinstance(data.get("recent_context"),list):
+        history,auxiliary=_partition_context(data["recent_context"])
+        if auxiliary:
+            data={**data,"recent_context":history,"auxiliary_context":auxiliary}
+
     # Preserve the exact JSON contract while keeping the common prefix stable.
     # recent_context already contains stable identity/background plus ordered
     # history. Scope, selected recall, current question and draft vary per turn.
-    order=("available_information","recent_context","known_context","history_scope","source")
+    order=("available_information","recent_context","auxiliary_context","known_context","history_scope","source")
     stable={k:data[k] for k in order if k in data}
     stable.update((k,v) for k,v in data.items() if k not in stable and k!="user_message")
     if "user_message" in data: stable["user_message"]=data["user_message"]
@@ -380,13 +406,13 @@ async def _control_reply(runtime,owner,event,provider,messages,prompt,tools,firs
     return answer,True
 
 async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, selector=cp.DEFAULT_PROVIDER, prompts=None, first=None):
-    if first is None: first=_task_reply(await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
+    if first is None: first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"))
     controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
     if controlled is not None:return controlled
     parts=fmt.inspect(first.text,packet)
     if parts.mode=="plain":
         return first.text,False
-    recent=[{"role":m["role"],"content":m["content"][:1000]} for m in messages[:-1] if m["role"]!="system"][-4:]
+    recent=_recent(messages)
     if parts.mode=="ambiguous" or (parts.thought and not parts.need and (not parts.reply or fmt.HINT.search(parts.thought))):
         parts=await classify(runtime,event,prompt,first.text,recent,owner=owner,selector=selector,prompts=prompts)
     wish=parts.need if 0<len(parts.need)<=600 else None
@@ -406,7 +432,7 @@ async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, 
     # No internal output is delivered. The original user turn stays last.
     final_messages=_context_messages(messages,{"lookup":context})
     try:
-        final=_task_reply(await model_runtime(runtime,provider,limit=2048,timeout=25).respond(provider,final_messages,event_seq=event,slot="rebuild-chat-final"))
+        final=_task_reply(await model_runtime(runtime,provider,limit=2048,timeout=25).respond(provider,_dialogue_wire(final_messages),event_seq=event,slot="rebuild-chat-final"))
         output=final_text(final.text)
         if output is None and not fmt.explicit_signal(final.text) and final.text.strip():
             classified=await classify(runtime,event,prompt,final.text,recent,final=True,owner=owner,selector=selector,prompts=prompts)
@@ -544,7 +570,9 @@ def judgment_packet(obj,draft):
     return p
 
 def _recent(messages):
-    return [{"role":m["role"],"content":m["content"][:1000]} for m in messages[:-1] if m["role"]!="system"][-4:]
+    history=[m for m in messages[:-1] if m["role"]!="system" and not m.get("_source")][-4:]
+    auxiliary=[m for m in messages[:-1] if m.get("_source")][-4:]
+    return [{**m,"content":m["content"][:1000]} for m in history+auxiliary]
 
 def source_evidence(proposals,known_context,messages):
     """Only independently sourced, verbatim, missing excerpts may reach dialogue."""
@@ -607,7 +635,10 @@ def _context_messages(messages,context,*,final=False,preflight=False):
     if "review_draft" in data:
         heading+="附初答供独立复核，不把初答当作事实；根据原问题和资料重新回答。"
     from . import ace_memory_tasks
-    return [*messages[:-1],{"role":"user","content":heading+"\n"+ace_memory_tasks.isolate(json.dumps(data,ensure_ascii=False))[0]},messages[-1]]
+    supplemental={"role":"user","content":heading+"\n"+ace_memory_tasks.isolate(json.dumps(data,ensure_ascii=False))[0]}
+    if messages[-1].get("_source")=="current_user":
+        supplemental["_source"]="cognition_evidence"
+    return [*messages[:-1],supplemental,messages[-1]]
 
 def _direct_public(text):
     # Ordinary language is ordinary language: do not treat lookup keywords as
@@ -623,7 +654,7 @@ def _direct_public(text):
 async def _regenerate(runtime,owner,event,provider,messages,prompt,context,selector,prompts):
     try:
         reply=await model_runtime(runtime,provider,limit=2048,timeout=25).respond(
-            provider,_context_messages(messages,context,final=True),event_seq=event,slot="rebuild-chat-final")
+            provider,_dialogue_wire(_context_messages(messages,context,final=True)),event_seq=event,slot="rebuild-chat-final")
         output=_direct_public(_task_reply(reply).text)
         if output is not None: return output
         return "我暂时没能确认。"
@@ -697,7 +728,7 @@ def _switch_base(prompts, task):
 # Independent task prompts: do not send other CASEs to the model. Keep the
 # old prompt builders as the reference for managed overrides/non-Qwen calls.
 COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
-    "判断资料是否足够，不作答。recent_context已见，known_context额外。"
+    "资料是否足够？不作答。recent_context为历史/设定，auxiliary_context为辅助资料，known_context额外。"
     "history_scope不完整：可见首条非全会话首条；未见不等于未发生。"
     "旧提问不能证明答案，助手自述非事实；排除当前提问，核对人物、时间、版本。"
     "够用输出{\"context\":\"\",\"need\":\"\",\"evidence\":[]}。"
@@ -827,6 +858,7 @@ def _preflight_projection(data):
     visible_messages=[item for item in recent[1:] if isinstance(item,dict)]
     visible_contents={item.get("content") for item in visible_messages
                       if item.get("role")=="user" and isinstance(item.get("content"),str)}
+    visible_contents.update(m["content"] for m in data.get("auxiliary_context",[]) if isinstance(m,dict) and isinstance(m.get("content"),str))
     duplicates=set()
     # Retain the visible copy; only remove the second copy in known_context.
     # Exact matching avoids collapsing similar but independently sourced facts.
@@ -984,7 +1016,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
     if kind=="legacy":
         return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts)
     if kind=="direct":
-        first=_task_reply(await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
+        first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"))
         controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
         if controlled is not None:return controlled
         output=_direct_public(first.text)
@@ -1060,12 +1092,12 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         except Exception:
             _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"evidence_unavailable"})
             combined={"lookup":FAIL,"history_scope":(known_context or {}).get("history_scope")}
-        first=_task_reply(await runtime.respond(provider,_context_messages(messages,combined,final=True,preflight=True),event_seq=event,slot="rebuild-chat"))
+        first=_task_reply(await runtime.respond(provider,_dialogue_wire(_context_messages(messages,combined,final=True,preflight=True)),event_seq=event,slot="rebuild-chat"))
         # Ordinary preflight stays at two model calls; optional bounded
         # history exploration preserves all evidence and generates only once.
         return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or history is not None or clock is not None or public_web is not None or direct is not None or ma_query is not None)
     if kind=="postjudge":
-        first=_task_reply(await runtime.respond(provider,messages,event_seq=event,slot="rebuild-chat"))
+        first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"))
         controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
         if controlled is not None:return controlled
         try:
