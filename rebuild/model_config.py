@@ -1,6 +1,7 @@
 """Private owner model settings for the new instance."""
 from __future__ import annotations
 import json
+import copy
 import os
 import tempfile
 import threading
@@ -10,13 +11,15 @@ from urllib.request import Request, build_opener
 from synora.runtime import CompatibleProvider, NoRedirect, Reply
 
 
-def dialogue_sampling(name):
-    return {"temperature": 0.5, "thinking": "disabled"} if name == "DeepSeek" else {}
+def dialogue_sampling(name, thinking="disabled"):
+    if name!="DeepSeek":return {}
+    if thinking not in ("enabled","disabled"):raise ValueError("invalid thinking mode")
+    return {"temperature": 0.5, "thinking": thinking}
 
 
 class KeyProvider(CompatibleProvider):
-    def __init__(self,name,endpoint,model,key):
-        super().__init__(name,endpoint,model,"",max_tokens=2048,**dialogue_sampling(name))
+    def __init__(self,name,endpoint,model,key,thinking="disabled"):
+        super().__init__(name,endpoint,model,"",max_tokens=4096 if name=="DeepSeek" and thinking=="enabled" else 2048,**dialogue_sampling(name,thinking))
         self._key=key
 
     def _complete(self,messages):
@@ -63,10 +66,21 @@ class ModelConfig:
         model,key=row.get("model"),row.get("key")
         if not isinstance(model,str) or not model.strip() or len(model)>128:
             raise ValueError("invalid model")
+        thinking=row.get("thinking","disabled")
+        if name=="DeepSeek":
+            dialogue_sampling(name,thinking)
+            if row.get("use_default") is True:
+                original=self.defaults.get(name)
+                if original is None or original.model!=model or not isinstance(original,CompatibleProvider):
+                    raise ValueError("default model unavailable")
+                provider=copy.copy(original)
+                provider.thinking=thinking
+                provider.max_tokens=4096 if thinking=="enabled" else original.max_tokens
+                return provider
         if not isinstance(key,str) or not 1<=len(key)<=8192 or any(c.isspace() or ord(c)<33 or ord(c)>126 for c in key):
             raise ValueError("invalid key")
         endpoint="https://api.deepseek.com/chat/completions" if name=="DeepSeek" else self.qwen_endpoint(row.get("endpoint",""))
-        return KeyProvider(name,endpoint,model.strip(),key)
+        return KeyProvider(name,endpoint,model.strip(),key,thinking)
 
     def providers(self):
         with self.lock:
@@ -83,7 +97,8 @@ class ModelConfig:
             active={p.name:p for p in self.providers()}
             return {name:{"enabled":name in active,"configured":name in active,
                 "model":active[name].model if name in active else "",
-                "endpoint":active[name].endpoint if name=="Qwen" and name in active else ""} for name in self.NAMES}
+                "endpoint":active[name].endpoint if name=="Qwen" and name in active else "",
+                **({"thinking":getattr(active.get(name),"thinking",None) or "disabled"} if name=="DeepSeek" else {})} for name in self.NAMES}
 
     def update(self,body,chat):
         if not isinstance(body,dict) or body.get("provider") not in self.NAMES or type(body.get("enabled")) is not bool:
@@ -101,6 +116,13 @@ class ModelConfig:
                 new={"enabled":True,"model":body.get("model"),"key":key}
                 if name=="Qwen":
                     new["endpoint"]=body.get("endpoint")
+                else:
+                    new["thinking"]=body.get("thinking",old.get("thinking","disabled"))
+                    if not key and (not old or old.get("use_default") is True):
+                        original=self.defaults.get(name)
+                        if original is not None and original.model==new["model"]:
+                            new.pop("key")
+                            new["use_default"]=True
                 self._provider(name,new)
             candidate={**self.data,name:new}
             # Save only new instance owner settings. No inherited credentials.
