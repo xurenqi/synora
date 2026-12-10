@@ -16,6 +16,7 @@ rebuild = ["gunicorn>=23,<24", "PyJWT[crypto]>=2.10,<3", "filelock>=3.16,<4"]
 rebuild-ma = ["numpy>=1.26,<3", "onnxruntime>=1.18,<2", "tokenizers>=0.20,<1"]
 rebuild-mcp = ["mcp>=1.29.1,<2"]
 rebuild-web = ["trafilatura>=2.0,<3"]
+rebuild-concepts = ["jieba==0.42.1"]
 
 [project.scripts]
 synora-install = "synora.install_cli:main"
