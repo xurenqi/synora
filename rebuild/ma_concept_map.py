@@ -58,9 +58,10 @@ def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind=
     from os import environ
     lexical=environ.get("SYNORA_MA_TOKENIZER","bigram")=="lexical"
     mapping={}
-    if lexical and events:
-        from .ma_runtime.lexical_adapter import prepare
-        mapping,version=prepare(events,None,None)
+    if lexical:
+        from .ma_runtime.lexical_adapter import prepare, VERSION
+        version=VERSION
+        if events:mapping,version=prepare(events,None,None)
     else:
         version="jieba-concept-v1"
     terms = {}
