@@ -1,7 +1,9 @@
 """Chronological checkpoint probe; only observed prefixes are used at each query."""
-import json, sys, subprocess, tempfile, time
+import json, sys, subprocess, tempfile, time, os
 from pathlib import Path
 from adaptive import Prior, Adaptive, MAX_HISTORY
+if os.environ.get('MA_ADAPTIVE_VARIANT')=='v2':
+    from adaptive_v2 import AdaptiveV2 as Adaptive
 from trained_compare import ROOT,HERE,STOP
 from adaptive_compare import boundaries
 
