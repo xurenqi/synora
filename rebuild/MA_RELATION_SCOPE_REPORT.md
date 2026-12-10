@@ -1,0 +1,20 @@
+# MA v2 relation scope correction — 2026-12-10
+
+Branch integration/ma-evidence-v2-20261210. Code 1147681e75e7f19af564e69dfea14d7f7417177d, compatibility fix 91f6dbdf4b01690b262ab6c4c1c5267495ee2d98, final fixed revision e22d45a4bc5aeebe5b5c4a12d171e74999ffc96f. relation_candidates.py blob f15ed54a51f57489b653ce7a20fb52d10341282c; test_ma_relation_scope.py blob 1aaa8dadc0677161070f25aeae6fb2eb8e00a2a1. Existing 13 contract tests unchanged. New 12 tests use 19 fresh synthetic turns in three sessions and two owners, with four unsupported slot queries, visible conflicts, scope, negative relations, source deletion and version changes.
+
+Changes: version 2 derived candidate index, full-match supported relation grammar, visits separated from likes, explicit polarity, conservative cross-session named-subject ambiguity, conflict partitioning by object before visible projection, no incomplete two-hop selection for explicit plans. Existing direct inspection contract retains tentative negative excerpts and partial first hops; no positive path through a negative premise unless explicitly asking for negative relationship evidence. Distinguish full projected paths vs visible-assisted paths. All identity/query plan/coverage/sufficiency flags remain unverified; no active production selection or model parameter change.
+
+Tencent run e86d8dae-38e0-4c70-9f62-d2ee0b1944c3: first 12/12 new tests pass, 3/13 old regression fail (conflict excerpt retention, negative path, visibility counting). Fixed implementation without changing old assertions; new visible tests explicitly assert separate counts. Sync fragment 4d50e938-6bcf-431d-a25b-c78325ade5b4 uncertain; read-only 2ed9fd05-78fd-4331-a793-85233e9bc109 confirmed missing file; new non-overwriting fragment b425a18d-aefb-409f-ad74-b14456a9a8cf succeeded, no blind retry. Actual final run 82d2ad2a-26fc-4b88-989f-09460693e663 exit0 verified both blobs, 12/12 new tests and 13/13 old tests, actual BGE 14/14 legacy unchanged. Runtime /home/ubuntu/synora-research/ma-graph-0d31121/integration-relation-v2-c5345cc/scope-e22d45a, existing /home/ubuntu/synora-v1/.venv/bin/python. Report scope-regression-report.json SHA256 c697d3a72be9011ef957cc45fbe0655c438d571554d392f18ed35a43a965e2d6.
+
+Exposed 14-query regression, original gold annotations unchanged (known limitations from joint report); NOT fresh natural-language generalization.
+| Method | Returned | Hit | Precision | Recall | Complete | No-gold nonempty |
+|---|---:|---:|---:|---:|---:|---:|
+| Legacy | 29 | 14 | 48.28% | 48.28% | 3/11 | 3/3 |
+| Old graph | 21 | 14 | 66.67% | 48.28% | 3/11 | 1/3 |
+| New graph | 10 | 10 | 100% | 34.48% | 3/11 | 0/3 |
+| Old mixed | 34 | 18 | 52.94% | 62.07% | 4/11 | 3/3 |
+| New mixed | 30 | 17 | 56.67% | 58.62% | 4/11 | 3/3 |
+
+The new graph correctly abstains for model-number query, separates bookstore-location from unrelated liking conflict, flags ambiguous name, retains conflict even when contrary source visible. Conservative grammar misses category-type-specific queries (e.g. beverage); named/type-specific place labels still not proven to match requested class, cross-session single-name statements may belong to same person, exact surface matching does not establish identities. Mixed legacy fallback still returns candidates on all 3 no-answer cases. Smaller graph return counts trade recall for precision. No independent fresh real BGE benchmark in this increment; no claims of final-answer accuracy. No paid calls, private records, new model, persistent training, production changes.
+
+Next: freeze this graph candidate; integrate previously validated slot-support decision with bounded graph evidence only for supported plans, preserve no-answer abstention and fallback semantics; evaluate new independent short multi-session cases under capped and actual source count, audit gold including visible evidence, time and identity; avoid repeatedly expanding lexical grammar against exposed samples. Check live production version and safe staged release/rollback. Active graph selection remains disabled.
