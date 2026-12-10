@@ -1,0 +1,30 @@
+name: MA local uncertainty gating
+on:
+  push:
+    branches: [research/ma-tokenizer-20261211]
+    paths:
+      - 'experiments/ma/tokenizer/local_uncertainty*'
+      - '.github/workflows/ma-local-uncertainty.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: thunlp/THUOCL
+          ref: a30ce79d895d01ab5132a5c74c29703ff7efb4cc
+          path: .research-thuocl
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install jieba==0.42.1
+      - run: python experiments/ma/tokenizer/local_uncertainty_compare.py .research-thuocl/data
+      - uses: actions/upload-artifact@v4
+        with:
+          name: local-uncertainty-results
+          path: experiments/ma/tokenizer/local_uncertainty_results.json
