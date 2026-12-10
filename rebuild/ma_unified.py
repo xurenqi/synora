@@ -576,13 +576,16 @@ def secondary_proposal(snapshot, owner, request, query, before, visible):
                          scored,key=lambda c:(-c["score"],c["row"]["id"]))]
             pool={c["row"]["id"]:c for c in scored}
             old=result["candidates"]
-            protected=historical or bool(_QUOTE.fullmatch(query.strip())) or any(
+            protected=(query_temporal_intent(query) in ("historical","cred_verify")
+                       or bool(_QUOTE.fullmatch(query.strip()))
+                       or bool(re.search(r"纠正|说过|原话|你忘了|不对|记错",query))
+                       or bool(links)) or any(
                 links.get(ref) or any(f.get("source")=="user" and f.get("reward")==-2
                 for f in feedback.get(ref,[])) for ref in pool)
             decision=select(query,ranked,rows,old,extra[1] if len(extra)>1 else {},
                             literal=protected,limit=_MAX_CANDIDATES)
             result["diagnostics"]["combined_evidence"]=diagnostics(decision)
-            if os.environ.get("SYNORA_MA_EVIDENCE_MODE")=="review" and decision["state"]!="legacy":
+            if os.environ.get("SYNORA_MA_EVIDENCE_MODE")=="review" and decision["state"] in ("graph_candidate","support_candidate","no_slot_support"):
                 chosen_refs=decision["refs"]
                 replacement=[]
                 for ref in chosen_refs:
