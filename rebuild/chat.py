@@ -866,6 +866,8 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                         events,day=ma_concept_map.collect(db,owner,session=session)
                     result=ma_concept_map.isolated(events,day=day,edge_kind=concept_modes[mode])
                     return response("200 OK",result)
+                if session is not None and mode not in ("mode=raw","mode=semantic"):
+                    raise ValueError("invalid session projection")
                 if session is not None and mode=="mode=raw":
                     from . import ma_concept_map
                     with chat.store.transaction(write=False) as db:
