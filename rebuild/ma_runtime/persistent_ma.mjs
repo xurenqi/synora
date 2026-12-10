@@ -59,6 +59,7 @@ export class PersistentHybridMA extends HybridMA {
   if(!super.observe(event))return false;
   this.index.append(this.rows.at(-1));return true;
  }
+ reindex(){this.index=new Index();for(const row of this.rows)this.index.append(row);}
  snapshot(){return clone({...super.snapshot(),version:1,index:this.index.snapshot()})}
  stats(){return {events:this.rows.length,words:this.index.df.size,
   edges:[...this.index.pairs.values()].reduce((n,m)=>n+m.size,0),
