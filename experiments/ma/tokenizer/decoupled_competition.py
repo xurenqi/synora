@@ -227,7 +227,7 @@ class DecoupledCompetition(Variable):
             if len(w)==1 and self.prior.count(w)==0:anchors.add(i)
             if i+1<len(words) and len(w)==len(words[i+1])==1:
                 v=words[i+1]
-                if nominal(w) and nominal(v):
+                if (nominal(w) and nominal(v)) or (self.prior.count(w)<1500 and self.prior.count(v)<1500):
                     anchors.update((i,i+1))
         pos=0
         for w in jieba.lcut(s,HMM=True):
