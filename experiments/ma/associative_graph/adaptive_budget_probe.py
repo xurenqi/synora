@@ -24,8 +24,8 @@ O="fixture";W="real"
 def build(path):
  g=Graph(path);s=AnnotationStore(Pipeline(g,Index()));b=IdentityBridge(s);r=AliasResolver(b);eb=EvidenceBundle(b)
  for n in ENTITIES:
-  if n!="小禾":b.register(O,W,n,n)
- for ident in ("he-a","he-b"):b.register(O,W,ident,"小禾")
+  if n!="小林":b.register(O,W,n,n)
+ for ident in ("he-a","he-b"):b.register(O,W,ident,"小林")
  dm={}
  for i,(body,sub,pred,obj,pol,mode,accept,sid,interval) in enumerate(DOCS):
   src=Source(O,"fixture:"+str(i),"user",mode,body);s.ingest_source(src);dm[src.doc]=i
