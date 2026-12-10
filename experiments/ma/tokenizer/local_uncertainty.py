@@ -214,16 +214,33 @@ class LocalFamilyCompetition(Variable):
         words=paths[0][1]
         offsets=[0]
         for w in words:offsets.append(offsets[-1]+len(w))
-        def rare(w):
-            return self.prior.count(w)<(1500 if len(w)==1 else 80)
+        def tag(w):
+            return pseg.dt.word_tag_tab.get(w,"")
         def nominal(w):
-            tag=pseg.dt.word_tag_tab.get(w,"")
-            return tag.startswith("n") or rare(w)
+            return tag(w).startswith("n") or (len(w)==1 and tag(w) in ("","x","g","j"))
+        # A known multi-character word is not unfamiliar just because its
+        # dictionary count is small. Unknown character clusters and disagreement
+        # with a local HMM lexical proposal are stronger evidence.
         marks=set()
+        anchors=set()
         for i,w in enumerate(words):
-            if not rare(w):continue
+            if len(w)==1 and self.prior.count(w)==0:anchors.add(i)
+            if i+1<len(words) and len(w)==len(words[i+1])==1:
+                v=words[i+1]
+                if nominal(w) and nominal(v):
+                    anchors.update((i,i+1))
+        pos=0
+        for w in jieba.lcut(s,HMM=True):
+            end=pos+len(w)
+            if len(w)>1 and not self.prior.count(w):
+                touched=[i for i in range(len(words)) if offsets[i]<end and offsets[i+1]>pos]
+                if any(len(words[i])==1 and nominal(words[i]) for i in touched):
+                    anchors.update(touched)
+            pos=end
+        for i in anchors:
             marks.add(i)
-            # Three adjacent nominal pieces on each side is a compute budget.
+            # A noun compound may include a known nominal suffix or prefix.
+            # Do not expand over a verb or grammatical particle.
             for direction in (-1,1):
                 for k in range(1,4):
                     j=i+direction*k
@@ -247,7 +264,7 @@ class LocalFamilyCompetition(Variable):
             if i not in marks and i not in disputed:
                 i+=1;continue
             j=i+1
-            while j<len(words) and (j in marks or j in disputed):j+=1
+            while j<len(words) and ((j in marks)==(i in marks)) and (j in marks or j in disputed):j+=1
             spans.append((i,j,any(k in marks for k in range(i,j))))
             i=j
         return words,offsets,spans
