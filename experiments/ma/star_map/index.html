@@ -21,7 +21,7 @@ button[aria-pressed=true]{background:#e4d6fa}button:focus-visible,canvas:focus-v
 </div><div class="stage"><canvas id="map" tabindex="0" aria-label="记忆星图"></canvas><div id="graphTooltip" hidden></div></div>
 <div class="legend"></div><div class="labels"><span>弱关联 · 冷</span><span>长期权重</span><span>强关联 · 暖</span></div>
 <div id="selected" aria-live="polite"></div></section><footer>原生 Canvas 2D · 无外部依赖 · 无模型调用。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
-<script src="network.js"></script><script>
+<script src="../../../rebuild/ma_runtime/star_map.mjs"></script><script>
 'use strict';
 const $=id=>document.getElementById(id);
 const nodes=[['root','示例记忆'],['a','旅行'],['b','音乐'],['c','海边'],['d','清晨'],['e','钢琴'],['f','练习'],['g','朋友'],['h','咖啡'],['i','雨天'],['j','阅读'],['k','散步'],['l','车站']].map(([id,label])=>({id,label,weight:id==='root'?3:1,kind:'tag',memoryIds:id==='root'?['demo-core']:[]}));
