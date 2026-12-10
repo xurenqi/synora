@@ -21,6 +21,14 @@ def digest(value):
     return hashlib.sha256(value.encode()).hexdigest()
 
 def invoke(op,state,**args):
+    if op=="sync":
+        import os
+        if os.environ.get("SYNORA_MA_TOKENIZER","bigram")=="lexical":
+            from .ma_runtime.lexical_adapter import prepare
+            mapping,version=prepare(args["events"],state,args.get("query"))
+            args.update(cues=list(mapping.items()),tokenizer=version)
+        else:
+            args["tokenizer"]="bigram-v1"
     packet=encode(dict(op=op,state=state,**args))
     if len(packet.encode())>MAX_BYTES:raise ValueError("MA request too large")
     try:
