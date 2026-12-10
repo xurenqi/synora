@@ -108,7 +108,7 @@ def bundle(db, owner, subject, predicate, *, second=None, limit=3,
         raise ValueError("budget")
     out = dict(state="missing", evidence=[], paths=[], query_plan_verified=False,
                coverage_verified=False, identity_verified=False, sufficient=False,
-               conflict_count=0, ambiguous_count=0)
+               conflict_count=0, ambiguous_count=0, visible_path_count=0)
     if not exists(db):
         return out
     visible_refs=set(visible_refs)
@@ -155,36 +155,46 @@ def bundle(db, owner, subject, predicate, *, second=None, limit=3,
         out.update(state="ambiguous_subject",ambiguous_count=1)
         return out
     conflicts=set()
+    conflict_groups={}
     singles=[]
     for e in first:
         if polarity is not None and e["polarity"]!=polarity:
             continue
         next_rows=list(live_rows(e["object"],second)) if second else []
         if second and not next_rows:
-            continue  # a one-hop statement cannot answer a two-hop question
+            if polarity is None:
+                singles.append(e)  # preserve direct legacy inspection contract
+            continue  # planned two-hop requests require both hops
         if opposed(e,first):
             conflicts.add(e["object"])
-            if not second:
-                project([f for f in first if f["object"]==e["object"]])
+            conflict_groups[e["object"]]=[f for f in first if f["object"]==e["object"]]
             continue
-        if not second:
+        if not second or (polarity is None and e["polarity"]<0):
             singles.append(e)
             continue
         if len({f["session"] for f in next_rows})>1:
             out["ambiguous_count"]+=1
             continue
+        joined=False
         for f in next_rows:
             if f["polarity"]!=1 or f["ref"]==e["ref"] or opposed(f,next_rows):
                 continue
             if project([e,f]):
                 # Do not expose visible references in shadow projection.
                 path=[x["ref"] for x in (e,f) if x["ref"] not in visible_refs]
-                if path:
+                joined=True
+                if len(path)==2:
                     out["paths"].append(path)
+                else:
+                    out["visible_path_count"]+=1
+        if not joined and polarity is None:
+            singles.append(e)
+    for group in conflict_groups.values():
+        project(group)
     for e in singles:
         project([e])
     out["conflict_count"]=len(conflicts)
-    if out["paths"]:
+    if out["paths"] or out["visible_path_count"]:
         out["state"]="candidate_path_with_conflict" if conflicts else "candidate_path"
     elif conflicts:
         out["state"]="candidate_conflict"
@@ -254,4 +264,5 @@ def shadow_query(db,owner,query,rows,visible,request):
     return dict(state=result["state"],evidence_count=len(result["evidence"]),
                 path_count=len(result["paths"]),query_plan_verified=False,
                 coverage_verified=False,identity_verified=False,
-                conflict_count=result["conflict_count"],ambiguous_count=result["ambiguous_count"])
+                conflict_count=result["conflict_count"],ambiguous_count=result["ambiguous_count"],
+                visible_path_count=result["visible_path_count"])
