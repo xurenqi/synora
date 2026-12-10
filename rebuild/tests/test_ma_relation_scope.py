@@ -64,10 +64,10 @@ class RelationScopeTests(unittest.TestCase):
         self.assertEqual({e["ref"] for e in b["evidence"]},{"r06:user","r07:user"})
     def test_visible_projection(self):
         r=self.query("我拥有的物品属于哪类？",["r07"])
-        self.assertEqual((r["evidence_count"],r["path_count"]),(1,1))
+        self.assertEqual((r["evidence_count"],r["path_count"],r["visible_path_count"]),(1,0,1))
     def test_all_visible(self):
         r=self.query("我拥有的物品属于哪类？",["r06","r07"])
-        self.assertEqual(r["evidence_count"],0)
+        self.assertEqual((r["evidence_count"],r["path_count"],r["visible_path_count"]),(0,0,1))
     def test_unknown_time(self):
         self.assertEqual(self.query("我曾经拥有的物品属于哪类？")["state"],"unsupported")
     def test_source_deleted(self):
