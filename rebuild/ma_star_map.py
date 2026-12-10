@@ -133,3 +133,67 @@ def view(db, owner, *, now=None):
         return result
     except (ValueError, TypeError, KeyError, OverflowError, AttributeError):
         return _empty("invalid_index")
+
+
+def semantic_view(db, owner, *, now=None):
+    """Source-bound relation candidates, not verified facts or MA transition scores."""
+    from .ma_runtime import relation_candidates as rc
+    if not isinstance(owner, str) or not owner:
+        raise PermissionError("authenticated owner required")
+    now = time.time() if now is None else now
+    def empty(status):
+        return {**_empty(status), "scope":"recent_relation_candidates",
+                "weight_kind":"source_count", "mode":"semantic"}
+    if not rc.exists(db):
+        return empty("not_indexed")
+    events = ma_history_sync.safe_events(ma_advisor.history(db, owner, "", before=now))
+    live = {r["id"]:r["text"] for r in events if r["id"].endswith(":user")}
+    groups = {}
+    nodes = {}
+    def node(label, session):
+        # Names are surface strings, not canonical entity IDs. Only explicit self
+        # labels are shared across conversations; all other labels remain local.
+        is_self = label in ("我", "本人", "")
+        key = _id(json.dumps(["self"] if is_self else [session,label], ensure_ascii=False))
+        nodes.setdefault(key,dict(id=key,label="我" if is_self else label,
+                                  kind="self" if is_self else "concept",
+                                  weight=0,memoryIds=[]))
+        return key
+    for row in db.execute(f"""SELECT g.ref,g.digest,g.subject,g.predicate,g.object,
+            g.polarity,g.start,g.end,t.session FROM {rc.TABLE} g
+            JOIN rebuild_turns t ON t.id=substr(g.ref,1,length(g.ref)-5)
+            JOIN rebuild_sessions s ON s.id=t.session
+            WHERE g.owner=? AND s.owner=? AND g.version=?
+            ORDER BY t.created DESC,t.event DESC,g.ref LIMIT ?""",
+            (owner,owner,rc.VERSION,MAX_ROWS)):
+        ref,digest,a,p,b,v,start,end,session=row
+        body=live.get(ref)
+        if body is None or ma_advisor._digest(body)!=digest:
+            continue
+        if rc._live(db,owner,ref)!=body or (a,p,b,v,start,end) not in rc.extract(body):
+            continue
+        # Empty subject is not an explicit self assertion.
+        if not a:
+            continue
+        source,target=node(a,session),node(b,session)
+        if source==target:
+            continue
+        key=(source,target,p,v)
+        groups[key]=groups.get(key,0)+1
+    if not groups:
+        return empty("empty")
+    pairs={(a,b,p,v) for a,b,p,v in groups}
+    edges=[]
+    for (a,b,p,v),count in sorted(groups.items()):
+        nodes[a]["weight"]+=count
+        nodes[b]["weight"]+=count
+        edges.append(dict(source=a,target=b,predicate=p,polarity=v,source_count=count,
+                          weight=min(1.,count/4),raw_weight=None,directed=True,
+                          conflict=(a,b,p,-v) in pairs,status="unreviewed_source_candidate"))
+    used={e[k] for e in edges for k in ("source","target")}
+    result=empty("ready")
+    result.update(nodes=[nodes[k] for k in sorted(used)],edges=edges,
+                  total_nodes=len(used),total_directed_pairs=len(edges),
+                  source_events=sum(groups.values()),display_scale=4,
+                  identity_verified=False)
+    return result
