@@ -68,8 +68,10 @@ class EvidenceBundle:
             return []
         # A specific-object query must still inspect the full slot for single-value conflicts.
         first,unknown=fetch(subject,r1)
-        bad=conflicts(first,r1)
+        relevant=first if object_ is None or SCHEMA[r1]=="single" else [x for x in first if x["object"]==object_]
+        bad=conflicts(relevant,r1)
         if bad:return result("conflict",bad)
+        if unknown and SCHEMA[r1]=="single":return result("time_unspecified",first+unknown)
         first=[x for x in first if object_ is None or x["object"]==object_]
         unknown=[x for x in unknown if object_ is None or x["object"]==object_]
         if unknown:return result("time_unspecified",first+unknown)
