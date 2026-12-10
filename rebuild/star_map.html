@@ -42,12 +42,12 @@ function renderScope(){
 }
 function renderCoverage(data){
  const mode=$('mode').value,c=data?.coverage;
- if(mode==='concept'&&c){
+ if((mode==='concept'||mode==='semantic')&&c){
   $('scopeNote').textContent=(scope==='current'?'当前会话':'跨会话')+' · 来源 '+c.selected_sessions+'/'+c.total_sessions+' 个会话 · '+c.selected_turns+'/'+c.total_turns+' 轮 · '+c.source_events+' 个可用消息事件'+(c.complete_source_selection?' · 来源轮次已全部选取':' · 有限采样，非完整历史');
  }else if(scope==='current'){
   $('scopeNote').textContent='仅当前会话近期已完成消息；'+(mode==='raw'?'临时重算特征，非实际激活。':'不包含其他会话来源。');
  }else{
-  $('scopeNote').textContent=mode==='concept'?'全账号跨会话均衡采样，正在读取覆盖范围。':mode==='raw'?'本账号实际 MA 近期持久索引；非全部历史。':'本账号近期明确关系候选；非全部历史。';
+  $('scopeNote').textContent=mode==='raw'?'本账号实际 MA 近期持久索引；非全部历史。':'全账号跨会话均衡采样，正在读取覆盖范围。';
  }
 }
 renderScope();
