@@ -1,0 +1,144 @@
+"""Natural query -> proposed plan -> source-bound bundle + R1 fallback.
+No candidate plan is treated as verified. Synthetic reviewed annotations.
+"""
+import argparse,hashlib,json,re,time
+from pathlib import Path
+from datetime import date
+import numpy as np
+from graph import Graph,key
+from ingest import Pipeline
+from source_annotation import Source,AnnotationStore
+from identity_bridge import IdentityBridge
+from evidence_bundle import EvidenceBundle
+from alias_resolver import AliasResolver
+from role_operation_probe import mentions,Index
+from target_context_probe import cue
+from token_role_probe import features
+from intent_probe import probs,encode
+from rebuild.ma_runtime.encoder import BGESmallZhEmbedder
+from rebuild.ma_runtime.retrieval import signals,rank_weighted_rrf,cognitive_feature_vector_v2
+from rebuild.ma_runtime.ranker import PARAMETERS
+from tokenizers import Tokenizer
+from adaptive_budget_cases import DOCS,ENTITIES,QUESTIONS
+O="fixture";W="real"
+def build(path):
+ g=Graph(path);s=AnnotationStore(Pipeline(g,Index()));b=IdentityBridge(s);r=AliasResolver(b);eb=EvidenceBundle(b)
+ for n in ENTITIES:
+  if n!="小禾":b.register(O,W,n,n)
+ for ident in ("he-a","he-b"):b.register(O,W,ident,"小禾")
+ dm={}
+ for i,(body,sub,pred,obj,pol,mode,accept,sid,interval) in enumerate(DOCS):
+  src=Source(O,"fixture:"+str(i),"user",mode,body);s.ingest_source(src);dm[src.doc]=i
+  if not accept:continue
+  payload={"spans":[{"segment":0,"nature":"real","score":1.}],"claims":[{"segment":0,"evidence":body,"subject_role":"mentioned","subject":sub,"predicate":pred,"object":obj,"polarity":pol,"nature":"real","score":1.}]}
+  s.apply(src,"fixture",0,payload)
+  cid=b.review(O,src.doc,"fixture",key(s.relations(O,src.doc)[0]),sid or sub,obj,"review:"+str(i))
+  if interval:eb.set_interval(O,W,cid,*interval,"interval:"+str(i))
+ return g,b,eb,dm
+def plan(q,ms,head_intent):
+ # A deliberately narrow, deterministic plan proposal. No graph-success-based subject selection.
+ if re.search("多少钱|价格|多少个|几件|一样吗|比较|谁更",q):return None,"unsupported"
+ if not ms:return None,"unknown_subject"
+ # Multiple explicit dates or unsupported relative dates must not be guessed.
+ dates=re.findall(r"\d{4}-\d{2}-\d{2}",q)
+ if len(dates)>1 or re.search("去年|今年|昨天|以前|过去|去年|前年",q):return None,"unsupported"
+ try:asof=date.fromisoformat(dates[0]).isoformat() if dates else None
+ except ValueError:return None,"unsupported"
+ subject=ms[0][3]
+ if len(subject)!=1:return None,"ambiguous_subject"
+ if re.search("谁|哪个人|有人",q):return None,"unknown_subject"
+ tail=q[ms[0][1]:]
+ cat=bool(re.search("类别|哪[一]?类|种类|类型|品类|哪种",tail))
+ loc=bool(re.search("哪儿|哪里|何处|哪个城区|哪个区域|在哪|位于",tail))
+ # Explicit lexical cues override frozen intent proposal. No bare '不'
+ # trigger: interrogative '喜不喜欢' retains positive question polarity.
+ pol=-1 if re.search("不喜欢的|不爱吃的|不喝的|没有的|不拥有的",tail) else 1
+ if re.search("出生",tail):first="birthplace"
+ elif re.search("喜欢|偏爱|爱喝|爱吃|爱去|喜不喜欢",tail):first="likes"
+ elif re.search("拥有|持有|手上|手里|名下|没有的",tail):first="owns"
+ elif cat or loc:
+  first=head_intent.split("/")[0] if "/" in head_intent else None
+  if len(ms)>1 and "的" in tail and first is None:first="owns"
+ else:first=None
+ second="category" if cat else "located_in" if loc else None
+ # A direct location question with one named entity and no relational cue.
+ if loc and len(ms)==1 and not re.search("出生|喜欢|偏爱|爱去|拥有|手上|手里|的",tail):
+  first="located_in";second=None
+ elif first=="birthplace" and not re.search("地方|城市|城区|区域|位于",tail):second=None
+ if first is None:return None,"unsupported"
+ # More than one additional explicit mention is not a supported object constraint.
+ if len(ms)>2 or len(ms)==2 and len(ms[1][3])!=1:return None,"unsupported"
+ obj=ms[1][3][0] if len(ms)==2 else None
+ return dict(owner=O,world=W,subjects=subject,r1=first,r2=second,object_=obj,polarity=pol,asof=asof),"proposed"
+def metric(rows,k):
+ gold=sum(len(x["gold"]) for x in rows);ret=sum(len(x[k]) for x in rows);hit=sum(len(set(x[k])&set(x["gold"])) for x in rows)
+ return dict(gold=gold,returned=ret,matched=hit,recall=hit/gold,precision=hit/max(ret,1),complete=sum(bool(x["gold"]) and set(x["gold"])<=set(x[k]) for x in rows),forbidden=sum(len(set(x[k])&set(x["bad"])) for x in rows),unknown_forbidden=sum(not x["gold"] and bool(set(x[k])&set(x["bad"])) for x in rows))
+def main():
+ p=argparse.ArgumentParser();p.add_argument("--out",required=True);a=p.parse_args();out=Path(a.out);out.mkdir(exist_ok=False)
+ g,b,eb,dm=build(out/"graph.db");eligible=[i for i,d in enumerate(DOCS) if d[5]=="real"];docs=[d[0] for d in DOCS];params=json.loads(PARAMETERS.read_text())
+ def load(path,sha):
+  assert hashlib.sha256(Path(path).read_bytes()).hexdigest()==sha
+  return np.load(path,allow_pickle=False)
+ with load("token-role-v1/heads.npz","19bd01e79889b18ed8456ec41c46088143d22398e896c8d53382b8199cfdf5cb") as z:w=z["span"]
+ with load("intent-probe-v1/intent.npz","f5b3983bba06a3032ce979d2ef61df49d17428049acf14e0c2136ef8771052b0") as z:iw=z["weights"];il=list(z["labels"]);ic=float(z["cut"])
+ root=Path("/opt/synora-ma-bge-35bd35a");e=BGESmallZhEmbedder(str(root))
+ matches=[p for p in root.glob("**/*.json") if p.stat().st_size<10000000 and hashlib.sha256(p.read_bytes()).hexdigest()=="48cea5d44424912a6fd1ea647bf4fe50b55ab8b1e5879c3275f80e339e8fae26"];assert len(matches)==1
+ tok=Tokenizer.from_file(str(matches[0]));start=time.monotonic()
+ msall=[mentions(g.db,O,W,q) for q,_,_,_ in QUESTIONS]
+ cases=[(q,list(dict.fromkeys(m[2] for m in ms)),[]) for (q,_,_,_),ms in zip(QUESTIONS,msall)]
+ xx,_,groups=features(e,tok,cases);scores=probs(xx[1],w)
+ claims={x[0]:(x[1],x[2],x[3],dm[x[4]],x[5]) for x in g.db.execute("SELECT id,subject,predicate,object,doc,polarity FROM identity_claims WHERE owner=? AND world=? AND status='accepted'",(O,W))}
+ links=list(g.db.execute("SELECT src,dst FROM identity_links WHERE owner=? AND world=?",(O,W)));rows=[]
+ for j,((q,cs,_,ix),(_,expected,gold,bad),ms) in enumerate(zip(groups,QUESTIONS,msall)):
+  pool=signals([dict(id=str(d),text=docs[d],parent="",day=1.) for d in eligible],[dict(qid=str(j),q=q,day=2.,visible=[])],e)[0]
+  base={int(c["id"]):float(np.array(cognitive_feature_vector_v2(c,c["score"]))@np.array(params["weights"])) for c in rank_weighted_rrf(pool,**params["rrf"])}
+  order=sorted(base,key=lambda d:(-base[d],d));rank={d:i for i,d in enumerate(order)};assert len(order)>=4 and set(order)<=set(eligible)
+  h=cue(q,cs);s={c:float(scores[i,1])+.25*("explicit_replacement" in h[c])-.25*("explicit_rejected_alternative" in h[c])-.25*("location_value_option" in h[c]) for c,i in zip(cs,ix)}
+  anchors=sorted(cs,key=lambda c:-s[c])[:2];support={};ps={}
+  for n,label in enumerate(anchors):
+   aw=1. if n==0 else .7;ids={i for m in ms if m[2]==label for i in m[3]}
+   for cid,c in claims.items():
+    if c[0] not in ids:continue
+    d=c[3];support[d]=max(support.get(d,0),aw)
+    if c[4]!=1 or d not in order[:2]:continue
+    for x,y in links:
+     if x==cid and claims[y][0]==c[2] and claims[y][4]==1:
+      dest=claims[y][3];ps[dest]=max(ps.get(dest,0),aw)
+  tail=(set(order[2:])|set(support)|set(ps))-set(order[:2])
+  hybrid=order[:2]+sorted(tail,key=lambda d:(-((1/(rank[d]+1) if d in rank else 0)+.18*support.get(d,0)+.45*ps.get(d,0)),d))
+  masked=q
+  for c in sorted(cs,key=len,reverse=True):masked=masked.replace(c,"")
+  ip=probs(encode(e,[masked]),iw)[0];intent=il[int(ip.argmax())] if float(ip.max())>=ic else "other"
+  proposed,state=plan(q,ms,intent)
+  bundle=eb.read(**proposed) if proposed else dict(state=state,evidence=[],paths=[],missing=[],query_plan_verified=False)
+  ids=list(dict.fromkeys(dm[x["doc"]] for x in bundle["evidence"]));assert set(ids)<=set(eligible) and not bundle["query_plan_verified"]
+  # Same 4-document budget. Prioritize bundle evidence, fill with hybrid fallback.
+  # Preserve source/status labels; fallback never marked reviewed by the plan.
+  chosen=(ids+ [d for d in hybrid if d not in ids])[:4]
+  # Fixed policies declared before observing evaluation scores.
+  # Early stop is deliberately tested as an ablation, not trusted as proof
+  # that an annotation graph covers all original sources.
+  state=bundle["state"];terminal=state in ("complete","conflict","opposite_premise","time_unspecified")
+  stop=ids[:4] if terminal and ids else chosen
+  # Raw-coverage guard: retain matching unreviewed original text candidates.
+  # Compare dense cosine to the best candidate; threshold fixed in advance.
+  dense={int(x["id"]):float(x["bge_dense"]) for x in pool["candidates"]}
+  best=max(dense.values(),default=0.)
+  anchor_text=ms[0][2] if ms else ""
+  raw=[d for d in order[:8] if not DOCS[d][6] and d not in ids and anchor_text and anchor_text in docs[d] and dense.get(d,-1)>=max(.45,best-.08)]
+  raw=raw[:2]
+  # Do not fill all slots when there is useful reviewed evidence. For missing
+  # or unsupported routes keep top two semantic candidates, with up to two
+  # additional near-best semantic candidates. Ambiguity remains unconfirmed.
+  near=[d for d in order[:4] if dense.get(d,-1)>=max(.45,best-.08)]
+  if ids:
+   adaptive=(ids+raw)[:4]
+  else:
+   adaptive=list(dict.fromkeys(order[:2]+near))[:4]
+  rows.append(dict(query=q,expected=expected,state=state,gold=gold,bad=bad,R1=order[:4],hybrid=hybrid[:4],bundle_only=ids[:4],combined=chosen,stop=stop,adaptive=adaptive,raw_guard=raw,plan=proposed,proposed_intent=intent,bundle=bundle,fallback=[d for d in adaptive if d not in ids]))
+ report=dict(n=len(rows),documents=len(DOCS),eligible=len(eligible),claims=len(claims),links=len(links),metrics={k:metric(rows,k) for k in ("R1","hybrid","bundle_only","combined","stop","adaptive")},state_correct=sum(x["state"]==x["expected"] for x in rows),bundle_exact=sum(set(x["bundle_only"])==set(x["gold"]) for x in rows),false_complete=sum(x["state"]=="complete" and (x["expected"]!="complete" or set(x["bundle_only"])!=set(x["gold"])) for x in rows),states={s:sum(x["state"]==s for x in rows) for s in sorted({x["state"] for x in rows})},seconds=time.monotonic()-start,rows=rows)
+ (out/"report.json").write_text(json.dumps(report,ensure_ascii=False,indent=2));print(json.dumps({k:v for k,v in report.items() if k!="rows"},ensure_ascii=False))
+ for x in rows:
+  if set(x["gold"])-set(x["adaptive"]) or set(x["adaptive"])&set(x["bad"]):print(json.dumps({k:x[k] for k in ("query","expected","state","gold","combined","stop","adaptive","raw_guard")},ensure_ascii=False))
+ g.close()
+if __name__=="__main__":main()
