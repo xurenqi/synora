@@ -881,7 +881,10 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     if mode!="mode=semantic":
                         result=ma_star_map.view(db,owner)
                     else:
-                        result=ma_star_map.semantic_view(db,owner,session=session)
+                        from . import ma_concept_map
+                        events,day,coverage=ma_concept_map.collect_scoped(db,owner,session=session)
+                        result=ma_star_map.semantic_view(db,owner,session=session,scoped_events=events)
+                        result["coverage"]=coverage
                     return response("200 OK",result)
             if method=="GET" and path=="/api/ma/status":
                 from . import ma_settings
