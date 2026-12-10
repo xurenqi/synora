@@ -91,7 +91,7 @@ def build_raw_candidates(g,eligible,docs):
   elif re.fullmatch(r"(?:没有|不拥有)",middle):rel="owns";pol=-1
   if rel:g.db.execute("INSERT INTO raw_bridge_candidates VALUES(?,?,?,?,?,?,?)",(O,W,d,a[3][0],rel,b[3][0],pol))
  g.db.commit()
- return list(g.db.execute("SELECT doc,subject,relation,object,polarity FROM raw_bridge_candidates WHERE owner=? AND world=?",(O,W)))
+ return [tuple(row) for row in g.db.execute("SELECT doc,subject,relation,object,polarity FROM raw_bridge_candidates WHERE owner=? AND world=?",(O,W))]
 
 def main():
  p=argparse.ArgumentParser();p.add_argument("--out",required=True);a=p.parse_args();out=Path(a.out);out.mkdir(exist_ok=False)
