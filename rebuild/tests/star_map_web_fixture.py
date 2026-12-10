@@ -10,6 +10,16 @@ fixture.NOW=time.time()
 test=fixture.StarMapTests()
 test.setUp()
 db=test.db
+from rebuild import ma_advisor, ma_history_sync, ma_persistent
+from rebuild.ma_runtime import relation_candidates as rc
+for ref,session,body,offset in [('a3','a','我喜欢橘子',4),('a4','a','橘子属于水果',3),('b2','b','我拥有钢琴',2)]:
+    db.execute('INSERT INTO rebuild_turns VALUES(?,?,?,?,?,?,?)',(ref,session,body,'知道了',fixture.NOW-offset,10+offset,'done'))
+for owner in ('owner-a','owner-b'):
+    events=ma_advisor.history(db,owner,'',before=fixture.NOW)
+    rc.sync(db,owner,events)
+    state=ma_persistent.invoke('sync',None,events=ma_history_sync.safe_events(events))['state']
+    body=ma_persistent.encode(state)
+    db.execute('UPDATE rebuild_ma_index SET snapshot=?,sha256=? WHERE owner=?',(body,ma_persistent.digest(body),owner))
 @contextmanager
 def transaction(write=True):
     assert not write
