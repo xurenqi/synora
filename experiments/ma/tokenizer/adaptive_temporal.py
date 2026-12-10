@@ -4,6 +4,8 @@ from pathlib import Path
 from adaptive import Prior, Adaptive, MAX_HISTORY
 if os.environ.get('MA_ADAPTIVE_VARIANT')=='v2':
     from adaptive_v2 import AdaptiveV2 as Adaptive
+elif os.environ.get('MA_ADAPTIVE_VARIANT')=='hmm':
+    from adaptive_hmm import AdaptiveHMM as Adaptive
 from trained_compare import ROOT,HERE,STOP
 from adaptive_compare import boundaries
 
@@ -12,7 +14,7 @@ def filtered(ws):
 
 def main():
     import jieba
-    f=json.loads((HERE/"adaptive_temporal_fixture.json").read_text())
+    f=json.loads((HERE/os.environ.get("MA_TEMPORAL_FIXTURE","adaptive_temporal_fixture.json")).read_text())
     prior=Prior(sys.argv[1]);m=Adaptive(prior)
     rows=[];checkpoints=[];trace=[]
     source=(ROOT/"rebuild/ma_runtime/dsh_ma.mjs").read_text()
@@ -65,7 +67,7 @@ const TOKEN_MAP="""+json.dumps(mappings[mode],ensure_ascii=False)+";"
     for r in rows:
         if r["id"].startswith("a-"):continue
         deleted.cut(r["text"],learn=True)
-    assert "砚霁梭" not in deleted.personal
+    assert f["episodes"][0]["name"] not in deleted.personal
     fresh=Adaptive(prior);assert not fresh.personal
     expiration=Adaptive(prior)
     for r in rows:expiration.cut(r["text"],learn=True)
@@ -73,7 +75,7 @@ const TOKEN_MAP="""+json.dumps(mappings[mode],ensure_ascii=False)+";"
     for _ in range(MAX_HISTORY):expiration.cut("普通天气很好。",learn=True)
     assert not (learned_before & set(expiration.personal))
     report=dict(checkpoints=checkpoints,trace=trace,source_deletion_rebuild=True,expiry=True,query_read_only=True)
-    (HERE/"adaptive_temporal_results.json").write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
+    (HERE/os.environ.get("MA_TEMPORAL_OUTPUT","adaptive_temporal_results.json")).write_text(json.dumps(report,ensure_ascii=False,indent=2)+"\n")
     compact=[]
     for c in checkpoints:
         compact.append({**{k:v for k,v in c.items() if k not in ("results","checks")},
