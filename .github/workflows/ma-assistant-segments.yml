@@ -1,0 +1,26 @@
+name: MA assistant segmentation probe
+on:
+  push:
+    branches: [research/ma-tokenizer-20261211]
+    paths:
+      - 'experiments/ma/tokenizer/assistant*'
+      - '.github/workflows/ma-assistant-segments.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python experiments/ma/tokenizer/assistant_compare.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assistant-segmentation-probe
+          path: experiments/ma/tokenizer/assistant_results.json
