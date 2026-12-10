@@ -45,7 +45,7 @@ def cues(m,text):
             if len(parts)>1 and all(m.prior.count(v) for v in parts):
                 # Use only a plausible decomposition with a meaningful
                 # multi-character constituent, never every character.
-                if any(len(v)>1 for v in parts) and all(valid(v.lower()) for v in parts):
+                if any(len(v)>1 and valid(v.lower()) for v in parts):
                     extra.extend(v.lower() for v in parts if valid(v.lower()))
                 break
     base=main[:32]
