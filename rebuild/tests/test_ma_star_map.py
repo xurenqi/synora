@@ -5,6 +5,7 @@ import sqlite3
 import unittest
 from contextlib import contextmanager
 from types import SimpleNamespace
+from unittest.mock import patch
 from rebuild import ma_star_map, ma_persistent, ma_advisor, ma_history_sync
 from rebuild.chat import make_app
 
@@ -90,9 +91,10 @@ class StarMapTests(unittest.TestCase):
             return statuses[0],json.loads(body)
         self.assertEqual(request(None)[0][0],"401 Unauthorized")
         self.assertEqual(request(("owner-a",False))[0][0],"403 Forbidden")
-        status,g=request(("owner-a",True),"owner=owner-b")
-        # Runtime clock differs from fixture; authentication and owner boundary
-        # are tested separately from numerical projection.
+        with patch.object(ma_star_map.time,"time",return_value=NOW):
+            status,g=request(("owner-a",True),"owner=owner-b")
+        self.assertEqual(g["status"],"ready")
+        self.assertIn("orange",{n["label"] for n in g["nodes"]})
         self.assertEqual(status[0],"200 OK")
         self.assertEqual(status[1]["Cache-Control"],"no-store")
         self.assertNotIn("guitar",{n["label"] for n in g["nodes"]})
