@@ -47,6 +47,10 @@ _BM25_STOP = {
 
 
 def call_ma_bridge(packet):
+    import os
+    if os.environ.get("SYNORA_MA_TOKENIZER","bigram")=="lexical":
+        from .lexical_adapter import bridge_packet
+        packet=bridge_packet(packet)
     result = subprocess.run(
         ["node", str(BRIDGE_PATH)],
         input=json.dumps(packet),
