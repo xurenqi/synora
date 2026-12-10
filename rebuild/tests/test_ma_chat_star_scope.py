@@ -57,4 +57,31 @@ class ScopeTests(unittest.TestCase):
         h,html=self.request("",path="/")
         self.assertIn("frame-src 'self'",h[1]["Content-Security-Policy"])
         self.assertIn("chat-star-dialog",html)
+
+    def test_friend_personal_star_map(self):
+        friend=("owner-b",False)
+        from rebuild.ma_runtime import relation_candidates as rc
+        rc.sync(self.db,"owner-b",ma_advisor.history(self.db,"owner-b","",before=time.time()))
+        self.db.commit()
+        self.db.execute("PRAGMA query_only=ON")
+        for mode in ("concept","semantic"):
+            for scope in ("global","current&session="+self.other):
+                h,g=self.request("scope="+scope+"&mode="+mode,friend,path="/api/star-map")
+                self.assertEqual(h[0],"200 OK")
+                self.assertEqual(g["status"],"ready",g)
+                labels={n["label"] for n in g["nodes"]}
+                self.assertIn("钢琴",labels)
+                self.assertFalse(labels & {"orange","fruit","海鸥","灯塔"})
+            h,_=self.request("scope=current&session="+self.sid+"&mode="+mode,friend,path="/api/star-map")
+            self.assertEqual(h[0],"403 Forbidden")
+        self.assertEqual(self.request("mode=raw",friend,path="/api/star-map")[0][0],"400 Bad Request")
+        self.assertEqual(self.request("mode=concept",None,path="/api/star-map")[0][0],"401 Unauthorized")
+        for path in ("/admin/star-map","/api/ma/star-map"):
+            self.assertEqual(self.request("",friend,path=path)[0][0],"403 Forbidden")
+        h,html=self.request("embed=1",friend,path="/star-map")
+        self.assertEqual(h[0],"200 OK")
+        self.assertIn('data-personal="true"',html)
+        self.assertIn("frame-ancestors 'self'",h[1]["Content-Security-Policy"])
+        h,html=self.request("",friend,path="/")
+        self.assertIn("frame-src 'self'",h[1]["Content-Security-Policy"])
 if __name__=="__main__":unittest.main()
