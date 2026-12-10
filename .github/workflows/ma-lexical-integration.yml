@@ -22,8 +22,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: python -m pip install -r rebuild/requirements.txt jieba==0.42.1
+      - run: python -m pip install -r rebuild/requirements.txt jieba==0.42.1 numpy onnxruntime tokenizers
       - run: python -m unittest discover -s tests -p test_ma_lexical_integration.py -v
         env:
           SYNORA_MA_DOMAIN_DIR: ${{ github.workspace }}/.research-thuocl/data
+      - run: python -m unittest discover -s tests -p test_ma_lexical_surfaces.py -v
+        env:
+          SYNORA_MA_DOMAIN_DIR: ${{ github.workspace }}/.research-thuocl/data
+      - run: python -m unittest discover -s rebuild/tests -p test_ma_star_map.py -v
+      - run: python -m unittest discover -s rebuild/tests -p test_ma_concept_map.py -v
       - run: python -m unittest rebuild.test_ma_persistent rebuild.test_ma_history_sync rebuild.test_ma_archive rebuild.test_ma_learning -v
