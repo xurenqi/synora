@@ -1,5 +1,5 @@
 import fs from 'node:fs';
-import {maSignals, maCues, remember, reinforce, retentionOf} from './dsh_ma.mjs';
+import {configureMACues, maSignals, maCues, remember, reinforce, retentionOf} from './dsh_ma.mjs';
 function rankDesc(arr, key) {
   return arr
     .filter((x) => x[key] > 1e-12)
@@ -31,6 +31,7 @@ function retentions(rows, feedback, now) {
 }
 
 function handleMaSignalsBatch(packet) {
+  configureMACues(packet.cues??null);
   const { rows, queries, halfLifeDays = 30, topK = 20 } = packet;
   const sortedRows = [...rows].sort((a, b) => a.day - b.day || a.id.localeCompare(b.id));
   const cuesByRow = Object.fromEntries(sortedRows.map((r) => [r.id, maCues(r.text)]));
