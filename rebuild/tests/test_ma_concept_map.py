@@ -1,8 +1,9 @@
 """Real local word-segmentation test on independent synthetic dialogue."""
 import unittest
+import sqlite3
 import time
 import resource
-from rebuild.ma_concept_map import concepts,project,isolated
+from rebuild.ma_concept_map import concepts,project,isolated,collect_scoped
 
 DAY=100
 DATA=[
@@ -69,6 +70,54 @@ class ConceptMapTests(unittest.TestCase):
 
     def test_empty(self):
         self.assertEqual(project([],day=DAY)["status"],"empty")
+
+
+class ScopeCoverageTests(unittest.TestCase):
+    def setUp(self):
+        self.db=sqlite3.connect(":memory:")
+        self.db.row_factory=sqlite3.Row
+        self.db.executescript("""
+            CREATE TABLE rebuild_sessions(id TEXT,owner TEXT);
+            CREATE TABLE rebuild_turns(id TEXT,session TEXT,prompt TEXT,answer TEXT,created REAL,event INT,state TEXT);
+            CREATE TABLE rebuild_session_options(session TEXT,deleted_at REAL);
+            INSERT INTO rebuild_sessions VALUES
+                ('current','owner-a'),('old','owner-a'),('deleted','owner-a'),('foreign','owner-b');
+            INSERT INTO rebuild_session_options VALUES('deleted',1);
+        """)
+        self.db.executemany("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,?,?)",
+            [(f"new{i}","current","灯塔 海鸥","",DAY*86400-150+i,i,"done") for i in range(140)]
+            +[("old1","old","钢琴 小提琴","",DAY*86400-100000,141,"done"),
+              ("deleted1","deleted","火车","",DAY*86400-300,142,"done"),
+              ("foreign1","foreign","飞机","",DAY*86400-300,143,"done"),
+              ("pending1","current","未完成","",DAY*86400-1,144,"pending")])
+        self.db.execute("PRAGMA query_only=ON")
+    def tearDown(self):
+        self.db.close()
+    def test_recent_conversation_does_not_crowd_out_old_session(self):
+        global_events,day,coverage=collect_scoped(self.db,"owner-a",now=DAY*86400)
+        current,_,local=collect_scoped(self.db,"owner-a",session="current",now=DAY*86400)
+        self.assertEqual((coverage["selected_sessions"],coverage["total_sessions"]),(2,2))
+        self.assertEqual((coverage["selected_turns"],coverage["total_turns"]),(128,141))
+        self.assertFalse(coverage["complete_source_selection"])
+        self.assertEqual((local["selected_sessions"],local["total_sessions"]),(1,1))
+        self.assertEqual((local["selected_turns"],local["total_turns"]),(128,140))
+        self.assertIn("old1:user",{e["id"] for e in global_events})
+        self.assertNotIn("old1:user",{e["id"] for e in current})
+        self.assertTrue(all(e["id"].startswith(("new","old")) for e in global_events))
+        self.assertTrue(all(e["id"].startswith("new") for e in current))
+        # Old session must never become the parent of the first recent turn.
+        self.assertEqual(next(e for e in global_events if e["id"].startswith("new"))["parent"],"")
+        g=project(global_events,day=day)
+        l=project(current,day=day)
+        self.assertIn("钢琴",{n["label"] for n in g["nodes"]})
+        self.assertNotIn("钢琴",{n["label"] for n in l["nodes"]})
+    def test_small_owner_and_empty(self):
+        events,_,coverage=collect_scoped(self.db,"owner-b",now=DAY*86400)
+        self.assertTrue(coverage["complete_source_selection"])
+        self.assertEqual([e["id"] for e in events],["foreign1:user"])
+        events,_,coverage=collect_scoped(self.db,"absent",now=DAY*86400)
+        self.assertEqual(events,[])
+        self.assertEqual(coverage["total_sessions"],0)
 
 if __name__=="__main__":
     unittest.main()
