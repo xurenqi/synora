@@ -6,8 +6,13 @@ not claims about truth or actual activation. Optional local Jieba only.
 """
 from collections import Counter
 from itertools import combinations
-from math import exp, log
+from math import isfinite
 import hashlib
+import json
+import subprocess
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import re
 import time
 
@@ -43,9 +48,11 @@ def _id(label):
     return hashlib.sha256(label.encode()).hexdigest()
 
 
-def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES):
+def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind='all'):
     if not 1 <= max_nodes <= MAX_NODES or not 1 <= max_edges <= MAX_EDGES:
         raise ValueError("invalid graph bounds")
+    if edge_kind not in ("all","cooccurrence","concept_transition") or not isfinite(day):
+        raise ValueError("invalid projection mode")
     # Every event is already source-scoped, filtered and ordered by the caller.
     events = list(events)[-MAX_EVENTS:]
     terms = {}
@@ -79,7 +86,15 @@ def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES):
     for (a,b), mass in transitions.items():
         raw = .7 * mass / (counts[a]+2)
         candidates.append((raw/.7, a,b,"concept_transition",None,raw))
-    candidates.sort(key=lambda v:(-v[0],v[1],v[2],v[3]))
+    # Reserve half of the display budget for each family before filling the
+    # remainder. Never compare their raw magnitudes as calibrated evidence.
+    families = []
+    for kind in ("cooccurrence","concept_transition"):
+        if edge_kind in ("all",kind):
+            families.append(sorted((v for v in candidates if v[3]==kind),
+                                   key=lambda v:(-v[0],v[1],v[2])))
+    from itertools import zip_longest
+    candidates = [v for pair in zip_longest(*families) for v in pair if v is not None]
     picked = set()
     edges = []
     for w,a,b,kind,n,raw in candidates:
@@ -119,16 +134,82 @@ def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES):
     groups.sort(key=lambda g:(-g["size"],g["label"],g["root"]))
     return dict(status="ready" if nodes else "empty",mode="concept",
                 scope="recent_source_concept_projection",nodes=nodes,edges=edges,groups=groups,
-                total_nodes=len(frequency),total_directed_pairs=len(transitions),
+                total_nodes=len(frequency),total_directed_pairs=len(transitions),edge_kind=edge_kind,
                 omitted_nodes=len(frequency)-len(nodes),omitted_edges=len(candidates)-len(edges),
                 source_events=len(events),activation=[],activation_status="not_recorded",
                 identity_verified=False,weight_kind="typed_concept_projection")
 
 
-def view(db, owner, *, now=None):
+def collect(db, owner, *, now=None):
+    """Read only the existing authorized recent source window."""
     from . import ma_advisor, ma_history_sync
     if not isinstance(owner,str) or not owner:
         raise PermissionError("authenticated owner required")
     now=time.time() if now is None else now
     events=ma_history_sync.safe_events(ma_advisor.history(db,owner,"",before=now))
-    return project(events,day=now/86400)
+    return [dict(id=r["id"],parent=r["parent"],day=r["day"],text=r["text"][:MAX_TEXT])
+            for r in events[-MAX_EVENTS:]], now/86400
+
+
+def unavailable(status):
+    return dict(status=status,mode="concept",nodes=[],edges=[],groups=[],
+                activation=[],activation_status="not_recorded")
+
+
+def isolated(events, *, day, edge_kind="all", python=None):
+    """One transient child system-wide; no raw data in args or disk cache.
+    The read transaction must have ended before this function is called.
+    """
+    import fcntl
+    import os
+    import stat
+    if edge_kind not in ("all","cooccurrence","concept_transition"):
+        raise ValueError("invalid edge kind")
+    # Private directory provisioned by the process owner; no shared world-
+    # writable lock file or symlink traversal.
+    lock_dir=Path("/tmp") / ("synora-concept-lock-"+str(os.getuid()))
+    try:
+        lock_dir.mkdir(mode=0o700,exist_ok=True)
+        st=lock_dir.lstat()
+        if not stat.S_ISDIR(st.st_mode) or st.st_uid!=os.getuid() or st.st_mode&0o077:
+            return unavailable("concept_unavailable")
+        fd=os.open(lock_dir/"worker.lock",os.O_CREAT|os.O_RDWR|os.O_NOFOLLOW,0o600)
+    except OSError:
+        return unavailable("concept_unavailable")
+    try:
+        try:
+            fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:
+            return unavailable("concept_busy")
+        packet=json.dumps(dict(events=events,day=day,edge_kind=edge_kind),ensure_ascii=False)
+        if len(packet.encode())>4*1024*1024:
+            return unavailable("concept_unavailable")
+        with TemporaryDirectory(prefix="synora-concept-") as tmp:
+            env={**os.environ,"TMPDIR":tmp,"PYTHONDONTWRITEBYTECODE":"1"}
+            try:
+                child=subprocess.run([python or sys.executable,"-m","rebuild.ma_concept_map"],
+                                     input=packet,text=True,capture_output=True,timeout=12,env=env)
+                if child.returncode or len(child.stdout)>3*1024*1024:
+                    return unavailable("concept_unavailable")
+                out=json.loads(child.stdout)
+                if out.get("mode")!="concept" or len(out["nodes"])>MAX_NODES or len(out["edges"])>MAX_EDGES:
+                    return unavailable("concept_unavailable")
+                return out
+            except (OSError,subprocess.SubprocessError,ValueError,KeyError,TypeError):
+                return unavailable("concept_unavailable")
+    finally:
+        os.close(fd)
+
+
+def view(db, owner, *, now=None):
+    events,day=collect(db,owner,now=now)
+    return project(events,day=day)
+
+
+if __name__=="__main__":
+    packet=json.load(sys.stdin)
+    try:
+        result=project(packet["events"],day=packet["day"],edge_kind=packet["edge_kind"])
+    except ImportError:
+        result=unavailable("concept_unavailable")
+    print(json.dumps(result,ensure_ascii=False,allow_nan=False))
