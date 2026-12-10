@@ -844,8 +844,16 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 return response("200 OK",page.replace("/* STAR_MAP_RENDERER */",renderer,1),html=True)
             if method=="GET" and path=="/api/ma/star-map":
                 from . import ma_star_map
+                mode=env.get("QUERY_STRING","")
+                concept_modes={"mode=concept":"all","mode=concept&edges=cooccurrence":"cooccurrence",
+                               "mode=concept&edges=concept_transition":"concept_transition"}
+                if mode in concept_modes:
+                    from . import ma_concept_map
+                    with chat.store.transaction(write=False) as db:
+                        events,day=ma_concept_map.collect(db,owner)
+                    result=ma_concept_map.isolated(events,day=day,edge_kind=concept_modes[mode])
+                    return response("200 OK",result)
                 with chat.store.transaction(write=False) as db:
-                    mode=env.get("QUERY_STRING","")
                     if mode!="mode=semantic":
                         result=ma_star_map.view(db,owner)
                     else:
