@@ -13,6 +13,7 @@ import time
 import threading
 import uuid
 from pathlib import Path
+from urllib.parse import parse_qs
 from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
 from synora.runtime import Runtime, CompatibleProvider
@@ -804,12 +805,12 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
         raise ValueError("verified identity and origin required")
     index=Path(__file__).with_name("index.html")
     def app(env,start):
-        def response(status,obj,html=False):
+        def response(status,obj,html=False,star_embed=False,chat_frame=False):
             data=obj.encode("utf-8") if html else json.dumps(obj,ensure_ascii=False).encode("utf-8")
             start(status,[("Content-Type","text/html; charset=utf-8" if html else "application/json; charset=utf-8"),
                 ("Content-Length",str(len(data))),("Cache-Control","no-store"),
                 ("X-Content-Type-Options","nosniff"),("Referrer-Policy","no-referrer"),
-                ("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'")])
+                ("Content-Security-Policy","default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'self'; frame-ancestors "+("'self'" if star_embed else "'none'")+"; base-uri 'none'"+("; frame-src 'self'" if chat_frame else ""))])
             return [data]
         # Legacy owner-only hosts supply a trusted identity callback. The production
         # Access host supplies a verified subject AND role from its signed token.
@@ -831,7 +832,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 view="admin" if path!="/" else "chat"
                 account_marker=(' data-local-account="true"' if account_ui=="native" and not admin else ' data-local-accounts-admin="true"' if account_ui=="admin" and admin else "")
                 html=html.replace("<body>",'<body data-view="'+view+'" data-admin="'+("true" if admin else "false")+'"'+account_marker+'>',1)
-                return response("200 OK",html,html=True)
+                return response("200 OK",html,html=True,chat_frame=admin)
             if method=="GET" and path=="/api/admin/invites" and invites is not None:
                 return response("200 OK",invites.view())
             if method=="GET" and path=="/api/fflogs/settings":
@@ -841,23 +842,40 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
             if method=="GET" and path=="/admin/star-map":
                 page=Path(__file__).with_name("star_map.html").read_text(encoding="utf-8")
                 renderer=(Path(__file__).parent/"ma_runtime"/"star_map.mjs").read_text(encoding="utf-8")
-                return response("200 OK",page.replace("/* STAR_MAP_RENDERER */",renderer,1),html=True)
+                return response("200 OK",page.replace("/* STAR_MAP_RENDERER */",renderer,1),html=True,star_embed=parse_qs(env.get("QUERY_STRING","")).get("embed")==["1"])
             if method=="GET" and path=="/api/ma/star-map":
                 from . import ma_star_map
-                mode=env.get("QUERY_STRING","")
+                query=parse_qs(env.get("QUERY_STRING",""),keep_blank_values=True)
+                session=None
+                if query.get("scope")==["current"]:
+                    session=query.get("session",[""])[0]
+                    if not ID.fullmatch(session):raise ValueError("invalid session")
+                    with chat.store.transaction(write=False) as db:
+                        if not db.execute("""SELECT 1 FROM rebuild_sessions s WHERE s.id=? AND s.owner=?
+                            AND NOT EXISTS (SELECT 1 FROM rebuild_session_options o WHERE o.session=s.id AND o.deleted_at IS NOT NULL)""",(session,owner)).fetchone():
+                            raise PermissionError("session unavailable")
+                elif "scope" in query and query["scope"]!=["global"]:
+                    raise ValueError("invalid scope")
+                mode="mode="+query.get("mode",["raw"])[0]
+                if "edges" in query:mode+="&edges="+query["edges"][0]
                 concept_modes={"mode=concept":"all","mode=concept&edges=cooccurrence":"cooccurrence",
                                "mode=concept&edges=concept_transition":"concept_transition"}
                 if mode in concept_modes:
                     from . import ma_concept_map
                     with chat.store.transaction(write=False) as db:
-                        events,day=ma_concept_map.collect(db,owner)
+                        events,day=ma_concept_map.collect(db,owner,session=session)
                     result=ma_concept_map.isolated(events,day=day,edge_kind=concept_modes[mode])
                     return response("200 OK",result)
+                if session is not None and mode=="mode=raw":
+                    from . import ma_concept_map
+                    with chat.store.transaction(write=False) as db:
+                        events,day=ma_concept_map.collect(db,owner,session=session)
+                    return response("200 OK",ma_concept_map.isolated(events,day=day,mode="raw"))
                 with chat.store.transaction(write=False) as db:
                     if mode!="mode=semantic":
                         result=ma_star_map.view(db,owner)
                     else:
-                        result=ma_star_map.semantic_view(db,owner)
+                        result=ma_star_map.semantic_view(db,owner,session=session)
                     return response("200 OK",result)
             if method=="GET" and path=="/api/ma/status":
                 from . import ma_settings
