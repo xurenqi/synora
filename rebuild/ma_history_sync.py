@@ -4,6 +4,7 @@ Caller holds the trusted owner scope and a write transaction. No network.
 Raw history remains authoritative; non-append changes rebuild the window.
 """
 import json
+import os
 from . import ma_advisor, ma_persistent, ma_learning
 
 def init(db):
@@ -13,6 +14,8 @@ def init(db):
 
 def invalidate(db,owner):
     # Also works after the feature has been disabled.
+    from .ma_runtime import relation_candidates
+    relation_candidates.invalidate(db,owner)
     if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='rebuild_ma_index'").fetchone():
         db.execute("DELETE FROM rebuild_ma_index WHERE owner=?",(owner,))
 
@@ -58,7 +61,21 @@ def runner(db,owner):
     return run
 
 def refresh(db,owner,*,before):
-    return sync(db,owner,ma_advisor.history(db,owner,"",before=before))
+    events=ma_advisor.history(db,owner,"",before=before)
+    result=sync(db,owner,events)
+    if os.environ.get("SYNORA_MA_EVIDENCE_MODE") == "shadow":
+        # Same owner-scoped write transaction as history refresh.
+        # Derived graph failure must not block ordinary memory refresh.
+        db.execute("SAVEPOINT ma_relation_shadow")
+        try:
+            from .ma_runtime import relation_candidates
+            result["relation_candidates"]=relation_candidates.sync(db,owner,events)
+        except Exception:
+            db.execute("ROLLBACK TO ma_relation_shadow")
+            result["relation_shadow_unavailable"]=True
+        finally:
+            db.execute("RELEASE ma_relation_shadow")
+    return result
 
 
 def consolidate(db, owner, request, ref):
