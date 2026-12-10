@@ -60,9 +60,7 @@ class ScopeTests(unittest.TestCase):
 
     def test_friend_personal_star_map(self):
         friend=("owner-b",False)
-        from rebuild.ma_runtime import relation_candidates as rc
-        rc.sync(self.db,"owner-b",ma_advisor.history(self.db,"owner-b","",before=time.time()))
-        self.db.commit()
+        # The personal projection must work without a persisted relation index.
         self.db.execute("PRAGMA query_only=ON")
         for mode in ("concept","semantic"):
             for scope in ("global","current&session="+self.other):
