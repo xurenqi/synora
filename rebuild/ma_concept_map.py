@@ -55,13 +55,24 @@ def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind=
         raise ValueError("invalid projection mode")
     # Every event is already source-scoped, filtered and ordered by the caller.
     events = list(events)[-MAX_EVENTS:]
+    from os import environ
+    lexical=environ.get("SYNORA_MA_TOKENIZER","bigram")=="lexical"
+    mapping={}
+    if lexical and events:
+        from .ma_runtime.lexical_adapter import prepare
+        mapping,version=prepare(events,None,None)
+    else:
+        version="jieba-concept-v1"
     terms = {}
     frequency = Counter()
     cooccur = Counter()
     transitions = Counter()
     counts = Counter()
     for row in events:
-        words = concepts(row["text"])
+        # Same tokenization and owner evidence as the MA index; the
+        # concept display retains its own stop words and node budget.
+        words=tuple(w for w in mapping[row["text"]] if w not in STOP and
+                    (WORD.fullmatch(w) or (len(w)==1 and w.isalnum())))[:MAX_WORDS] if lexical else concepts(row["text"])
         frequency.update(words)
         for a,b in combinations(sorted(words), 2):
             cooccur[a,b] += 1
@@ -136,7 +147,7 @@ def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind=
                 scope="recent_source_concept_projection",nodes=nodes,edges=edges,groups=groups,
                 total_nodes=len(frequency),total_directed_pairs=len(transitions),edge_kind=edge_kind,
                 omitted_nodes=len(frequency)-len(nodes),omitted_edges=len(candidates)-len(edges),
-                source_events=len(events),activation=[],activation_status="not_recorded",
+                source_events=len(events),tokenizer=version,activation=[],activation_status="not_recorded",
                 identity_verified=False,weight_kind="typed_concept_projection")
 
 
