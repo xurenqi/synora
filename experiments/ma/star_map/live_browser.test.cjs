@@ -82,6 +82,32 @@ const base='http://127.0.0.1:18769';
    console.log(JSON.stringify({name,labels,errors}));
    await context.close();
   }
+  // Ordinary friend chat has the same public star-map entry, not admin access.
+  const friendContext=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true,extraHTTPHeaders:{'X-Fixture-Identity':'guest'}});
+  const friendPage=await friendContext.newPage(),friendErrors=[];
+  friendPage.on('pageerror',e=>friendErrors.push(e.message));
+  await friendPage.route('**/api/sessions',route=>route.fulfill({json:{sessions:[{id:'c'.repeat(32),title:'朋友星图'}],providers:['DeepSeek'],ma_active:true,web_available:false}}));
+  await friendPage.route('**/api/history/*',route=>route.fulfill({json:[{id:'c1',prompt:'灯塔 海鸥',answer:'收到',state:'done',provider:'DeepSeek',created:Date.now()/1000}]}));
+  await friendPage.goto(base+'/');
+  await friendPage.waitForFunction(()=>Array.isArray(sessions)&&sessions.length===1);
+  await friendPage.evaluate(()=>selectSession('c'.repeat(32)));
+  const friendEntry=friendPage.getByRole('button',{name:'记忆星图',exact:true}).first();
+  await friendEntry.click();
+  const f=friendPage.frameLocator('#chat-star-frame');
+  await f.locator('#scopeText').waitFor({state:'visible'});
+  assert.equal(await f.locator('#scopeText').textContent(),'当前会话');
+  assert.equal(await f.locator('#mode option[value="raw"]').count(),0);
+  await f.locator('#status').filter({hasText:'概念星图'}).waitFor();
+  assert((await f.locator('#nodeSelect option').allTextContents()).includes('灯塔'));
+  assert(!(await f.locator('#nodeSelect option').allTextContents()).includes('橘子'));
+  await f.locator('#scope').click();
+  await f.locator('#status').filter({hasText:'概念星图'}).waitFor();
+  assert.equal(await f.locator('#scopeText').textContent(),'全局记忆');
+  assert((await f.locator('#nodeSelect option').allTextContents()).includes('橘子'));
+  assert((await f.locator('#scopeNote').innerText()).includes('2/2 个会话'));
+  assert.equal((await friendContext.request.get(base+'/admin/star-map')).status(),403);
+  assert.deepEqual(friendErrors,[]);
+  await friendContext.close();
   for(const [identity,code] of [['',401],['guest',403]]){
    const context=await browser.newContext({extraHTTPHeaders:{'X-Fixture-Identity':identity}});
    for(const path of ['/admin/star-map','/api/ma/star-map']){const res=await context.request.get(base+path);assert.equal(res.status(),code);}
