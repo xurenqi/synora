@@ -1310,6 +1310,7 @@ $('ma-feedback-dialog').addEventListener('close',()=>{maFeedbackEpoch++;});
 async function renderMA(host){
  const card=document.createElement('section');card.className='aco-panel';host.append(card);
  const title=document.createElement('h3');title.textContent='MA · 记忆联想';card.append(title);
+ card.append(smallButton('打开记忆星图',()=>location.href='/admin/star-map'));
  const note=document.createElement('p');note.textContent='读取设置…';card.append(note);
  try{
   const config=await api('/api/ma/status');if(!card.isConnected)return;
