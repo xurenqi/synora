@@ -7,12 +7,13 @@ import numpy as np
 from train import features,metrics,calibrate
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument("--mode",choices=["dev","test","baseline","report"],required=True);p.add_argument("--v2",required=True);p.add_argument("--cross",required=True);p.add_argument("--cache",required=True);p.add_argument("--out",required=True);a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument("--mode",choices=["dev","test","baseline","report"],required=True);p.add_argument("--tail",action="store_true");p.add_argument("--v2",required=True);p.add_argument("--cross",required=True);p.add_argument("--cache",required=True);p.add_argument("--out",required=True);a=p.parse_args()
     root=Path(a.v2);out=Path(a.out);out.mkdir(parents=True,exist_ok=True)
     raw=(root/"data.jsonl").read_bytes();assert hashlib.sha256(raw).hexdigest()=="4068f0f0c568d4a2485779960b46f7a140486fe566fb2d723831345ff5aa3237"
     records=[json.loads(s) for s in raw.splitlines()]
-    data={s:[r for r in records if r["id"].startswith(s+"-")][:20] for s in ("dev","test")}
-    assert all(len(rows)==20 and sum(any(c[1] for c in r["candidates"]) for r in rows)==16 for rows in data.values())
+    data={s:[r for r in records if r["id"].startswith(s+"-")][20 if a.tail else 0:None if a.tail else 20] for s in ("dev","test")}
+    assert len(data["dev"])==(44 if a.tail else 20) and len(data["test"])==(60 if a.tail else 20)
+    assert not a.tail or a.mode in data
     if a.mode in data:
         import onnxruntime as ort
         from tokenizers import Tokenizer
