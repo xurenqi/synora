@@ -5,6 +5,7 @@ from path_competition import Competition
 from path_competition_cohesion import CohesionCompetition
 from family_competition import FamilyCompetition
 from local_uncertainty import LocalFamilyCompetition
+from local_uncertainty_expand import ExpandingLocalCompetition
 from family_evidence import FamilyEvidence
 from adaptive_compare import boundaries
 from trained_compare import HERE
@@ -13,7 +14,7 @@ import jieba
 def main():
     f=json.loads((HERE/"local_uncertainty_fixture.json").read_text())
     prior=VariablePrior(sys.argv[1])
-    models={"previous":Variable(prior),"lattice":Competition(prior),"conditional":CohesionCompetition(prior),"family":FamilyCompetition(prior),"local":LocalFamilyCompetition(prior)}
+    models={"previous":Variable(prior),"lattice":Competition(prior),"conditional":CohesionCompetition(prior),"family":FamilyCompetition(prior),"local":LocalFamilyCompetition(prior),"expanding":ExpandingLocalCompetition(prior)}
     names={e["name"] for e in f["episodes"] if e["name"]}
     probes=[dict(text=e["probe"],gold=e["gold"],kind="historical",name=e["name"]) for e in f["episodes"]]
     probes += [dict(**e,kind="unseen",name=next((w for w in e["gold"] if w in names),None)) for e in f["transfer"]]
@@ -45,12 +46,12 @@ def main():
     # Explicitly inspect the ranking of entire alternatives after new evidence.
     traces=[]
     for e in f["episodes"][:6]:
-        for k in ("family","local"):
+        for k in ("family","local","expanding"):
             m=models[k];paths,_,used,evidence,masses=m.lattice(e["probe"])
             assert all("".join(ws)==e["probe"] for _,ws in paths)
             assert all(0<=p<=1.000001 for p in masses.values())
             traces.append(dict(model=k,text=e["probe"],paths=[dict(score=round(v,3),words=list(ws)) for v,ws in paths[:3]],evidence={w:evidence[w] for w in paths[0][1] if w in evidence}))
-    local=models["local"]
+    local=models["expanding"]
     gate=[]
     for p in probes:
         a,b=local.history_regions,local.history_chars
