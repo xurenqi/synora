@@ -6,6 +6,7 @@ if(input.length>32*1024*1024)throw Error('oversized request');
 const p=JSON.parse(input);let m=new PersistentHybridMA(p.state??null);
 let changed=false,result;
 const tokenizer=p.tokenizer??p.state?.tokenizer??'bigram-v1';
+const cueMap=p.cues===undefined?null:new Map(p.cues);
 if(p.op==='sync')configureMACues(p.cues??null);
 if(p.op!=='sync'&&p.state?.tokenizer&&p.state.tokenizer!=='bigram-v1'&&!['confirm','stats'].includes(p.op))throw Error('lexical state requires sync');
 
@@ -17,7 +18,7 @@ switch(p.op){
   const prefix=m.rows.length<=normalized.length&&m.rows.every((row,i)=>same(row,normalized[i]));
   const previous=m.rows.length;
   const reindex=prefix&&((p.state?.tokenizer??'bigram-v1')!==tokenizer||
-   (p.cues!==undefined&&m.rows.some((row,i)=>JSON.stringify(m.index.words[i])!==JSON.stringify(new Map(p.cues).get(row.text)))));
+   (p.cues!==undefined&&m.rows.some((row,i)=>JSON.stringify(m.index.words[i])!==JSON.stringify(cueMap.get(row.text)))));
   if(!prefix)m=new PersistentHybridMA();
   else if(reindex)m.reindex();
   let added=0;
