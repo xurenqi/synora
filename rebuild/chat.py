@@ -823,7 +823,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
         method=env.get("REQUEST_METHOD","GET")
         # Positive allowlist for ordinary chat users. New endpoints default to
         # administrator-only. Check before any handler, body parsing or data read.
-        ordinary=(method=="GET" and (path in ("/","/api/sessions") or path.startswith("/api/history/") or path.startswith("/api/progress/"))) or (method=="POST" and path in ("/api/sessions","/api/sessions/update","/api/sessions/export","/api/send"))
+        ordinary=(method=="GET" and (path in ("/","/api/sessions","/star-map","/api/star-map") or path.startswith("/api/history/") or path.startswith("/api/progress/"))) or (method=="POST" and path in ("/api/sessions","/api/sessions/update","/api/sessions/export","/api/send"))
         if not admin and not ordinary:
             return response("403 Forbidden",{"error":"administrator access required"})
         try:
@@ -832,18 +832,20 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 view="admin" if path!="/" else "chat"
                 account_marker=(' data-local-account="true"' if account_ui=="native" and not admin else ' data-local-accounts-admin="true"' if account_ui=="admin" and admin else "")
                 html=html.replace("<body>",'<body data-view="'+view+'" data-admin="'+("true" if admin else "false")+'"'+account_marker+'>',1)
-                return response("200 OK",html,html=True,chat_frame=admin)
+                return response("200 OK",html,html=True,chat_frame=path=="/")
             if method=="GET" and path=="/api/admin/invites" and invites is not None:
                 return response("200 OK",invites.view())
             if method=="GET" and path=="/api/fflogs/settings":
                 return response("200 OK",fflogs_commands.configured(chat.data_root))
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
-            if method=="GET" and path=="/admin/star-map":
+            if method=="GET" and path in ("/admin/star-map","/star-map"):
                 page=Path(__file__).with_name("star_map.html").read_text(encoding="utf-8")
                 renderer=(Path(__file__).parent/"ma_runtime"/"star_map.mjs").read_text(encoding="utf-8")
+                if path=="/star-map":
+                    page=page.replace('<body>','<body data-personal="true">',1)
                 return response("200 OK",page.replace("/* STAR_MAP_RENDERER */",renderer,1),html=True,star_embed=parse_qs(env.get("QUERY_STRING","")).get("embed")==["1"])
-            if method=="GET" and path=="/api/ma/star-map":
+            if method=="GET" and path in ("/api/ma/star-map","/api/star-map"):
                 from . import ma_star_map
                 query=parse_qs(env.get("QUERY_STRING",""),keep_blank_values=True)
                 session=None
@@ -856,7 +858,9 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                             raise PermissionError("session unavailable")
                 elif "scope" in query and query["scope"]!=["global"]:
                     raise ValueError("invalid scope")
-                mode="mode="+query.get("mode",["raw"])[0]
+                mode="mode="+query.get("mode",["concept" if path=="/api/star-map" else "raw"])[0]
+                if path=="/api/star-map" and mode not in ("mode=concept","mode=semantic"):
+                    raise ValueError("invalid personal graph mode")
                 if "edges" in query:mode+="&edges="+query["edges"][0]
                 concept_modes={"mode=concept":"all","mode=concept&edges=cooccurrence":"cooccurrence",
                                "mode=concept&edges=concept_transition":"concept_transition"}
