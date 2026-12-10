@@ -99,5 +99,47 @@ class StarMapTests(unittest.TestCase):
         self.assertEqual(status[1]["Cache-Control"],"no-store")
         self.assertNotIn("guitar",{n["label"] for n in g["nodes"]})
 
+class SemanticMapTests(unittest.TestCase):
+    def setUp(self):
+        StarMapTests.setUp(self)
+        from rebuild.ma_runtime import relation_candidates as rc
+        self.db.execute("UPDATE rebuild_turns SET prompt='我喜欢橘子' WHERE id='a1'")
+        self.db.execute("UPDATE rebuild_turns SET prompt='橘子属于水果' WHERE id='a2'")
+        self.db.execute("UPDATE rebuild_turns SET prompt='我拥有钢琴' WHERE id='b1'")
+        self.db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,?,?)",
+                        ("a3","a","我不喜欢橘子","知道了",NOW-10,4,"done"))
+        self.db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,?,?)",
+                        ("a4","a","假设我拥有跑车","知道了",NOW-8,5,"done"))
+        for owner in ("owner-a","owner-b"):
+            rc.sync(self.db,owner,ma_advisor.history(self.db,owner,"",before=NOW))
+        self.db.commit()
+    tearDown=StarMapTests.tearDown
+    def semantic(self,owner="owner-a"):
+        return ma_star_map.semantic_view(self.db,owner,now=NOW)
+    def test_semantic_projection(self):
+        g=self.semantic()
+        self.assertEqual(g["status"],"ready")
+        labels={n["id"]:n["label"] for n in g["nodes"]}
+        self.assertEqual(set(labels.values()),{"我","橘子","水果"})
+        self.assertEqual(len(g["edges"]),3)
+        self.assertEqual(g["weight_kind"],"source_count")
+        self.assertTrue(all(e["raw_weight"] is None for e in g["edges"]))
+        self.assertEqual(sum(e["conflict"] for e in g["edges"]),2)
+        self.assertEqual(g["activation"],[])
+        self.assertFalse(g["identity_verified"])
+    def test_semantic_changed_deleted(self):
+        self.db.execute("UPDATE rebuild_turns SET prompt='changed' WHERE id='a2'")
+        self.assertNotIn("水果",{n["label"] for n in self.semantic()["nodes"]})
+        self.db.execute("INSERT INTO rebuild_session_options VALUES('a',?)",(NOW,))
+        self.assertEqual(self.semantic()["nodes"],[])
+    def test_semantic_owner(self):
+        self.assertEqual({n["label"] for n in self.semantic("owner-b")["nodes"]},{"我","钢琴"})
+        self.assertEqual(self.semantic("unknown")["nodes"],[])
+    def test_semantic_read_only(self):
+        self.db.execute("PRAGMA query_only=ON")
+        before=self.db.total_changes
+        self.assertEqual(self.semantic()["status"],"ready")
+        self.assertEqual(self.db.total_changes,before)
+
 if __name__=="__main__":
     unittest.main()
