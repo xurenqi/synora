@@ -6,6 +6,8 @@ if os.environ.get('MA_ADAPTIVE_VARIANT')=='v2':
     from adaptive_v2 import AdaptiveV2 as Adaptive
 elif os.environ.get('MA_ADAPTIVE_VARIANT')=='hmm':
     from adaptive_hmm import AdaptiveHMM as Adaptive
+elif os.environ.get('MA_ADAPTIVE_VARIANT')=='variable':
+    from adaptive_variable import Variable as Adaptive, VariablePrior as Prior
 from trained_compare import ROOT,HERE,STOP
 from adaptive_compare import boundaries
 
@@ -40,6 +42,12 @@ def main():
             mappings={"prior":{s:filtered(m.cut(s,context=False)) for s in texts},
                       "adaptive":{s:filtered(m.cut(s)) for s in texts},
                       "jieba_hmm":{s:filtered(jieba.lcut(s,HMM=True)) for s in texts}}
+            if hasattr(m,'features'):
+                mappings.update({
+                    'variable_singles':{s:m.features(s,STOP,singles=True,alternatives=False) for s in texts},
+                    'variable_alts':{s:m.features(s,STOP,singles=False,alternatives=True) for s in texts},
+                    'variable_full':{s:m.features(s,STOP) for s in texts},
+                    'hmm_singles':{s:sorted({w.lower() for w in jieba.lcut(s,HMM=True) if w.isalnum() and w.lower() not in STOP and m.meaningful(w)})[:32] for s in texts}})
             assert saved==(m.personal,list(m.history),m.observations,m.fallbacks)
             results={}
             for mode in ("bigram",*mappings):
