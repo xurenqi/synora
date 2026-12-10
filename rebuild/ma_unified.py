@@ -186,10 +186,10 @@ def prepare(db, owner, request, query, before, visible, archive):
                 )
     from . import ma_supersedes
     base = rows, {r["id"] for r in older}, feedback, ma_supersedes.live_links(db,owner,rows,before)
-    if os.environ.get("SYNORA_MA_EVIDENCE_MODE") == "shadow":
+    if os.environ.get("SYNORA_MA_EVIDENCE_MODE") in ("shadow","review"):
         try:
             from .ma_runtime.relation_candidates import shadow_query
-            return (*base, shadow_query(db,owner,query,rows,visible,request))
+            return (*base, shadow_query(db,owner,query,rows,visible,request,include_refs=True))
         except Exception:
             return (*base, {"state":"unavailable"})
     return base
@@ -225,7 +225,8 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         explanation_required=True,
     )
     if len(extra) > 1:
-        report["relation_shadow"] = extra[1]
+        from .ma_runtime.combined_evidence import public_graph
+        report["relation_shadow"] = public_graph(extra[1])
     proposal = dict(
         owner=owner,
         request=request,
@@ -442,17 +443,20 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         )
     elif report["recall_cue"] and not report["sufficient"]:
         report["review_required"] = True
-    # Opt-in shadow evaluation only. Do not alter candidates, ACE dispatch,
-    # calibrated gate, source projection, or model inputs. Failure is local.
-    if os.environ.get("SYNORA_MA_EVIDENCE_MODE") == "shadow":
+    # Primary route, calibrated gate, and candidate list remain unchanged.
+    if os.environ.get("SYNORA_MA_EVIDENCE_MODE") in ("shadow","review"):
         try:
             from .ma_runtime.evidence_policy import evaluate, diagnostics
-            report["evidence_policy_shadow"] = diagnostics(evaluate(
-                query, ranked, rows, proposal["candidates"], literal=bool(literal),
-                conflict=report.get("conflict", "unknown"), limit=_MAX_CANDIDATES,
-            ))
+            from .ma_runtime.combined_evidence import select
+            args=dict(literal=bool(literal),conflict=report.get("conflict","unknown"),
+                      limit=_MAX_CANDIDATES)
+            report["evidence_policy_shadow"]=diagnostics(evaluate(
+                query,ranked,rows,proposal["candidates"],**args))
+            report["combined_evidence_shadow"]=diagnostics(select(
+                query,ranked,rows,proposal["candidates"],extra[1] if len(extra)>1 else {},**args))
         except Exception:
-            report["evidence_policy_shadow"] = {"state": "unavailable"}
+            report["evidence_policy_shadow"]={"state":"unavailable"}
+            report["combined_evidence_shadow"]={"state":"unavailable"}
     return proposal
 
 
@@ -560,6 +564,36 @@ def secondary_proposal(snapshot, owner, request, query, before, visible):
             origin="archive" if ref in archived else "recent",
             confidence="tentative",similarity=lead["similarity"],
             historical_day=r["day"],superseded=bool(links.get(ref))))
+    # Optional limited rollout: only the already-requested B review lane.
+    # No new route, no fact promotion; live source revalidation remains in
+    # secondary_recall. Preserve corrections, historical and literal queries.
+    if os.environ.get("SYNORA_MA_EVIDENCE_MODE") in ("shadow","review"):
+        try:
+            from .ma_runtime.combined_evidence import select
+            from .ma_runtime.evidence_policy import diagnostics
+            ranked=[dict(id=c["row"]["id"],text=c["row"]["text"],
+                         bge_dense=c["similarity"]) for c in sorted(
+                         scored,key=lambda c:(-c["score"],c["row"]["id"]))]
+            pool={c["row"]["id"]:c for c in scored}
+            old=result["candidates"]
+            protected=historical or bool(_QUOTE.fullmatch(query.strip())) or any(
+                links.get(ref) or any(f.get("source")=="user" and f.get("reward")==-2
+                for f in feedback.get(ref,[])) for ref in pool)
+            decision=select(query,ranked,rows,old,extra[1] if len(extra)>1 else {},
+                            literal=protected,limit=_MAX_CANDIDATES)
+            result["diagnostics"]["combined_evidence"]=diagnostics(decision)
+            if os.environ.get("SYNORA_MA_EVIDENCE_MODE")=="review" and decision["state"]!="legacy":
+                chosen_refs=decision["refs"]
+                replacement=[]
+                for ref in chosen_refs:
+                    lead=pool[ref]; r=lead["row"]
+                    replacement.append(dict(ref=ref,turn=ref.rsplit(":",1)[0],
+                        role="user",score=lead["score"],gain=0.0,digest=ma_advisor._digest(r["text"]),
+                        origin="archive" if ref in archived else "recent",confidence="tentative",
+                        similarity=lead["similarity"],historical_day=r["day"],superseded=bool(links.get(ref))))
+                result["candidates"]=replacement
+        except Exception:
+            result["diagnostics"]["combined_evidence"]={"state":"unavailable"}
     return result
 
 
