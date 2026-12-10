@@ -19,6 +19,19 @@ const assert=require('node:assert/strict');
    await page.locator('#trace').click();assert.equal(await page.locator('#trace').getAttribute('aria-pressed'),'true');
    await page.locator('#more').click();await page.locator('#less').click();
    await page.locator('#zoomIn').click();await page.locator('#zoomOut').click();
+   await page.waitForTimeout(700);
+   const rotationBefore=await canvas.getAttribute('data-rotation'),box=await canvas.boundingBox();
+   const x=box.x+box.width*.35,y=box.y+box.height*.4;
+   if(cfg.isMobile){
+    const cdp=await context.newCDPSession(page);
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x+50,y:y+20}]});
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+    await cdp.detach();
+   }else{
+    await page.mouse.move(x,y);await page.mouse.down();await page.mouse.move(x+50,y+20,{steps:5});await page.mouse.up();
+   }
+   await page.waitForFunction(old=>document.querySelector('#map').dataset.rotation!==old,rotationBefore);
    await canvas.focus();await page.keyboard.press('ArrowRight');await page.locator('#reset').click();
    await page.waitForTimeout(700);
    assert.equal(await canvas.getAttribute('data-center'),'root');
