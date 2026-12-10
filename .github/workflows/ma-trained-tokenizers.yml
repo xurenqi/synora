@@ -1,0 +1,29 @@
+name: MA pretrained tokenizer benchmark
+on:
+  push:
+    branches: [research/ma-tokenizer-20261211]
+    paths:
+      - 'experiments/ma/tokenizer/trained_compare.py'
+      - 'experiments/ma/tokenizer/fixture_holdout.json'
+      - '.github/workflows/ma-trained-tokenizers.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install jieba==0.42.1 spacy-pkuseg==1.0.2 thulac==0.2.2
+      - run: python experiments/ma/tokenizer/trained_compare.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trained-tokenizer-comparison
+          path: experiments/ma/tokenizer/trained_results.json
