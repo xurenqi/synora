@@ -218,6 +218,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       const signature = JSON.stringify([nodes, edges, memories.map(m => [m.id, m.pinned, m.importance, m.stability, m.archived, m.semantic])])
       const initialized=!!this.signature,delta=diffGraph({nodes:this.rawNodes,edges:this.rawEdges},{nodes,edges})
       this.rawNodes = nodes; this.rawEdges = edges; this.memories = memories
+      this.setActivation(this.trace)
       if (signature === this.signature) return
       this.signature = signature
       if(initialized&&Object.values(delta).some(v=>v.length)){
