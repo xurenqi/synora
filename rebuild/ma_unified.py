@@ -185,7 +185,14 @@ def prepare(db, owner, request, query, before, visible, archive):
                     )
                 )
     from . import ma_supersedes
-    return rows, {r["id"] for r in older}, feedback, ma_supersedes.live_links(db,owner,rows,before)
+    base = rows, {r["id"] for r in older}, feedback, ma_supersedes.live_links(db,owner,rows,before)
+    if os.environ.get("SYNORA_MA_EVIDENCE_MODE") == "shadow":
+        try:
+            from .ma_runtime.relation_candidates import shadow_query
+            return (*base, shadow_query(db,owner,query,rows,visible,request))
+        except Exception:
+            return (*base, {"state":"unavailable"})
+    return base
 
 
 def propose(snapshot, owner, request, query, dispatch, before, visible):
@@ -217,6 +224,8 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         sufficient=False,
         explanation_required=True,
     )
+    if len(extra) > 1:
+        report["relation_shadow"] = extra[1]
     proposal = dict(
         owner=owner,
         request=request,
