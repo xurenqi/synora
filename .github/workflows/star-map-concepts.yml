@@ -1,0 +1,38 @@
+name: MA concept projection trial
+on:
+  push:
+    branches: [integration/ma-star-map-20261211]
+    paths:
+      - 'rebuild/ma_concept_map.py'
+      - 'rebuild/tests/test_ma_concept_map.py'
+      - '.github/workflows/star-map-concepts.yml'
+permissions:
+  contents: read
+jobs:
+  concepts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install jieba==0.42.1
+      - run: python -m unittest discover -s rebuild/tests -p test_ma_concept_map.py -v
+      - run: |
+          python - <<'PY'
+          import time,resource,json
+          from rebuild.ma_concept_map import project
+          from rebuild.tests.test_ma_concept_map import EVENTS,DAY
+          t=time.perf_counter()
+          g=project(EVENTS,day=DAY)
+          print('cold',time.perf_counter()-t,'nodes',len(g['nodes']),'edges',len(g['edges']),'groups',g['groups'])
+          rows=[]
+          for k in range(256):
+              row=EVENTS[k%len(EVENTS)]
+              rows.append(dict(id=str(k),text=row['text'],parent=str(k-1) if k%len(EVENTS) else '',day=DAY-1))
+          t=time.perf_counter()
+          g=project(rows,day=DAY)
+          print('warm_256_events_seconds',time.perf_counter()-t,'peak_RSS_KiB',resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
+          print('labels',json.dumps([n['label'] for n in g['nodes']],ensure_ascii=False))
+          PY
