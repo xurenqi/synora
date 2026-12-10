@@ -222,9 +222,11 @@
         "小说里的角色养了一只金龙。",
         "这只是虚构剧情，不是实际生活。"
       ],
-      "query": "现实中我养了金龙吗？",
-      "gold": [],
-      "category": "no_gold"
+      "query": "金龙是现实经历还是虚构剧情？",
+      "gold": [
+        "fiction-1"
+      ],
+      "category": "fiction_disambiguation"
     },
     {
       "id": "noise",
