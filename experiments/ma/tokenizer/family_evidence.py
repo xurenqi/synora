@@ -54,21 +54,35 @@ class FamilyEvidence:
         self._relations[key]=result
         return result
     def child_credit(self,w,relations):
-        # Child occurrence inside a parent is evidence of a substring,
-        # not automatically a standalone lexical token. Reuse existing
-        # source positions rather than adding parent counts to child counts.
-        # Take the most informative supported relation, never sum overlapping
-        # evidence from multiple ancestors.
-        credits=[]
+        # Union parent-covered source positions, never count them twice.
+        occ=self.occurrences(w)
+        covered=set()
         for r in relations:
             if r["parent_docs"]<2:continue
-            for side in ("a","b"):
-                if r[side]!=w:continue
-                total=r[side+"_docs"]
-                outside=r[side+"_outside"]
-                if total<2:continue
-                # Independent usage favors the child, exclusive containment
-                # favors the parent. Smoothing keeps rare evidence reversible.
-                c=log((outside+.5)/(max(0,total-outside)+.5))
-                credits.append(max(-2.,min(2.,.5*c)))
-        return max(credits,key=lambda x:abs(x)) if credits else 0.
+            pp=self.occurrences(r["parent"])
+            if r["a"]==w:covered.update(pp)
+            if r["b"]==w:covered.update((d,k,i+len(r["a"])) for d,k,i in pp)
+        if not covered:return 0.
+        all_docs={d for d,k,i in occ}
+        outside={d for d,k,i in occ-covered}
+        exclusive=all_docs-outside
+        # Each source is counted once, even when parent families overlap.
+        return max(-2.,min(2.,.5*log((len(outside)+.5)/(len(exclusive)+.5))))
+
+    def extensions(self,w):
+        # Find repeated left/right extensions from aligned child positions.
+        # No language-level fixed maximum word length; 128 is the run budget.
+        occ=sorted(self.occurrences(w))[:64]
+        proposals=set()
+        for x,(d,r,i) in enumerate(occ):
+            a=self.docs[d][r]
+            for e,t,j in occ[x+1:]:
+                if d==e:continue
+                b=self.docs[e][t]
+                k=0
+                while k<128-len(w) and i+len(w)+k<len(a) and j+len(w)+k<len(b) and a[i+len(w)+k]==b[j+len(w)+k]:k+=1
+                if k:proposals.add((w,a[i+len(w):i+len(w)+k]))
+                k=0
+                while k<128-len(w) and i-k-1>=0 and j-k-1>=0 and a[i-k-1]==b[j-k-1]:k+=1
+                if k:proposals.add((a[i-k:i],w))
+        return proposals
