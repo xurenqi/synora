@@ -14,12 +14,13 @@ button[aria-pressed=true]{background:#e4d6fa}button:focus-visible,canvas:focus-v
 .labels{display:flex;justify-content:space-between;font-size:12px;color:#686273;margin:6px 0}
 #selected{font-size:14px;min-height:24px}footer{font-size:12px;color:#686273;margin-top:14px}
 select{max-width:100%;font:inherit;padding:6px;border:1px solid #ded3e9;border-radius:8px}#relations{font-size:13px;line-height:1.8;overflow-wrap:anywhere}#relations p{margin-bottom:5px}a{color:#655383}button:disabled{opacity:.45;cursor:default}
+#scope{display:inline-flex;align-items:center;gap:6px}#scope svg{width:19px;height:19px}.scope-note{font-size:12px;color:#81768d;margin:0 0 8px}.embedded main{padding:8px}.embedded header,.embedded footer,.embedded #backChat{display:none}.embedded .panel{border:0;border-radius:10px}.embedded .stage{height:clamp(300px,50vh,570px)}
 </style></head><body><main><header><small>SYNORA / MEMORY OBSERVATORY</small><h1>记忆星图</h1><p>完整词语联想 · 拖动旋转，选择星群探索。</p></header>
-<section class="panel"><div class="controls"><label for="mode">星图模式</label><select id="mode"><option value="concept">概念星图</option><option value="semantic">明确关系候选</option><option value="raw">底层特征（调试）</option></select>
+<section class="panel"><div class="controls"><button id="scope" type="button" hidden aria-label="切换星图范围"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path id="scopeIcon"/></svg><span id="scopeText"></span></button><label for="mode">星图模式</label><select id="mode"><option value="concept">概念星图</option><option value="semantic">明确关系候选</option><option value="raw">底层特征（调试）</option></select>
 <label for="edgeKind" id="edgeLabel">关联类型</label><select id="edgeKind"><option value="all">全部</option><option value="cooccurrence">同句共现</option><option value="concept_transition">词语转移</option></select><button id="less">收起</button><button id="more">展开</button><button id="reset">复位</button>
 <button id="zoomIn">放大</button><button id="zoomOut">缩小</button>
-<button id="low" aria-pressed="false">轻量模式</button><button id="refresh">刷新数据</button><a href="/">返回聊天</a>
-</div><p id="status" role="status">正在读取记忆索引…</p><div id="clusters" hidden><label for="groupSelect">星群</label> <select id="groupSelect"></select></div><div class="stage"><canvas id="map" tabindex="0" aria-label="记忆星图"></canvas><div id="graphTooltip" hidden></div></div>
+<button id="low" aria-pressed="false">轻量模式</button><button id="refresh">刷新数据</button><a id="backChat" href="/">返回聊天</a>
+</div><p id="scopeNote" class="scope-note"></p><p id="status" role="status">正在读取记忆索引…</p><div id="clusters" hidden><label for="groupSelect">星群</label> <select id="groupSelect"></select></div><div class="stage"><canvas id="map" tabindex="0" aria-label="记忆星图"></canvas><div id="graphTooltip" hidden></div></div>
 <div class="legend"></div><div class="labels"><span id="legendLow">单条来源 · 冷</span><span id="legendKind">来源条数（非置信度）</span><span id="legendHigh">多条来源 · 暖</span></div>
 <div id="selected" aria-live="polite"></div><label for="nodeSelect">选择任意线索</label> <select id="nodeSelect" aria-label="选择线索"></select><div id="relations"></div><p id="activation">暂无可核实的激活路径。</p></section><footer>原生 Canvas 2D · 只读 · 概念模式展示近期消息的完整词语、同句共现及词语层重新计算的转移关系；它不是实体身份、事实、原始 MA 权重或真实激活。明确关系候选与底层模式保留原有含义。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
 <script>/* STAR_MAP_RENDERER */</script><script>
@@ -28,6 +29,17 @@ const $=id=>document.getElementById(id);
 const stateMessages={not_indexed:'尚未建立 MA 近期索引。',stale_index:'记忆已变化，等待正常索引刷新后再查看。',invalid_index:'索引暂不可用。',empty:'当前没有可显示的记忆线索。',concept_busy:'概念星图正在被其他请求计算，请稍后手动刷新。',concept_unavailable:'概念分词暂不可用，可切换明确关系或底层特征。'};
 const controls=['less','more','reset','zoomIn','zoomOut','low','nodeSelect','groupSelect'];
 let view=null,graph=null;
+const options=new URLSearchParams(location.search),session=options.get('session'),embedded=options.get('embed')==='1';
+let scope=session?'current':'global',loadPending=false,refreshPending=false;
+if(embedded)document.body.classList.add('embedded');
+function renderScope(){
+ $('scope').hidden=!session;
+ $('scopeText').textContent=scope==='current'?'当前会话':'全局记忆';
+ $('scopeIcon').setAttribute('d',scope==='current'?'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M4 17Q12 2 20 7 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6':'M5 5L12 12 19 5M5 19L12 12 19 19 M3 3h4v4H3zM17 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4z M10 10h4v4h-4z');
+ $('scope').setAttribute('aria-label','当前范围：'+$('scopeText').textContent+'，点击切换');
+ $('scopeNote').textContent=scope==='current'?'当前会话近期已完成消息；底层模式仅重算本会话特征。':'本账号跨会话近期记忆；非全部历史。';
+}
+renderScope();
 const predicates={likes:"喜欢",visits:"爱去",owns:"拥有",category:"属于",located_in:"位于"};
 function showSelection(n){
  $('selected').textContent=n?'探索中心：'+n.label+' · 显示 '+view.nodes.length+' / '+graph.nodes.length+' 个线索':'暂无线索';
@@ -51,12 +63,13 @@ function clear(message){
 }
 async function load(){
  if(!view)return;
- $('refresh').disabled=true;$('mode').disabled=true;clear('正在读取记忆索引…');
+ if(loadPending){refreshPending=true;return}
+ loadPending=true;$('scope').disabled=true;$('refresh').disabled=true;$('mode').disabled=true;clear('正在读取记忆索引…');
  const semantic=$('mode').value==='semantic',concept=$('mode').value==='concept';
  $('edgeKind').hidden=!concept;$('edgeLabel').hidden=!concept;$('edgeKind').disabled=true;
  $('legendLow').textContent=concept?'低 · 冷':semantic?'单条来源 · 冷':'弱关联 · 冷';$('legendKind').textContent=concept?'各边类型独立尺度（不可直接比较）':semantic?'来源条数（非置信度）':'固定尺度 MA 权重';$('legendHigh').textContent=concept?'高 · 暖':semantic?'多条来源 · 暖':'强关联 · 暖';
  try{
-  const response=await fetch('/api/ma/star-map?mode='+$('mode').value+(concept&&$('edgeKind').value!=='all'?'&edges='+$('edgeKind').value:''),{credentials:'same-origin',cache:'no-store'});
+  const response=await fetch('/api/ma/star-map?mode='+$('mode').value+(concept&&$('edgeKind').value!=='all'?'&edges='+$('edgeKind').value:'')+(scope==='current'?'&scope=current&session='+encodeURIComponent(session):'&scope=global'),{credentials:'same-origin',cache:'no-store'});
   if(response.status===401||response.status===403){clear('当前登录已失效或无星图访问权限。');return}
   if(!response.ok)throw Error('request failed');
   const data=await response.json();
@@ -68,12 +81,12 @@ async function load(){
   view.setData(data.nodes,data.edges,[],'ma-'+$('mode').value);
   if(concept&&data.groups?.length)view.select(data.groups[0].root);
   view.setActivation(data.activation_status==='recorded'&&Array.isArray(data.activation)?data.activation:[]);
-  $('status').textContent=(concept?'概念星图 · ':semantic?'语义候选 · ':'近期索引 · ')+data.nodes.length+' / '+data.total_nodes+' 个节点 · '+data.edges.length+(concept?' 条关联 · '+data.groups.length+' 个星群':' 条有向关系');
+  $('status').textContent=(concept?'概念星图 · ':semantic?'语义候选 · ':(scope==='current'?'会话特征重算 · ':'近期索引 · '))+data.nodes.length+' / '+data.total_nodes+' 个节点 · '+data.edges.length+(concept?' 条关联 · '+data.groups.length+' 个星群':' 条有向关系');
   $('activation').textContent=data.activation_status==='recorded'?'显示已记录的激活路径。':'暂无可核实的激活路径，不生成模拟动画。';
   showSelection(view.nodes.find(n=>n.id===view.selected));
   controls.forEach(id=>$(id).disabled=!data.nodes.length);
  }catch(e){clear('星图暂时无法加载，请刷新重试。')}
- finally{$('refresh').disabled=false;$('mode').disabled=false;$('edgeKind').disabled=false}
+ finally{loadPending=false;$('scope').disabled=false;$('refresh').disabled=false;$('mode').disabled=false;$('edgeKind').disabled=false;if(refreshPending){refreshPending=false;load()}}
 }
 if(!$('map').getContext('2d')){clear('当前浏览器不支持 Canvas 2D。');$('refresh').disabled=true}
 else{
@@ -86,6 +99,9 @@ else{
  $('low').onclick=()=>{low=!low;setLow()};
  $('nodeSelect').onchange=()=>view.select($('nodeSelect').value);
  $('groupSelect').onchange=()=>view.select($('groupSelect').value);$('edgeKind').onchange=load;
- $('refresh').onclick=load;$('mode').onchange=load;load();
+ $('refresh').onclick=load;$('mode').onchange=load;
+ $('scope').onclick=()=>{scope=scope==='current'?'global':'current';renderScope();load()};
+ if(embedded)window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data?.type==='synora-star-refresh')load()});
+ load();
 }
 </script></body></html>
