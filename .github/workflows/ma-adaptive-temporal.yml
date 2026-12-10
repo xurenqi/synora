@@ -4,6 +4,7 @@ on:
     branches: [research/ma-tokenizer-20261211]
     paths:
       - 'experiments/ma/tokenizer/adaptive_temporal*'
+      - 'experiments/ma/tokenizer/adaptive_v2.py'
       - '.github/workflows/ma-adaptive-temporal.yml'
 permissions:
   contents: read
@@ -27,7 +28,9 @@ jobs:
           node-version: '22'
       - run: python -m pip install jieba==0.42.1
       - run: python experiments/ma/tokenizer/adaptive_temporal.py .research-thuocl/data
+        env:
+          MA_ADAPTIVE_VARIANT: v2
       - uses: actions/upload-artifact@v4
         with:
-          name: adaptive-temporal-results
+          name: adaptive-temporal-v2-results
           path: experiments/ma/tokenizer/adaptive_temporal_results.json
