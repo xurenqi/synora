@@ -29,13 +29,15 @@ def _source(db, owner, turn, role):
     return body if isinstance(body, str) and body.strip() else None
 
 
-def history(db, owner, request, *, before):
+def history(db, owner, request, *, before, session=None):
+    scope = " AND t.session=?" if session is not None else ""
+    args = (owner, request, before) + ((session,) if session is not None else ()) + (MAX_TURNS,)
     rows = db.execute('''SELECT t.id,t.session,t.prompt,t.answer,t.created,t.event
         FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session
         WHERE s.owner=? AND t.state='done' AND t.id<>? AND t.created<=?
         AND NOT EXISTS (SELECT 1 FROM rebuild_session_options o
             WHERE o.session=s.id AND o.deleted_at IS NOT NULL)
-        ORDER BY t.created DESC,t.event DESC LIMIT ?''', (owner, request, before, MAX_TURNS)).fetchall()
+        ''' + scope + ''' ORDER BY t.created DESC,t.event DESC LIMIT ?''', args).fetchall()
     events, tails = [], {}
     for r in reversed(rows):
         for role, field in (('user', 'prompt'), ('ai', 'answer')):
