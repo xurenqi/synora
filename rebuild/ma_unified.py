@@ -433,6 +433,17 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         )
     elif report["recall_cue"] and not report["sufficient"]:
         report["review_required"] = True
+    # Opt-in shadow evaluation only. Do not alter candidates, ACE dispatch,
+    # calibrated gate, source projection, or model inputs. Failure is local.
+    if os.environ.get("SYNORA_MA_EVIDENCE_MODE") == "shadow":
+        try:
+            from .ma_runtime.evidence_policy import evaluate, diagnostics
+            report["evidence_policy_shadow"] = diagnostics(evaluate(
+                query, ranked, rows, proposal["candidates"], literal=bool(literal),
+                conflict=report.get("conflict", "unknown"), limit=_MAX_CANDIDATES,
+            ))
+        except Exception:
+            report["evidence_policy_shadow"] = {"state": "unavailable"}
     return proposal
 
 
