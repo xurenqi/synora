@@ -838,6 +838,10 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 return response("200 OK",fflogs_commands.configured(chat.data_root))
             if method=="GET" and path=="/api/settings" and settings is not None:
                 return response("200 OK",settings.view())
+            if method=="GET" and path=="/api/ma/star-map":
+                from . import ma_star_map
+                with chat.store.transaction(write=False) as db:
+                    return response("200 OK",ma_star_map.view(db,owner))
             if method=="GET" and path=="/api/ma/status":
                 from . import ma_settings
                 return response("200 OK",ma_settings.view(chat,owner))
