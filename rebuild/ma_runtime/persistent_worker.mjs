@@ -1,9 +1,14 @@
 import fs from 'node:fs';
+import {configureMACues} from './dsh_ma.mjs';
 import {PersistentHybridMA} from './persistent_ma.mjs';
 const input=fs.readFileSync(0,'utf8');
 if(input.length>32*1024*1024)throw Error('oversized request');
 const p=JSON.parse(input);let m=new PersistentHybridMA(p.state??null);
 let changed=false,result;
+const tokenizer=p.tokenizer??p.state?.tokenizer??'bigram-v1';
+if(p.op==='sync')configureMACues(p.cues??null);
+if(p.op!=='sync'&&p.state?.tokenizer&&p.state.tokenizer!=='bigram-v1'&&!['confirm','stats'].includes(p.op))throw Error('lexical state requires sync');
+
 switch(p.op){
  case 'sync': {
   if(!Array.isArray(p.events)||p.events.length>256)throw Error('invalid history window');
@@ -11,11 +16,14 @@ switch(p.op){
   const same=(a,b)=>a.id===b.id&&a.text===b.text&&a.parent===b.parent&&a.day===b.day;
   const prefix=m.rows.length<=normalized.length&&m.rows.every((row,i)=>same(row,normalized[i]));
   const previous=m.rows.length;
+  const reindex=prefix&&((p.state?.tokenizer??'bigram-v1')!==tokenizer||
+   (p.cues!==undefined&&m.rows.some((row,i)=>JSON.stringify(m.index.words[i])!==JSON.stringify(new Map(p.cues).get(row.text)))));
   if(!prefix)m=new PersistentHybridMA();
+  else if(reindex)m.reindex();
   let added=0;
   for(const row of normalized.slice(prefix?previous:0))if(m.observe(row))added++;
-  changed=!prefix||added>0;
-  result={...m.stats(),sync:!prefix?'rebuild':added?'append':'unchanged',added};
+  changed=!prefix||reindex||added>0;
+  result={...m.stats(),sync:!prefix?'rebuild':reindex?'reindex':added?'append':'unchanged',added};
   if(typeof p.query==='string'){
    const saved=m.ratings;
    if(Array.isArray(p.ratings)){
@@ -44,4 +52,4 @@ switch(p.op){
  case 'stats':result=m.stats();break;
  default:throw Error('unsupported operation');
 }
-process.stdout.write(JSON.stringify({changed,result,state:changed?m.snapshot():null}));
+process.stdout.write(JSON.stringify({changed,result,state:changed?{...m.snapshot(),...(tokenizer!=='bigram-v1'?{tokenizer}:{})}:null}));
