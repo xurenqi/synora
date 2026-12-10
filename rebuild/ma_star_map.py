@@ -92,6 +92,7 @@ def project(snapshot, day, *, max_nodes=MAX_NODES, max_edges=MAX_EDGES):
              for word in sorted(labels)]
     out = _empty("ready")
     out.update(nodes=nodes, edges=edges, as_of_day=day,
+               tokenizer=snapshot.get("tokenizer","bigram-v1"),
                weight_kind="ma_transition_probability", display_scale=.7,
                total_nodes=len(df), total_directed_pairs=pair_count,
                omitted_self_links=self_links, omitted_nodes=len(df)-len(nodes),
