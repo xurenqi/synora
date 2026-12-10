@@ -1,0 +1,328 @@
+{
+  "episodes": [
+    {
+      "id": "fruit",
+      "turns": [
+        "我喜欢吃蜜柚，秋天常买一箱。",
+        "蜜柚属于柑橘类水果。"
+      ],
+      "query": "我常买什么水果？",
+      "gold": [
+        "fruit-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "motor",
+      "turns": [
+        "变频器驱动异步电机时出现过流。",
+        "检查电机绕组和负载是否卡滞。"
+      ],
+      "query": "异步电机过流应该检查哪里？",
+      "gold": [
+        "motor-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "music",
+      "turns": [
+        "我最近练习小提琴。",
+        "小提琴的琴弓需要松香。"
+      ],
+      "query": "练习小提琴需要什么配件？",
+      "gold": [
+        "music-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "storage",
+      "turns": [
+        "项目采用向量数据库保存嵌入。",
+        "向量数据库使用余弦相似度搜索。"
+      ],
+      "query": "向量数据库怎么检索？",
+      "gold": [
+        "storage-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "bike",
+      "turns": [
+        "我准备买山地自行车。",
+        "山地自行车选择液压碟刹。"
+      ],
+      "query": "山地自行车用什么刹车？",
+      "gold": [
+        "bike-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "tea",
+      "turns": [
+        "下午喜欢喝茉莉花茶。",
+        "茉莉花茶水温不要太高。"
+      ],
+      "query": "茉莉花茶冲泡注意什么？",
+      "gold": [
+        "tea-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "camera",
+      "turns": [
+        "我买了微单相机。",
+        "微单相机使用定焦镜头拍人像。"
+      ],
+      "query": "相机拍人像用什么镜头？",
+      "gold": [
+        "camera-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "trip",
+      "turns": [
+        "去年去了敦煌莫高窟。",
+        "莫高窟的壁画很有名。"
+      ],
+      "query": "敦煌有什么著名艺术？",
+      "gold": [
+        "trip-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "pet",
+      "turns": [
+        "邻居养了一只布偶猫。",
+        "布偶猫需要定期梳理长毛。"
+      ],
+      "query": "布偶猫怎么护理？",
+      "gold": [
+        "pet-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "code",
+      "turns": [
+        "我用状态机控制自动门。",
+        "状态机包含关闭、打开和故障状态。"
+      ],
+      "query": "自动门的控制逻辑是什么？",
+      "gold": [
+        "code-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "food",
+      "turns": [
+        "我不喜欢香菜。",
+        "吃面时会要求店员去掉香菜。"
+      ],
+      "query": "吃面时我不喜欢放什么？",
+      "gold": [
+        "food-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "astro",
+      "turns": [
+        "买了天文望远镜观察木星。",
+        "木星有明显的云带和大红斑。"
+      ],
+      "query": "天文望远镜看到的行星有什么特征？",
+      "gold": [
+        "astro-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "name",
+      "turns": [
+        "新项目命名为云棱舟。",
+        "云棱舟负责离线文档索引。"
+      ],
+      "query": "云棱舟有什么用途？",
+      "gold": [
+        "name-1"
+      ],
+      "category": "unknown_name"
+    },
+    {
+      "id": "nick",
+      "turns": [
+        "我给玩偶取名绒星团。",
+        "绒星团放在书桌左侧。"
+      ],
+      "query": "绒星团放在哪里？",
+      "gold": [
+        "nick-1"
+      ],
+      "category": "unknown_name"
+    },
+    {
+      "id": "correction",
+      "turns": [
+        "我以前用机械键盘。",
+        "后来换成静电容键盘。"
+      ],
+      "query": "后来换成什么键盘？",
+      "gold": [
+        "correction-1"
+      ],
+      "category": "correction"
+    },
+    {
+      "id": "study",
+      "turns": [
+        "我正在学习拉普拉斯变换。",
+        "拉普拉斯变换可以求解微分方程。"
+      ],
+      "query": "拉普拉斯变换有什么用途？",
+      "gold": [
+        "study-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "garden",
+      "turns": [
+        "阳台种了迷迭香。",
+        "迷迭香喜欢阳光充足的地方。"
+      ],
+      "query": "阳台种植的香草需要什么环境？",
+      "gold": [
+        "garden-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "printer",
+      "turns": [
+        "三维打印机出现拉丝。",
+        "调整回抽距离和喷嘴温度。"
+      ],
+      "query": "三维打印机拉丝怎么调整？",
+      "gold": [
+        "printer-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "fiction",
+      "turns": [
+        "小说里的角色养了一只金龙。",
+        "这只是虚构剧情，不是实际生活。"
+      ],
+      "query": "现实中我养了金龙吗？",
+      "gold": [],
+      "category": "no_gold"
+    },
+    {
+      "id": "noise",
+      "turns": [
+        "我喜欢看历史纪录片。",
+        "纪录片里介绍古代运河。"
+      ],
+      "query": "历史纪录片讲了什么？",
+      "gold": [
+        "noise-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "sleep",
+      "turns": [
+        "我买了遮光窗帘改善睡眠。",
+        "遮光窗帘能减少早晨光线。"
+      ],
+      "query": "改善睡眠用了什么？",
+      "gold": [
+        "sleep-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "switch",
+      "turns": [
+        "交换机连接局域网设备。",
+        "交换机根据MAC地址转发数据帧。"
+      ],
+      "query": "交换机如何转发数据？",
+      "gold": [
+        "switch-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "book",
+      "turns": [
+        "我读完了科幻小说三体。",
+        "三体涉及外星文明和宇宙社会学。"
+      ],
+      "query": "三体讲了哪些主题？",
+      "gold": [
+        "book-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "repair",
+      "turns": [
+        "空压机排气温度偏高。",
+        "先检查冷却风扇和润滑油。"
+      ],
+      "query": "空压机温度偏高检查什么？",
+      "gold": [
+        "repair-1"
+      ],
+      "category": "association"
+    }
+  ],
+  "extra_queries": [
+    {
+      "query": "我在哪里买过滑雪板？",
+      "gold": [],
+      "category": "no_gold"
+    },
+    {
+      "query": "我的护照编号是什么？",
+      "gold": [],
+      "category": "no_gold"
+    },
+    {
+      "query": "我住在哪个国家？",
+      "gold": [],
+      "category": "no_gold"
+    },
+    {
+      "query": "小提琴用什么保养琴弓？",
+      "gold": [
+        "music-1"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "query": "离线文件检索是哪个项目负责的？",
+      "gold": [
+        "name-1"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "query": "那个有大红斑的星球叫什么？",
+      "gold": [
+        "astro-1"
+      ],
+      "category": "paraphrase"
+    }
+  ]
+}
