@@ -1,0 +1,41 @@
+name: MA weighted lexical cues
+on:
+  push:
+    branches: [research/ma-tokenizer-20261211]
+    paths:
+      - 'experiments/ma/tokenizer/weighted*'
+      - '.github/workflows/ma-weighted-cues.yml'
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: thunlp/THUOCL
+          ref: a30ce79d895d01ab5132a5c74c29703ff7efb4cc
+          path: .research-thuocl
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install jieba==0.42.1
+      - name: New weighted holdout
+        run: python experiments/ma/tokenizer/weighted_compare.py .research-thuocl/data
+        env:
+          MA_TEMPORAL_OUTPUT: weighted_holdout_results.json
+      - name: Previous variable holdout regression
+        run: python experiments/ma/tokenizer/weighted_compare.py .research-thuocl/data
+        env:
+          MA_TEMPORAL_FIXTURE: adaptive_variable_holdout.json
+          MA_TEMPORAL_OUTPUT: weighted_regression_results.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weighted-cue-results
+          path: experiments/ma/tokenizer/weighted_*results.json
