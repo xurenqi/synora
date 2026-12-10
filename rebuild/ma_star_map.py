@@ -136,7 +136,7 @@ def view(db, owner, *, now=None):
         return _empty("invalid_index")
 
 
-def semantic_view(db, owner, *, now=None):
+def semantic_view(db, owner, *, now=None, session=None):
     """Source-bound relation candidates, not verified facts or MA transition scores."""
     from .ma_runtime import relation_candidates as rc
     if not isinstance(owner, str) or not owner:
@@ -145,9 +145,9 @@ def semantic_view(db, owner, *, now=None):
     def empty(status):
         return {**_empty(status), "scope":"recent_relation_candidates",
                 "weight_kind":"source_count", "mode":"semantic"}
-    if not rc.exists(db):
+    if session is None and not rc.exists(db):
         return empty("not_indexed")
-    events = ma_history_sync.safe_events(ma_advisor.history(db, owner, "", before=now))
+    events = ma_history_sync.safe_events(ma_advisor.history(db, owner, "", before=now,session=session))
     live = {r["id"]:r["text"] for r in events if r["id"].endswith(":user")}
     groups = {}
     nodes = {}
@@ -160,13 +160,21 @@ def semantic_view(db, owner, *, now=None):
                                   kind="self" if is_self else "concept",
                                   weight=0,memoryIds=[]))
         return key
-    for row in db.execute(f"""SELECT g.ref,g.digest,g.subject,g.predicate,g.object,
+    if session is not None:
+        # Extract directly from authorized live session sources; do not write
+        # the global index or infer facts from unreviewed candidates.
+        candidates=((ref,ma_advisor._digest(body),a,p,b,v,start,end,session)
+                    for ref,body in live.items()
+                    for a,p,b,v,start,end in rc.extract(body))
+    else:
+        candidates=db.execute(f"""SELECT g.ref,g.digest,g.subject,g.predicate,g.object,
             g.polarity,g.start,g.end,t.session FROM {rc.TABLE} g
             JOIN rebuild_turns t ON t.id=substr(g.ref,1,length(g.ref)-5)
             JOIN rebuild_sessions s ON s.id=t.session
             WHERE g.owner=? AND s.owner=? AND g.version=?
             ORDER BY t.created DESC,t.event DESC,g.ref LIMIT ?""",
-            (owner,owner,rc.VERSION,MAX_ROWS)):
+            (owner,owner,rc.VERSION,MAX_ROWS))
+    for row in candidates:
         ref,digest,a,p,b,v,start,end,session=row
         body=live.get(ref)
         if body is None or ma_advisor._digest(body)!=digest:
@@ -191,7 +199,12 @@ def semantic_view(db, owner, *, now=None):
         edges.append(dict(source=a,target=b,predicate=p,polarity=v,source_count=count,
                           weight=min(1.,count/4),raw_weight=None,directed=True,
                           conflict=(a,b,p,-v) in pairs,status="unreviewed_source_candidate"))
-    used={e[k] for e in edges for k in ("source","target")}
+    used=set(); bounded=[]
+    for e in edges:
+        pair={e["source"],e["target"]}
+        if len(bounded)>=MAX_EDGES or len(used|pair)>MAX_NODES:continue
+        used.update(pair);bounded.append(e)
+    edges=bounded
     result=empty("ready")
     result.update(nodes=[nodes[k] for k in sorted(used)],edges=edges,
                   total_nodes=len(used),total_directed_pairs=len(edges),
