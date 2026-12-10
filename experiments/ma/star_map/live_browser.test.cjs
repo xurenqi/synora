@@ -1,0 +1,46 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const {spawn}=require('node:child_process');
+const {once}=require('node:events');
+const base='http://127.0.0.1:18769';
+(async()=>{
+ const server=spawn('python',['rebuild/tests/star_map_web_fixture.py'],{env:{...process.env,PYTHONPATH:process.cwd()},stdio:['ignore','pipe','inherit']});
+ let browser;
+ try {
+  await new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>reject(Error('fixture startup timeout')),10000);
+   server.stdout.on('data',b=>{if(b.toString().includes('READY')){clearTimeout(timer);resolve()}});
+   server.once('exit',code=>{clearTimeout(timer);reject(Error('fixture exited '+code))});
+  });
+  browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+  for(const [name,cfg] of [['desktop',{viewport:{width:1280,height:800}}],['mobile',{viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true}]]){
+   const context=await browser.newContext({...cfg,extraHTTPHeaders:{'X-Fixture-Identity':'a'}});
+   const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+   const res=await page.goto(base+'/admin/star-map');assert.equal(res.status(),200);assert.equal(res.headers()['cache-control'],'no-store');
+   await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('近期索引'));
+   await page.waitForFunction(()=>Number(document.querySelector('#map').dataset.nodeCount)>0);
+   const labels=await page.locator('#nodeSelect option').allTextContents();assert(labels.includes('orange'));assert(!labels.includes('guitar'));
+   await page.locator('#nodeSelect').selectOption({label:'orange'});
+   assert((await page.locator('#relations').innerText()).includes('orange → fruit'));
+   assert((await page.locator('#activation').innerText()).includes('不生成模拟动画'));
+   assert.equal(await page.locator('#low').getAttribute('aria-pressed'),String(name==='mobile'));
+   await page.locator('#more').click();await page.locator('#reset').click();
+   await page.locator('#refresh').click();await page.waitForFunction(()=>document.querySelector('#status').textContent.startsWith('近期索引'));
+   assert.deepEqual(errors,[]);
+   console.log(JSON.stringify({name,labels,errors}));
+   await context.close();
+  }
+  for(const [identity,code] of [['',401],['guest',403]]){
+   const context=await browser.newContext({extraHTTPHeaders:{'X-Fixture-Identity':identity}});
+   for(const path of ['/admin/star-map','/api/ma/star-map']){const res=await context.request.get(base+path);assert.equal(res.status(),code);}
+   await context.close();
+  }
+  const context=await browser.newContext({extraHTTPHeaders:{'X-Fixture-Identity':'b'}});
+  const page=await context.newPage();await page.goto(base+'/admin/star-map');
+  await page.waitForFunction(()=>document.querySelector('#status').textContent.includes('记忆已变化'));
+  assert.equal(await page.locator('#nodeSelect option').count(),0);
+  assert.equal(await page.locator('#more').isDisabled(),true);
+  await context.close();
+  console.log('anonymous, guest, stale index: PASS');
+ }finally{if(browser)await browser.close();server.kill();await once(server,'exit').catch(()=>{});}
+})().catch(e=>{console.error(e);process.exitCode=1});
