@@ -66,7 +66,9 @@ const base='http://127.0.0.1:18769';
    // Test actual chat message button with synthetic session/history API only.
    await page.route('**/api/sessions',route=>route.fulfill({json:{sessions:[{id:'c'.repeat(32),title:'星图测试'}],providers:['DeepSeek'],ma_available:true,web_available:false}}));
    await page.route('**/api/history/*',route=>route.fulfill({json:[{id:'c1',prompt:'灯塔 海鸥',answer:'收到',state:'done',provider:'DeepSeek',created:Date.now()/1000}]}));
-   await page.goto(base+'/admin');
+   await page.goto(base+'/');
+   await page.waitForFunction(()=>Array.isArray(sessions)&&sessions.length===1);
+   await page.evaluate(()=>selectSession('c'.repeat(32)));
    const entry=page.getByRole('button',{name:'记忆星图',exact:true}).first();
    await entry.waitFor({state:'visible'});
    await entry.click();
