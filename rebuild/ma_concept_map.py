@@ -163,6 +163,59 @@ def collect(db, owner, *, now=None, session=None):
             for r in events[-MAX_EVENTS:]], now/86400
 
 
+
+def collect_scoped(db, owner, *, now=None, session=None):
+    """Display-only source selection. Keep the retrieval/index window unchanged.
+
+    Global uses round-robin depth across authorized sessions, so a busy
+    conversation cannot crowd out every older conversation. Counts describe
+    selected source turns before sensitive-text filtering; they are not a
+    claim of full-history graph coverage.
+    """
+    from . import ma_advisor, ma_history_sync
+    if not isinstance(owner,str) or not owner:
+        raise PermissionError("authenticated owner required")
+    now=time.time() if now is None else now
+    where="""s.owner=? AND t.state='done' AND t.created<=?
+        AND NOT EXISTS (SELECT 1 FROM rebuild_session_options o
+            WHERE o.session=s.id AND o.deleted_at IS NOT NULL)"""
+    params=(owner,now)
+    if session is not None:
+        where+=" AND t.session=?"
+        params+=(session,)
+    join=" FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session WHERE "
+    total=db.execute("SELECT count(*),count(DISTINCT t.session)"+join+where,params).fetchone()
+    # Within each session the chosen rows are a contiguous recent prefix.
+    # Rank by depth first, then time, so no synthetic cross-session edges.
+    rows=db.execute("""WITH ranked AS (
+        SELECT t.id,t.session,t.prompt,t.answer,t.created,t.event,
+            row_number() OVER (PARTITION BY t.session
+                ORDER BY t.created DESC,t.event DESC,t.id DESC) AS depth"""
+        +join+where+""")
+        SELECT id,session,prompt,answer,created,event FROM ranked
+        ORDER BY depth,created DESC,event DESC,id DESC LIMIT ?""",
+        (*params,min(ma_advisor.MAX_TURNS,MAX_EVENTS//2))).fetchall()
+    events=[]
+    tails={}
+    for row in sorted(rows,key=lambda r:(r["created"],r["event"],r["id"])):
+        for role,field in (("user","prompt"),("ai","answer")):
+            body=row[field]
+            if not isinstance(body,str) or not body.strip():
+                continue
+            ref=row["id"]+":"+role
+            events.append(dict(id=ref,parent=tails.get(row["session"],""),
+                               day=row["created"]/86400,text=body))
+            tails[row["session"]]=ref
+    events=ma_history_sync.safe_events(events)
+    selected_sessions=len({row["session"] for row in rows})
+    coverage=dict(scope="current" if session is not None else "global",
+                  selected_turns=len(rows),total_turns=total[0],
+                  selected_sessions=selected_sessions,total_sessions=total[1],
+                  source_events=len(events),
+                  complete_source_selection=len(rows)==total[0])
+    return [dict(e,text=e["text"][:MAX_TEXT]) for e in events],now/86400,coverage
+
+
 def unavailable(status):
     return dict(status=status,mode="concept",nodes=[],edges=[],groups=[],
                 activation=[],activation_status="not_recorded")
