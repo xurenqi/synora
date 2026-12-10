@@ -49,6 +49,11 @@ def history(db, owner, request, *, before):
 
 
 def run_worker(packet):
+    import os
+    if os.environ.get("SYNORA_MA_TOKENIZER","bigram")=="lexical":
+        from . import ma_history_sync
+        from .ma_runtime.lexical_adapter import bridge_packet
+        packet=bridge_packet({**packet,"events":ma_history_sync.safe_events(packet["events"])},rows_key="events")
     result = subprocess.run(['node', str(WORKER)], input=json.dumps(packet), text=True,
                             capture_output=True, timeout=4, check=True)
     if len(result.stdout) > 65536:
