@@ -33,7 +33,7 @@ function retentions(rows, feedback, now) {
 function handleMaSignalsBatch(packet) {
   configureMACues(packet.cues??null);
   const { rows, queries, halfLifeDays = 30, topK = 20 } = packet;
-  const sortedRows = [...rows].sort((a, b) => a.day - b.day || a.id.localeCompare(b.id));
+  const sortedRows = [...rows].sort((a, b) => a.day - b.day || (packet.tokenizer ? 0 : a.id.localeCompare(b.id)));
   const cuesByRow = Object.fromEntries(sortedRows.map((r) => [r.id, maCues(r.text)]));
   const results = [];
   for (const q of queries) {
