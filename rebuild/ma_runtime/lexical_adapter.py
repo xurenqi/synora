@@ -73,3 +73,26 @@ def prepare(events,state,query):
             if t not in mapping:mapping[t]=cues(m,t)
     if isinstance(query,str) and query not in mapping:mapping[query]=cues(m,query)
     return mapping,VERSION
+
+def enabled():
+    return os.environ.get("SYNORA_MA_TOKENIZER","bigram")=="lexical"
+
+def bridge_packet(packet, *, rows_key="rows"):
+    """Supply exactly the shared MA cues to the stateless bridge.
+
+    In offline multi-date batches, use evidence no later than the earliest
+    query. The production path passes one query and its live owner window.
+    """
+    rows=packet[rows_key]
+    days=[q["day"] for q in packet.get("queries",[]) if "day" in q]
+    if rows_key=="events" and "day" in packet:days.append(packet["day"])
+    evidence=[r for r in rows if not days or r["day"]<=min(days)]
+    m=model(evidence)
+    mapping={}
+    texts=[r["text"] for r in rows]
+    for q in packet.get("queries",[]):texts.extend((q["q"],q.get("context","")))
+    texts.extend(packet.get("previous",[]))
+    if "query" in packet:texts.append(packet["query"])
+    for t in texts:
+        if t not in mapping:mapping[t]=cues(m,t)
+    return {**packet,"cues":list(mapping.items()),"tokenizer":VERSION}
