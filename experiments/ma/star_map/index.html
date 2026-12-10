@@ -24,15 +24,15 @@ button[aria-pressed=true]{background:#e4d6fa}button:focus-visible,canvas:focus-v
 <script src="network.js"></script><script>
 'use strict';
 const $=id=>document.getElementById(id);
-const nodes=[['root','示例记忆'],['a','旅行'],['b','音乐'],['c','海边'],['d','清晨'],['e','钢琴'],['f','练习'],['g','朋友'],['h','咖啡'],['i','雨天'],['j','阅读'],['k','散步'],['l','车站']].map(([id,label])=>({id,label,weight:id==='root'?3:1,kind:'tag',memoryIds:[]}));
+const nodes=[['root','示例记忆'],['a','旅行'],['b','音乐'],['c','海边'],['d','清晨'],['e','钢琴'],['f','练习'],['g','朋友'],['h','咖啡'],['i','雨天'],['j','阅读'],['k','散步'],['l','车站']].map(([id,label])=>({id,label,weight:id==='root'?3:1,kind:'tag',memoryIds:id==='root'?['demo-core']:[]}));
 const edges=[['root','a',.93],['root','b',.78],['root','g',.63],['root','j',.23],['a','c',.89],['a','l',.45],['c','d',.72],['c','k',.38],['b','e',.92],['e','f',.85],['g','h',.52],['h','i',.18],['i','j',.34],['b','i',.16],['k','g',.4]].map(([source,target,weight])=>({source,target,weight}));
 if(!$('map').getContext('2d')){$('selected').textContent='当前浏览器无法使用 Canvas 2D。'}else{
  const view=new SynoraStarMap.View($('map'),n=>{$('selected').textContent=n?'探索中心：'+n.label+' · '+view.nodes.length+' 个显示节点':'暂无节点'});
- view.setData(nodes,edges,[],'synthetic-demo');view.select('root');
+ view.setData(nodes,edges,[{id:'demo-core',pinned:true,importance:100,stability:720}],'synthetic-demo');view.select('root');
  $('more').onclick=()=>view.expand();$('less').onclick=()=>view.collapse();$('reset').onclick=()=>view.reset();
  $('zoomIn').onclick=()=>{view.zoom=Math.min(2.2,view.zoom+.15);view.dirty=true};
  $('zoomOut').onclick=()=>{view.zoom=Math.max(.6,view.zoom-.15);view.dirty=true};
- let low=matchMedia('(prefers-reduced-motion: reduce)').matches,trace=false;
+ let low=typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches,trace=false;
  const setLow=()=>{view.setLowPower(low);$('low').setAttribute('aria-pressed',String(low))};setLow();
  $('low').onclick=()=>{low=!low;setLow()};
  $('trace').onclick=()=>{trace=!trace;$('trace').setAttribute('aria-pressed',String(trace));view.setActivation(trace?[{source:'root',target:'a',strength:.8},{source:'a',target:'c',strength:.6}]:[])};
