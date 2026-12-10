@@ -95,7 +95,7 @@ def sync(db, owner, events):
     return len(keep)
 
 
-def bundle(db, owner, subject, predicate, *, second=None, limit=3):
+def bundle(db, owner, subject, predicate, *, second=None, limit=3, allowed_refs=None):
     """Read unverified source bundles; exact-label joins are hypotheses only."""
     if type(limit) is not int or not 1 <= limit <= 4:
         raise ValueError("budget")
@@ -109,6 +109,8 @@ def bundle(db, owner, subject, predicate, *, second=None, limit=3):
           polarity,start,end FROM {TABLE} WHERE owner=? AND version=?
           AND subject=? AND predicate=? ORDER BY ref""",(owner,VERSION,label,pred)):
             ref,digest,a,p,b,v,start,end = row
+            if allowed_refs is not None and ref not in allowed_refs:
+                continue
             body = _live(db,owner,ref)
             if body is None or ma_advisor._digest(body) != digest:
                 continue
@@ -154,3 +156,42 @@ def bundle(db, owner, subject, predicate, *, second=None, limit=3):
     if out["evidence"]:
         out["state"] = "candidate_path" if out["paths"] else "candidate_only"
     return out
+
+
+def shadow_query(db, owner, query, rows, visible, request):
+    """Aggregate-only hypothetical bundle, no change to legacy candidates."""
+    empty = dict(state="unsupported", evidence_count=0,path_count=0,
+                 query_plan_verified=False,coverage_verified=False)
+    if not exists(db) or not isinstance(query,str) or len(query)>100:
+        return empty
+    if re.search(r"以前|曾经|去年|现在|纠正|不是|不喜欢|不拥有|没有|谁|哪个人|比较|还是",query):
+        return empty
+    labels = [r[0] for r in db.execute(
+        f"SELECT DISTINCT subject FROM {TABLE} WHERE owner=? AND version=?",
+        (owner,VERSION)) if query.startswith(r[0])]
+    if len(labels)!=1:
+        return empty
+    subject=labels[0]
+    tail=query[len(subject):].rstrip("？?")
+    first=None
+    for pred,pattern in (("likes",r"喜欢|爱吃|爱喝|爱去"),
+                         ("owns",r"拥有|买了|有"),
+                         ("category",r"属于|是什么"),
+                         ("located_in",r"位于|在哪里|在哪儿")):
+        if re.match(pattern,tail):
+            first=pred
+            break
+    if not first or not re.search(r"什么|哪[个种类里儿]|哪里|哪儿|何处",tail):
+        return empty
+    second=None
+    if first in ("likes","owns"):
+        if re.search(r"属于哪[一]?类|什么类别|哪种类型",tail):
+            second="category"
+        elif re.search(r"位于哪里|在哪个区域",tail):
+            second="located_in"
+    excluded=set(visible)|{request}
+    allowed={r["id"] for r in rows if r["id"].rsplit(":",1)[0] not in excluded}
+    result=bundle(db,owner,subject,first,second=second,allowed_refs=allowed)
+    return dict(state=result["state"],evidence_count=len(result["evidence"]),
+                path_count=len(result["paths"]),query_plan_verified=False,
+                coverage_verified=False,identity_verified=False)
