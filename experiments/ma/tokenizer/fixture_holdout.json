@@ -1,0 +1,282 @@
+{
+  "episodes": [
+    {
+      "id": "seal",
+      "turns": [
+        "工厂新换了氟橡胶密封圈。",
+        "密封圈耐高温但不适合某些溶剂。"
+      ],
+      "query": "氟橡胶密封圈有什么限制？",
+      "gold": [
+        "seal-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "gear",
+      "turns": [
+        "减速箱的齿轮出现点蚀。",
+        "点蚀可能与润滑不足有关。"
+      ],
+      "query": "减速箱点蚀的原因是什么？",
+      "gold": [
+        "gear-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "alias",
+      "turns": [
+        "我把新工具叫作霁岚镜。",
+        "霁岚镜用于图像去噪。"
+      ],
+      "query": "霁岚镜是做什么的？",
+      "gold": [
+        "alias-1"
+      ],
+      "category": "unknown_name"
+    },
+    {
+      "id": "alias2",
+      "turns": [
+        "我把小台灯取名为雾绒灯。",
+        "雾绒灯放在床头柜。"
+      ],
+      "query": "雾绒灯在哪里？",
+      "gold": [
+        "alias2-1"
+      ],
+      "category": "unknown_name"
+    },
+    {
+      "id": "medical",
+      "turns": [
+        "体温计放在药箱第二层。",
+        "电子体温计需要更换电池。"
+      ],
+      "query": "电子体温计需要换什么？",
+      "gold": [
+        "medical-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "solar",
+      "turns": [
+        "露营带了折叠太阳能板。",
+        "太阳能板通过控制器给蓄电池充电。"
+      ],
+      "query": "露营的太阳能板如何充电？",
+      "gold": [
+        "solar-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "guitar",
+      "turns": [
+        "我买了一把尤克里里。",
+        "尤克里里用尼龙琴弦。"
+      ],
+      "query": "尤克里里用什么弦？",
+      "gold": [
+        "guitar-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "flora",
+      "turns": [
+        "窗台养着龟背竹。",
+        "龟背竹适合散射光。"
+      ],
+      "query": "龟背竹适合什么光照？",
+      "gold": [
+        "flora-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "novel",
+      "turns": [
+        "读完了银河帝国基地。",
+        "基地系列涉及心理史学。"
+      ],
+      "query": "基地系列涉及哪种学问？",
+      "gold": [
+        "novel-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "net",
+      "turns": [
+        "路由器启用了访客网络。",
+        "访客网络与内网设备隔离。"
+      ],
+      "query": "访客网络能直接访问内网吗？",
+      "gold": [
+        "net-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "food",
+      "turns": [
+        "我不爱吃芹菜。",
+        "饺子馅会避开芹菜。"
+      ],
+      "query": "饺子馅里我会避开什么？",
+      "gold": [
+        "food-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "change",
+      "turns": [
+        "原先我使用黑色鼠标垫。",
+        "现在换成了灰色桌垫。"
+      ],
+      "query": "现在桌上用的是什么垫？",
+      "gold": [
+        "change-1"
+      ],
+      "category": "correction"
+    },
+    {
+      "id": "fiction",
+      "turns": [
+        "故事中机器人会唱歌。",
+        "这是虚构设定，不是我的设备功能。"
+      ],
+      "query": "会唱歌的机器人是真实设备吗？",
+      "gold": [
+        "fiction-1"
+      ],
+      "category": "fiction_disambiguation"
+    },
+    {
+      "id": "english",
+      "turns": [
+        "项目使用 SQLite 存储事件。",
+        "SQLite 支持事务和 WAL 模式。"
+      ],
+      "query": "SQLite 支持什么日志模式？",
+      "gold": [
+        "english-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "electronics",
+      "turns": [
+        "我用热电偶测量炉温。",
+        "热电偶需要冷端补偿。"
+      ],
+      "query": "测炉温的传感器需要什么补偿？",
+      "gold": [
+        "electronics-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "sport",
+      "turns": [
+        "我最近练习羽毛球反手。",
+        "反手击球要注意握拍放松。"
+      ],
+      "query": "羽毛球反手要注意什么？",
+      "gold": [
+        "sport-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "drink",
+      "turns": [
+        "我喝无糖乌龙茶。",
+        "乌龙茶用盖碗冲泡。"
+      ],
+      "query": "乌龙茶用什么器具泡？",
+      "gold": [
+        "drink-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "craft",
+      "turns": [
+        "我制作皮革钥匙扣。",
+        "皮革边缘需要打磨和封边。"
+      ],
+      "query": "钥匙扣的皮革边缘怎么处理？",
+      "gold": [
+        "craft-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "plant",
+      "turns": [
+        "花盆底部铺了陶粒。",
+        "陶粒能够改善排水。"
+      ],
+      "query": "花盆里铺陶粒的作用是什么？",
+      "gold": [
+        "plant-1"
+      ],
+      "category": "association"
+    },
+    {
+      "id": "coding",
+      "turns": [
+        "程序使用环形缓冲区。",
+        "环形缓冲区需要处理读写指针。"
+      ],
+      "query": "环形缓冲区需要管理什么？",
+      "gold": [
+        "coding-1"
+      ],
+      "category": "association"
+    }
+  ],
+  "extra_queries": [
+    {
+      "query": "我在哪里学过潜水？",
+      "gold": [],
+      "category": "no_gold"
+    },
+    {
+      "query": "我的滑板是什么牌子？",
+      "gold": [],
+      "category": "no_gold"
+    },
+    {
+      "query": "谁送了我一只鹦鹉？",
+      "gold": [],
+      "category": "no_gold"
+    },
+    {
+      "query": "窗台那株植物适合直射阳光吗？",
+      "gold": [
+        "flora-1"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "query": "炉温传感器的补偿叫什么？",
+      "gold": [
+        "electronics-1"
+      ],
+      "category": "paraphrase"
+    },
+    {
+      "query": "那个离线图片降噪工具叫什么？",
+      "gold": [
+        "alias-1"
+      ],
+      "category": "paraphrase"
+    }
+  ]
+}
