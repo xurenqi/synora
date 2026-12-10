@@ -845,7 +845,12 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
             if method=="GET" and path=="/api/ma/star-map":
                 from . import ma_star_map
                 with chat.store.transaction(write=False) as db:
-                    return response("200 OK",ma_star_map.view(db,owner))
+                    mode=env.get("QUERY_STRING","")
+                    if mode!="mode=semantic":
+                        result=ma_star_map.view(db,owner)
+                    else:
+                        result=ma_star_map.semantic_view(db,owner)
+                    return response("200 OK",result)
             if method=="GET" and path=="/api/ma/status":
                 from . import ma_settings
                 return response("200 OK",ma_settings.view(chat,owner))
