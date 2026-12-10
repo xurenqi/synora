@@ -63,7 +63,7 @@ def runner(db,owner):
 def refresh(db,owner,*,before):
     events=ma_advisor.history(db,owner,"",before=before)
     result=sync(db,owner,events)
-    if os.environ.get("SYNORA_MA_EVIDENCE_MODE") == "shadow":
+    if os.environ.get("SYNORA_MA_EVIDENCE_MODE") in ("shadow","review"):
         # Same owner-scoped write transaction as history refresh.
         # Derived graph failure must not block ordinary memory refresh.
         db.execute("SAVEPOINT ma_relation_shadow")
