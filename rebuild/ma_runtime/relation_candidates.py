@@ -233,7 +233,7 @@ def plan(tail):
     return None
 
 
-def shadow_query(db,owner,query,rows,visible,request):
+def shadow_query(db,owner,query,rows,visible,request,*,include_refs=False):
     """Aggregate-only shadow diagnostics; no production selection changes."""
     empty=dict(state="unsupported",evidence_count=0,path_count=0,
                query_plan_verified=False,coverage_verified=False)
@@ -261,8 +261,11 @@ def shadow_query(db,owner,query,rows,visible,request):
     result=bundle(db,owner,subject,first,second=second,polarity=polarity,
                   allowed_refs=allowed,visible_refs=visible_refs,
                   context_refs=context|visible_refs)
-    return dict(state=result["state"],evidence_count=len(result["evidence"]),
+    summary=dict(state=result["state"],evidence_count=len(result["evidence"]),
                 path_count=len(result["paths"]),query_plan_verified=False,
                 coverage_verified=False,identity_verified=False,
                 conflict_count=result["conflict_count"],ambiguous_count=result["ambiguous_count"],
                 visible_path_count=result["visible_path_count"])
+    if include_refs:
+        summary["_refs"]=tuple(e["ref"] for e in result["evidence"])
+    return summary
