@@ -136,7 +136,7 @@ def view(db, owner, *, now=None):
         return _empty("invalid_index")
 
 
-def semantic_view(db, owner, *, now=None, session=None):
+def semantic_view(db, owner, *, now=None, session=None, scoped_events=None):
     """Source-bound relation candidates, not verified facts or MA transition scores."""
     from .ma_runtime import relation_candidates as rc
     if not isinstance(owner, str) or not owner:
@@ -145,9 +145,10 @@ def semantic_view(db, owner, *, now=None, session=None):
     def empty(status):
         return {**_empty(status), "scope":"recent_relation_candidates",
                 "weight_kind":"source_count", "mode":"semantic"}
-    if session is None and not rc.exists(db):
+    if scoped_events is None and session is None and not rc.exists(db):
         return empty("not_indexed")
-    events = ma_history_sync.safe_events(ma_advisor.history(db, owner, "", before=now,session=session))
+    events = (ma_history_sync.safe_events(ma_advisor.history(db, owner, "", before=now,session=session))
+              if scoped_events is None else ma_history_sync.safe_events(scoped_events))
     live = {r["id"]:r["text"] for r in events if r["id"].endswith(":user")}
     groups = {}
     nodes = {}
@@ -160,7 +161,26 @@ def semantic_view(db, owner, *, now=None, session=None):
                                   kind="self" if is_self else "concept",
                                   weight=0,memoryIds=[]))
         return key
-    if session is not None:
+    if scoped_events is not None:
+        # The graph uses the same display source window in both modes.
+        # Look up the actual session from the authoritative owner-scoped row.
+        def scoped_candidates():
+            for ref,body in live.items():
+                extracted=rc.extract(body)
+                if not extracted:
+                    continue
+                row=db.execute("""SELECT t.session FROM rebuild_turns t
+                    JOIN rebuild_sessions s ON s.id=t.session
+                    WHERE t.id=? AND s.owner=? AND t.state='done'
+                    AND NOT EXISTS (SELECT 1 FROM rebuild_session_options o
+                        WHERE o.session=s.id AND o.deleted_at IS NOT NULL)""",
+                    (ref.rsplit(":",1)[0],owner)).fetchone()
+                if row is None or (session is not None and row[0]!=session):
+                    continue
+                for a,p,b,v,start,end in extracted:
+                    yield ref,ma_advisor._digest(body),a,p,b,v,start,end,row[0]
+        candidates=scoped_candidates()
+    elif session is not None:
         # Extract directly from authorized live session sources; do not write
         # the global index or infer facts from unreviewed candidates.
         candidates=((ref,ma_advisor._digest(body),a,p,b,v,start,end,session)
