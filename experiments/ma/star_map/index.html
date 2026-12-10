@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Synora · 记忆星图预览</title><style>
+:root{color-scheme:light; font-family:system-ui,sans-serif;color:#312d39;background:#f5f2f7}
+*{box-sizing:border-box}body{margin:0}main{max-width:1050px;margin:auto;padding:clamp(12px,3vw,32px)}
+h1{font-size:clamp(22px,4vw,34px);margin:12px 0 6px}p{line-height:1.6;font-size:14px;color:#686273}
+header small{letter-spacing:.18em;color:#7b6c9b}.panel{background:#fff;border:1px solid #e6dfe9;border-radius:20px;padding:12px;position:relative}
+.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:8px 0}
+button{font:inherit;font-size:14px;background:#f5f0fa;color:#433650;border:1px solid #ded3e9;padding:9px 12px;border-radius:10px;cursor:pointer}
+button[aria-pressed=true]{background:#e4d6fa}button:focus-visible,canvas:focus-visible{outline:2px solid #7b62bc;outline-offset:2px}
+.stage{height:clamp(340px,62vh,650px);position:relative}canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#graphTooltip{position:absolute;background:#fff;border:1px solid #ddd;border-radius:8px;padding:7px;pointer-events:none;font-size:12px}
+.legend{height:6px;background:linear-gradient(90deg,#548ee9,#58c7d5,#a99bcf,#edbe72,#ef8064);border-radius:5px}
+.labels{display:flex;justify-content:space-between;font-size:12px;color:#686273;margin:6px 0}
+#selected{font-size:14px;min-height:24px}footer{font-size:12px;color:#686273;margin-top:14px}
+</style></head><body><main><header><small>SYNORA / MEMORY OBSERVATORY</small><h1>记忆星图</h1><p>独立演示 · 合成数据，非月汐的真实记忆。拖动旋转，点击节点探索。</p></header>
+<section class="panel"><div class="controls">
+<button id="less">收起</button><button id="more">展开</button><button id="reset">复位</button>
+<button id="zoomIn">放大</button><button id="zoomOut">缩小</button>
+<button id="low" aria-pressed="false">轻量模式</button><button id="trace" aria-pressed="false">示例激活</button>
+</div><div class="stage"><canvas id="map" tabindex="0" aria-label="记忆星图"></canvas><div id="graphTooltip" hidden></div></div>
+<div class="legend"></div><div class="labels"><span>弱关联 · 冷</span><span>长期权重</span><span>强关联 · 暖</span></div>
+<div id="selected" aria-live="polite"></div></section><footer>原生 Canvas 2D · 无外部依赖 · 无模型调用。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
+<script src="network.js"></script><script>
+'use strict';
+const $=id=>document.getElementById(id);
+const nodes=[['root','示例记忆'],['a','旅行'],['b','音乐'],['c','海边'],['d','清晨'],['e','钢琴'],['f','练习'],['g','朋友'],['h','咖啡'],['i','雨天'],['j','阅读'],['k','散步'],['l','车站']].map(([id,label])=>({id,label,weight:id==='root'?3:1,kind:'tag',memoryIds:[]}));
+const edges=[['root','a',.93],['root','b',.78],['root','g',.63],['root','j',.23],['a','c',.89],['a','l',.45],['c','d',.72],['c','k',.38],['b','e',.92],['e','f',.85],['g','h',.52],['h','i',.18],['i','j',.34],['b','i',.16],['k','g',.4]].map(([source,target,weight])=>({source,target,weight}));
+if(!$('map').getContext('2d')){$('selected').textContent='当前浏览器无法使用 Canvas 2D。'}else{
+ const view=new SynoraStarMap.View($('map'),n=>{$('selected').textContent=n?'探索中心：'+n.label+' · '+view.nodes.length+' 个显示节点':'暂无节点'});
+ view.setData(nodes,edges,[],'synthetic-demo');view.select('root');
+ $('more').onclick=()=>view.expand();$('less').onclick=()=>view.collapse();$('reset').onclick=()=>view.reset();
+ $('zoomIn').onclick=()=>{view.zoom=Math.min(2.2,view.zoom+.15);view.dirty=true};
+ $('zoomOut').onclick=()=>{view.zoom=Math.max(.6,view.zoom-.15);view.dirty=true};
+ let low=matchMedia('(prefers-reduced-motion: reduce)').matches,trace=false;
+ const setLow=()=>{view.setLowPower(low);$('low').setAttribute('aria-pressed',String(low))};setLow();
+ $('low').onclick=()=>{low=!low;setLow()};
+ $('trace').onclick=()=>{trace=!trace;$('trace').setAttribute('aria-pressed',String(trace));view.setActivation(trace?[{source:'root',target:'a',strength:.8},{source:'a',target:'c',strength:.6}]:[])};
+}
+</script></body></html>
