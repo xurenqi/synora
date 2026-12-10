@@ -22,7 +22,7 @@ select{max-width:100%;font:inherit;padding:6px;border:1px solid #ded3e9;border-r
 <button id="low" aria-pressed="false">轻量模式</button><button id="refresh">刷新数据</button><a id="backChat" href="/">返回聊天</a>
 </div><p id="scopeNote" class="scope-note"></p><p id="status" role="status">正在读取记忆索引…</p><div id="clusters" hidden><label for="groupSelect">星群</label> <select id="groupSelect"></select></div><div class="stage"><canvas id="map" tabindex="0" aria-label="记忆星图"></canvas><div id="graphTooltip" hidden></div></div>
 <div class="legend"></div><div class="labels"><span id="legendLow">单条来源 · 冷</span><span id="legendKind">来源条数（非置信度）</span><span id="legendHigh">多条来源 · 暖</span></div>
-<div id="selected" aria-live="polite"></div><label for="nodeSelect">选择任意线索</label> <select id="nodeSelect" aria-label="选择线索"></select><div id="relations"></div><p id="activation">暂无可核实的激活路径。</p></section><footer>原生 Canvas 2D · 只读 · 概念模式展示近期消息的完整词语、同句共现及词语层重新计算的转移关系；它不是实体身份、事实、原始 MA 权重或真实激活。明确关系候选与底层模式保留原有含义。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
+<div id="selected" aria-live="polite"></div><label for="nodeSelect">选择任意线索</label> <select id="nodeSelect" aria-label="选择线索"></select><div id="relations"></div><p id="activation">暂无可核实的激活路径。</p></section><footer>原生 Canvas 2D · 只读 · 概念模式展示按所选范围采样的消息词语、同句共现及词语层重新计算的转移关系；它不是实体身份、事实、原始 MA 权重或真实激活。明确关系候选与底层模式保留原有含义。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
 <script>/* STAR_MAP_RENDERER */</script><script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -37,7 +37,17 @@ function renderScope(){
  $('scopeText').textContent=scope==='current'?'当前会话':'全局记忆';
  $('scopeIcon').setAttribute('d',scope==='current'?'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M4 17Q12 2 20 7 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6':'M5 5L12 12 19 5M5 19L12 12 19 19 M3 3h4v4H3zM17 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4z M10 10h4v4h-4z');
  $('scope').setAttribute('aria-label','当前范围：'+$('scopeText').textContent+'，点击切换');
- $('scopeNote').textContent=scope==='current'?'当前会话近期已完成消息；底层模式仅重算本会话特征。':'本账号跨会话近期记忆；非全部历史。';
+ renderCoverage();
+}
+function renderCoverage(data){
+ const mode=$('mode').value,c=data?.coverage;
+ if(mode==='concept'&&c){
+  $('scopeNote').textContent=(scope==='current'?'当前会话':'跨会话')+' · 来源 '+c.selected_sessions+'/'+c.total_sessions+' 个会话 · '+c.selected_turns+'/'+c.total_turns+' 轮 · '+c.source_events+' 个可用消息事件'+(c.complete_source_selection?' · 来源轮次已全部选取':' · 有限采样，非完整历史');
+ }else if(scope==='current'){
+  $('scopeNote').textContent='仅当前会话近期已完成消息；'+(mode==='raw'?'临时重算特征，非实际激活。':'不包含其他会话来源。');
+ }else{
+  $('scopeNote').textContent=mode==='concept'?'全账号跨会话均衡采样，正在读取覆盖范围。':mode==='raw'?'本账号实际 MA 近期持久索引；非全部历史。':'本账号近期明确关系候选；非全部历史。';
+ }
 }
 renderScope();
 const predicates={likes:"喜欢",visits:"爱去",owns:"拥有",category:"属于",located_in:"位于"};
@@ -65,6 +75,7 @@ async function load(){
  if(!view)return;
  if(loadPending){refreshPending=true;return}
  loadPending=true;$('scope').disabled=true;$('refresh').disabled=true;$('mode').disabled=true;clear('正在读取记忆索引…');
+ renderCoverage();
  const semantic=$('mode').value==='semantic',concept=$('mode').value==='concept';
  $('edgeKind').hidden=!concept;$('edgeLabel').hidden=!concept;$('edgeKind').disabled=true;
  $('legendLow').textContent=concept?'低 · 冷':semantic?'单条来源 · 冷':'弱关联 · 冷';$('legendKind').textContent=concept?'各边类型独立尺度（不可直接比较）':semantic?'来源条数（非置信度）':'固定尺度 MA 权重';$('legendHigh').textContent=concept?'高 · 暖':semantic?'多条来源 · 暖':'强关联 · 暖';
@@ -73,6 +84,7 @@ async function load(){
   if(response.status===401||response.status===403){clear('当前登录已失效或无星图访问权限。');return}
   if(!response.ok)throw Error('request failed');
   const data=await response.json();
+  renderCoverage(data);
   if(data.status!=='ready'){clear(semantic&&['empty','not_indexed'].includes(data.status)?'暂无可显示的语义关系候选。可切换到底层特征查看。':stateMessages[data.status]||'索引暂不可用。');return}
   if(!Array.isArray(data.nodes)||!Array.isArray(data.edges)||data.nodes.length>600||data.edges.length>2400)throw Error('invalid graph');
   graph=data;
