@@ -801,16 +801,16 @@ function bubble(who,content,cls,meta={}){
  const actions=document.createElement('div');actions.className='message-actions';
  const check=document.createElement('input');check.type='checkbox';check.className='message-select';check.setAttribute('aria-label','选择分享消息');check.dataset.key=messageKey(m);check.hidden=!sharing;check.checked=chosen.has(messageKey(m));check.onchange=()=>selectShare(m,check.checked);
  actions.append(check,messageButton('复制',()=>copyText(m.body)),messageButton('回复',()=>setQuote(m)),messageButton('分享',()=>shareMode(m)));
- if(canManage&&maAvailable&&meta.role==='ai')actions.append(messageButton('记忆星图',()=>openChatStarMap(current)));
+ if((!canManage||maAvailable)&&meta.role==='ai')actions.append(messageButton('记忆星图',()=>openChatStarMap(current)));
  d.append(actions);}
  $('messages').append(d);return d;
 }
 let chatStarSession=null;
 function openChatStarMap(session){
- if(!canManage||!maAvailable||!session)return;
+ if((canManage&&!maAvailable)||!session)return;
  chatStarSession=session;
  const d=$('chat-star-dialog');
- $('chat-star-frame').src='/admin/star-map?embed=1&session='+encodeURIComponent(session);
+ $('chat-star-frame').src=(canManage?'/admin/star-map':'/star-map')+'?embed=1&session='+encodeURIComponent(session);
  if(!d.open)d.showModal();
 }
 $('chat-star-close').onclick=()=>$('chat-star-dialog').close();
