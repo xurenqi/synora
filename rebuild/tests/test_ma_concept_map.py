@@ -2,7 +2,7 @@
 import unittest
 import time
 import resource
-from rebuild.ma_concept_map import concepts,project
+from rebuild.ma_concept_map import concepts,project,isolated
 
 DAY=100
 DATA=[
@@ -54,6 +54,19 @@ class ConceptMapTests(unittest.TestCase):
         g=project(EVENTS,day=DAY,max_nodes=4,max_edges=3)
         self.assertLessEqual(len(g["nodes"]),4)
         self.assertLessEqual(len(g["edges"]),3)
+    def test_edge_types(self):
+        for kind in ("cooccurrence","concept_transition"):
+            g=project(EVENTS,day=DAY,edge_kind=kind)
+            self.assertTrue(g["edges"])
+            self.assertTrue(all(e["kind"]==kind for e in g["edges"]))
+        g=project(EVENTS,day=DAY,max_edges=4)
+        self.assertEqual({e["kind"] for e in g["edges"]},{"cooccurrence","concept_transition"})
+
+    def test_transient_worker(self):
+        g=isolated(EVENTS,day=DAY)
+        self.assertEqual(g,project(EVENTS,day=DAY))
+        self.assertEqual(isolated(EVENTS,day=DAY,python="/no/such/executable")["status"],"concept_unavailable")
+
     def test_empty(self):
         self.assertEqual(project([],day=DAY)["status"],"empty")
 
