@@ -256,7 +256,11 @@ async def _respond(runtime,owner,provider,messages,*,event_seq,slot,instruction_
             elif slot=="rebuild-cognition-judge":
                 valid=judgment_packet(result,data.get("my_draft","")) is not None
             elif slot=="rebuild-cognition-plan":
-                valid=type(result.get("allow")) is bool and (not result["allow"] or
+                if "lookups" in result and "多项独立公开查询" in messages[0]["content"]:
+                    checked=preflight_packet({"lookups":result["lookups"],"need":""})
+                    valid=bool(checked and checked.get("lookups") and not checked.get("lookup_unavailable") and all(r["tool"] in ("web_lookup","tool_lookup") for r in checked["lookups"]))
+                else:
+                    valid=type(result.get("allow")) is bool and (not result["allow"] or
                     (isinstance(result.get("tool"),str) and result["tool"] in data.get("available_information",{}) and
                      isinstance(result.get("args"),dict) and len(json.dumps(result["args"],ensure_ascii=False))<=1000))
             else:
@@ -404,7 +408,7 @@ async def direct_web_lookup(runtime,owner,event,tools,name,args):
     _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",{"tool":name,"status":"unavailable","stage":stage,"reason":reason,"elapsed_ms":round((time.monotonic()-started)*1000)})
     return FAIL
 
-async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selector=cp.DEFAULT_PROVIDER, prompts=None):
+async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selector=cp.DEFAULT_PROVIDER, prompts=None, multiple=False):
     """L-layer demand -> relevance check -> read-only lookup -> evidence selection.
 
     This is a limited protocol, not the model's hidden chain of thought.
@@ -421,10 +425,31 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
         specs={name:description for name,(description,_) in tools.items()}
         specs["session_history"]=HISTORY_DESCRIPTION
         specs["current_time"]=CLOCK_DESCRIPTION
+        instruction=cp.text(prompts,"plan")
+        if multiple:
+            instruction+="\\n若需多项独立公开查询，改用 lookups 数组（最多3项），每项一个 web_lookup 或 tool_lookup 字段，同工具可重复；如天气 query 仅城市名、source=weather，其他资讯另用 source=auto。每项必须有 allow:true 且工具与来源实际可用。"
         plan=packet((await _respond(aux,owner,selector,_messages(
-            cp.text(prompts,"plan"),
+            instruction,
             {"user_message":prompt,"recent_context":recent,"my_need":wish,"available_information":specs}),
             event_seq=event,slot="rebuild-cognition-plan",switch_prompts=prompts)).text)
+        if multiple and "lookups" in plan:
+            if any(k in plan for k in ("tool","args","allow")):
+                return outcome
+            rows=plan["lookups"]
+            if not isinstance(rows,list) or not 1<=len(rows)<=MAX_PREFLIGHT_LOOKUPS:
+                return outcome
+            # The generic planner may select only the registered public
+            # capabilities here; all other plans keep their existing contract.
+            if any(not isinstance(row,dict) or len(row)!=1 or not set(row).issubset({"web_lookup","tool_lookup"}) for row in rows):
+                return outcome
+            parsed=preflight_packet({"lookups":rows,"need":""})
+            if parsed is None or not parsed.get("lookups"):
+                return outcome
+            batch=await _preflight_batch(runtime,owner,event,prompt,recent,tools,parsed,
+                                         selector=selector,prompts=prompts,known_context={},ma_lookup=None)
+            status="selected" if batch.get("lookup")!=FAIL else "unavailable"
+            outcome={"lookup_batch":batch}
+            return outcome
         name,args=plan.get("tool"),plan.get("args")
         if plan.get("allow") is not True or not isinstance(name,str) or name not in specs or not isinstance(args,dict):
             status="not_selected"
@@ -1273,7 +1298,9 @@ async def _preflight_batch(runtime,owner,event,prompt,messages,tools,p,*,selecto
         records.extend({"tool":k,"args":args,"result":v} for (k,args),v in zip(choices,values))
     choices=selected(p)
     if not choices:
-        lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,_recent(messages),selector=selector,prompts=prompts) if p["need"] and not p.get("lookup_unavailable") else (FAIL if p.get("lookup_unavailable") else "")
+        lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,_recent(messages),selector=selector,prompts=prompts,multiple=True) if p["need"] and not p.get("lookup_unavailable") else (FAIL if p.get("lookup_unavailable") else "")
+        if isinstance(lookup,dict) and set(lookup)=={"lookup_batch"}:
+            return lookup["lookup_batch"]
         return {"lookup":lookup}
     await batch(choices)
     history=next((r for r in records if r["tool"]=="history_lookup"),None)
