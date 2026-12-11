@@ -1635,11 +1635,12 @@ const maStop=new Set(['the','and','this','that','with','我们','这个','那个
 let lexicalCues=null;
 export function configureMACues(mapping){lexicalCues=mapping===null?null:new Map(mapping);}
 export function maCues(s){if(lexicalCues?.has(s))return lexicalCues.get(s);return [...new Set((s.toLowerCase().match(/[a-z0-9]+|[\u3400-\u9fff]+/g)||[]).flatMap(w=>/^[\u3400-\u9fff]/.test(w)?Array.from({length:Math.max(0,w.length-1)},(_,i)=>w.slice(i,i+2)):[w]).filter(w=>w.length>=2&&!maStop.has(w)))].sort().slice(0,32)}
+export function maIdf(n,df,w){return Math.log((n+1)/((df.get(w)||0)+.5));}
 export function maSignals(rows,query,context,day,h=30,cache=null){
  const words=cache?cache.words:rows.map(r=>maCues(r.text)), n=rows.length, index=cache?cache.ids:new Map(rows.map((r,i)=>[r.id,i]));
  const known=new Set([...maCues(query),...maCues(context)]), df=cache?cache.df:new Map();
  if(!cache)for(const ws of words)for(const w of ws)df.set(w,(df.get(w)||0)+1);
- const idf=w=>Math.log((n+1)/((df.get(w)||0)+.5));
+ const idf=w=>maIdf(n,df,w);
  const avg=words.reduce((s,w)=>s+w.length,0)/Math.max(1,n)||1;
  const bm=words.map(ws=>2.2*ws.reduce((s,w)=>s+(known.has(w)?idf(w):0),0)/(1+1.2*(.25+.75*ws.length/avg)));
  const norm=a=>{const z=a.reduce((s,v)=>s+v,0);return z?a.map(v=>v/z):a.map(()=>0)};

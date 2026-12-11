@@ -1,0 +1,44 @@
+name: M2 native label packet export
+on:
+  push:
+    branches: [integration/ma-label-m2-20261212]
+    paths:
+      - 'experiments/ma/coupling_bridge/**'
+      - '.github/workflows/ma-joint-packet.yml'
+permissions:
+  contents: read
+jobs:
+  synthetic-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install isolated research dependencies
+        run: python -m pip install jieba==0.42.1 numpy==1.26.4 scipy==1.13.1 gensim==4.3.3 nltk==3.9.2 python-dateutil==2.9.0.post0 packaging==25.0 onnxruntime==1.20.1 tokenizers==0.21.4 jionlp==1.5.29
+      - name: Fetch the previously pinned public domain dictionaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --no-checkout https://github.com/thunlp/THUOCL.git "$RUNNER_TEMP/thuocl"
+          git -C "$RUNNER_TEMP/thuocl" checkout --detach a30ce79d895d01ab5132a5c74c29703ff7efb4cc
+          test "$(git -C "$RUNNER_TEMP/thuocl" rev-parse HEAD)" = a30ce79d895d01ab5132a5c74c29703ff7efb4cc
+          echo "SYNORA_MA_DOMAIN_DIR=$RUNNER_TEMP/thuocl/data" >> "$GITHUB_ENV"
+      - name: Export actual synthetic label packets
+        env:
+          PYTHONUTF8: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python experiments/ma/coupling_bridge/export_joint.py synthetic_joint.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-joint-packet
+          path: synthetic_joint.json
+          retention-days: 3
