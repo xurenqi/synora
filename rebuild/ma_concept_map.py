@@ -48,6 +48,98 @@ def _id(label):
     return hashlib.sha256(label.encode()).hexdigest()
 
 
+# Display-only function words; never remove these from the MA index.
+GROUP_GENERIC=frozenset("是 的 了 吗 呢 啊 吧 嗯 哦 我 你 他 她 它 这 那 有 不 就 也 都 还 很 在 和 与 为 得 地 the a an is are i you and or".split())
+
+
+def communities(nodes, edges, source_events):
+    """Deterministic weighted greedy modularity, not semantic identity.
+
+    Merge gain: cross_weight/m - degree_a*degree_b/(2*m*m).
+    Each evidence family is normalized separately before combination;
+    display-only hub attenuation uses document frequency and function words.
+    For a single exchange use connected components (too little evidence
+    to infer stable topical subdivisions). Retain every original graph edge.
+    Reference: Clauset-Newman-Moore (2004), arXiv:cond-mat/0408187.
+    """
+    from math import log1p, sqrt
+    byid={n["id"]:n for n in nodes}
+    if not nodes:
+        return [],{}
+    ids=sorted(byid)
+    family_mass=Counter()
+    pairs=Counter()
+    for e in edges:
+        a,b=sorted((e["source"],e["target"]))
+        if a!=b and e["weight"]>0:
+            pairs[a,b,e["kind"]]+=e["weight"]
+            family_mass[e["kind"]]+=e["weight"]
+    def specificity(k):
+        n=byid[k]
+        return (1+log1p(source_events/max(1,n["weight"]))) * (.18 if n["label"].lower() in GROUP_GENERIC else 1.)
+    info={k:specificity(k) for k in ids}
+    adj={k:{} for k in ids}
+    for (a,b,kind),w in sorted(pairs.items()):
+        # Independent family normalization, co-occurrence favored over
+        # temporal proximity for display grouping only (not MA evidence).
+        mass=w/family_mass[kind]*(.8 if kind=="cooccurrence" else .2)
+        mass*=sqrt(info[a]*info[b])
+        adj[a][b]=adj[a].get(b,0.)+mass
+        adj[b][a]=adj[a][b]
+    degree={k:sum(adj[k].values()) for k in ids}
+    total=sum(degree.values())/2
+    groups={k:{k} for k in ids}
+    links={k:dict(v) for k,v in adj.items()}
+    if source_events<=2:
+        # Connected components, including isolated words.
+        groups={}
+        remaining=set(ids)
+        while remaining:
+            k=min(remaining);remaining.remove(k)
+            members={k};todo=[k]
+            while todo:
+                for v in sorted(adj[todo.pop()].keys() & remaining):
+                    remaining.remove(v);members.add(v);todo.append(v)
+            groups[k]=members
+    elif total>0:
+        mass=dict(degree)
+        # At most N-1 merges and E intercommunity links. Deterministic tie
+        # order and positive gains avoid arbitrary forced cluster counts.
+        while True:
+            best=None;gain=1e-12
+            for a in sorted(links):
+                for b,w in links[a].items():
+                    if b<=a:continue
+                    delta=w/total-mass[a]*mass[b]/(2*total*total)
+                    if delta>gain or (best is not None and delta==gain and (a,b)<best):
+                        gain=delta;best=(a,b)
+            if best is None:break
+            a,b=best
+            groups[a].update(groups.pop(b))
+            mass[a]+=mass.pop(b)
+            links[a].pop(b,None)
+            for c,w in list(links.pop(b).items()):
+                if c==a:continue
+                links[c].pop(b,None)
+                links[a][c]=links[a].get(c,0.)+w
+                links[c][a]=links[a][c]
+    out=[];membership={}
+    for members in groups.values():
+        def rank(k):
+            n=byid[k]
+            internal=sum(w for v,w in adj[k].items() if v in members)
+            return (n["label"].lower() in GROUP_GENERIC,
+                    -internal*info[k],-info[k],-n["weight"],n["label"],k)
+        ordered=sorted(members,key=rank)
+        root=ordered[0]
+        names=[byid[k]["label"] for k in ordered if byid[k]["label"].lower() not in GROUP_GENERIC][:2]
+        label=" / ".join(names or [byid[root]["label"]])
+        out.append(dict(root=root,size=len(members),label=label))
+        for k in members:membership[k]=root
+    out.sort(key=lambda g:(-g["size"],g["label"],g["root"]))
+    return out,membership
+
+
 def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind='all', focus_refs=()):
     if not 1 <= max_nodes <= MAX_NODES or not 1 <= max_edges <= MAX_EDGES:
         raise ValueError("invalid graph bounds")
@@ -134,28 +226,8 @@ def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind=
             break
         picked.add(label)
     nodes = [dict(id=_id(w),label=w,kind="lexical_concept",weight=frequency[w],memoryIds=[]) for w in sorted(picked)]
-    # Connected components are genuine separate groups; no fabricated bridge.
-    adj = {n["id"]:set() for n in nodes}
-    for edge in edges:
-        a,b=edge["source"],edge["target"]
-        adj[a].add(b);adj[b].add(a)
-    groups=[]
-    pending=set(adj)
-    byid={n["id"]:n for n in nodes}
-    while pending:
-        start=min(pending)
-        todo=[start]
-        pending.remove(start)
-        group=[]
-        while todo:
-            a=todo.pop()
-            group.append(a)
-            for b in sorted(adj[a]&pending):
-                pending.remove(b)
-                todo.append(b)
-        root=min(group,key=lambda k:(-len(adj[k]),-byid[k]["weight"],byid[k]["label"]))
-        groups.append(dict(root=root,size=len(group),label=byid[root]["label"]))
-    groups.sort(key=lambda g:(-g["size"],g["label"],g["root"]))
+    groups,membership=communities(nodes,edges,len(events))
+    for node in nodes:node["group_id"]=membership[node["id"]]
     return dict(status="ready" if nodes else "empty",mode="concept",
                 scope="recent_source_concept_projection",nodes=nodes,edges=edges,groups=groups,
                 total_nodes=len(frequency),total_directed_pairs=len(transitions),edge_kind=edge_kind,
@@ -163,7 +235,8 @@ def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind=
                 source_events=len(events),tokenizer=version,activation=[],activation_status="not_recorded",
                 identity_verified=False,weight_kind="typed_concept_projection",
                 focus_nodes=[_id(w) for w in focus_words],
-                focus_status="source_words" if focus_words else "not_recorded")
+                focus_status="source_words" if focus_words else "not_recorded",
+                group_method="weighted_modularity_v1" if len(events)>2 else "connected_components")
 
 
 def collect(db, owner, *, now=None, session=None):
