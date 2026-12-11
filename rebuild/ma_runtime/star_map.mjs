@@ -309,7 +309,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
     constructor(canvas, onSelect) {
       this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.onSelect = onSelect
       this.rawNodes = []; this.rawEdges = []; this.memories = []; this.nodes = []; this.edges = []
-      this.selected = ''; this.hover = ''; this.zoom = 1; this.yaw = -.4; this.pitch = .24
+      this.selected = ''; this.hover = ''; this.zoom = 1.25; this.panX=0; this.panY=0; this.pointers=new Map(); this.pinch=null; this.yaw = -.4; this.pitch = .24
       this.reducedMotion = typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):{matches:false}
       this.paused = this.reducedMotion.matches; this.dirty = true; this.lastFrame = 0; this.wave = null
       this.layoutAt = 0; this.signature = ''; this.visible = true; this.drag = null
@@ -344,7 +344,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0); this.dirty = true
     }
     setData(nodes, edges, memories = [], context = '') {
-      if(context!==this.context){this.context=context;this.signature='';this.nodes=[];this.edges=[];this.model=null;this.rawNodes=[];this.rawEdges=[];this.selected='';this.stage=0;this.lastChange=null;this.growth=null;this.wave=null;this.trace=[];this.labelHits=[]}
+      if(context!==this.context){this.context=context;this.zoom=1.25;this.panX=0;this.panY=0;this.signature='';this.nodes=[];this.edges=[];this.model=null;this.rawNodes=[];this.rawEdges=[];this.selected='';this.stage=0;this.lastChange=null;this.growth=null;this.wave=null;this.trace=[];this.labelHits=[]}
       const signature = JSON.stringify([nodes, edges, memories.map(m => [m.id, m.pinned, m.importance, m.stability, m.archived, m.semantic])])
       const initialized=!!this.signature,delta=diffGraph({nodes:this.rawNodes,edges:this.rawEdges},{nodes,edges})
       this.rawNodes = nodes; this.rawEdges = edges; this.memories = memories
@@ -370,7 +370,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       this.edges = this.model.edges; this.layoutAt = now; this.dirty = true
       if(this.simulated)this.rebuildPulseField()
       this.hover='';this.labelHits=[];document.getElementById('graphTooltip').hidden=true
-      this.canvas.setAttribute('aria-label', `三维星光差序联想图，当前中心 ${this.nodes.find(n => n.id === this.selected)?.label || '暂无'}。拖动观察前后球层，滚轮缩放，方向键旋转，点击星光或词语向三维空间扩散。`)
+      this.canvas.setAttribute('aria-label', `三维星光差序联想图，当前中心 ${this.nodes.find(n => n.id === this.selected)?.label || '暂无'}。拖动观察前后球层，双指或滚轮缩放，方向键旋转，点击星光或词语向三维空间扩散。`)
     }
     position(n, now) {
       const t = this.reducedMotion.matches ? 1 : clamp((now - this.layoutAt) / 520, 0, 1), ease = 1 - Math.pow(1 - t, 3)
@@ -380,7 +380,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       const t=this.reducedMotion?.matches?1:clamp((performance.now()-(this.layoutAt||0))/520,0,1),extent=(this.fromExtent||1)+((this.extent||1)-(this.fromExtent||1))*(1-Math.pow(1-t,3))
       const rotated = rotatePoint({x:p.x/extent,y:p.y/extent,z:p.z/extent}, this.yaw, this.pitch), perspective = 3.4 / (3.4 - rotated.z)
       const scale = Math.min(this.width * .39, this.height * .37) * this.zoom
-      return { x: this.width / 2 + rotated.x * scale * perspective, y: this.height / 2 + rotated.y * scale * perspective, depth: rotated.z, scale: perspective }
+      return { x: this.width / 2 + this.panX + rotated.x * scale * perspective, y: this.height / 2 + this.panY + rotated.y * scale * perspective, depth: rotated.z, scale: perspective }
     }
     point(n, now = performance.now()) { return this.project(this.position(n, now)) }
     at(x, y) {
@@ -390,16 +390,16 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       const label = this.labelHits.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)
       return label && this.nodes.find(n => n.id === label.id)
     }
-    select(id) {
+    select(id, reveal = false) {
       const chosen = this.rawNodes.some(n => n.id === id) ? id : this.model?.defaultRootId
       if (!chosen) return
       this.hover = ''; this.labelHits = []
       document.getElementById('graphTooltip').hidden = true
-      if (chosen !== this.selected) this.arrange(chosen)
+      if (chosen !== this.selected) {this.panX=0;this.panY=0;this.arrange(chosen)}
       // Clicking a node explores the graph; it does not claim a real MA activation.
       this.wave = null
       this.lastInteraction = performance.now(); this.dirty = true
-      this.onSelect?.(this.nodes.find(n => n.id === this.selected) || null)
+      this.onSelect?.(this.nodes.find(n => n.id === this.selected) || null, reveal)
     }
     rebuildPulseField(){
       const ids=new Set(this.nodes.map(n=>n.id))
@@ -418,43 +418,56 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
     rotate(dx, dy = 0) { this.yaw += dx; this.pitch = clamp(this.pitch + dy, -1.45, 1.45); this.lastInteraction = performance.now(); this.dirty = true }
     expand() { if(this.stage>=PROFILES.length-1)return;this.stage++;this.arrange(this.selected,true,true);this.onSelect?.(this.nodes.find(n=>n.id===this.selected)||null) }
     collapse() { this.stage=0;this.arrange(this.selected,true,true);this.onSelect?.(this.nodes.find(n=>n.id===this.selected)||null) }
-    reset() { this.zoom = 1; this.yaw = -.4; this.pitch = .24; this.stage=0;this.arrange(this.model?.defaultRootId,true);this.select(this.selected) }
+    reset() { this.zoom = 1.25; this.panX=0;this.panY=0; this.yaw = -.4; this.pitch = .24; this.stage=0;this.arrange(this.model?.defaultRootId,true);this.select(this.selected) }
     togglePause() { this.paused = !this.paused; this.dirty = true; return this.paused }
+    zoomAt(value, fromX=this.width/2, fromY=this.height/2, toX=fromX, toY=fromY) {
+      if(![value,fromX,fromY,toX,toY].every(Number.isFinite)||!this.width||!this.height)return
+      const next=clamp(value,.35,10), ratio=next/this.zoom
+      this.panX=clamp(toX-this.width/2-(fromX-this.width/2-this.panX)*ratio,-this.width*next,this.width*next)
+      this.panY=clamp(toY-this.height/2-(fromY-this.height/2-this.panY)*ratio,-this.height*next,this.height*next)
+      this.zoom=next;this.lastInteraction=performance.now();this.dirty=true
+    }
     bind() {
-      const c = this.canvas, xy = e => { const r = c.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top } }
-      c.addEventListener('pointerdown', e => {
-        if (this.drag || e.button !== 0) return
-        const p = xy(e); this.drag = { start: p, last: p, node: this.at(p.x, p.y), moved: false, id: e.pointerId }
-        c.setPointerCapture(e.pointerId); c.style.cursor = 'grabbing'
+      const c=this.canvas, xy=e=>{const r=c.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+      const pair=()=>{const [a,b]=[...this.pointers.values()];return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(8,Math.hypot(a.x-b.x,a.y-b.y))}}
+      c.addEventListener('pointerdown',e=>{
+        if(e.button!==0||this.pointers.size>=2)return
+        const p=xy(e);this.pointers.set(e.pointerId,p);c.setPointerCapture(e.pointerId);c.style.cursor='grabbing'
+        this.lastInteraction=performance.now()
+        if(this.pointers.size===2){this.pinch=pair();this.drag.moved=true;this.hover='';document.getElementById('graphTooltip').hidden=true;return}
+        this.drag={start:p,last:p,node:this.at(p.x,p.y),moved:false,id:e.pointerId}
       })
-      c.addEventListener('pointermove', e => {
-        const p = xy(e)
-        if (this.drag) {
-          if (e.pointerId !== this.drag.id) return
-          const d = this.drag
-          if (Math.hypot(p.x - d.start.x, p.y - d.start.y) > 4) d.moved = true
-          if (d.moved) this.rotate((p.x - d.last.x) * .009, (p.y - d.last.y) * .006)
-          d.last = p; return
+      c.addEventListener('pointermove',e=>{
+        const p=xy(e)
+        if(this.pointers.has(e.pointerId)){
+          this.pointers.set(e.pointerId,p)
+          if(this.pointers.size===2){const next=pair(),prev=this.pinch;this.zoomAt(this.zoom*next.d/prev.d,prev.x,prev.y,next.x,next.y);this.pinch=next;return}
+          const d=this.drag;if(!d||e.pointerId!==d.id)return
+          if(Math.hypot(p.x-d.start.x,p.y-d.start.y)>4)d.moved=true
+          if(d.moved)this.rotate((p.x-d.last.x)*.009,(p.y-d.last.y)*.006)
+          d.last=p;return
         }
-        const n = this.at(p.x, p.y); this.hover = n?.id || ''; c.style.cursor = n ? 'pointer' : 'grab'
-        const tooltip = document.getElementById('graphTooltip')
-        tooltip.hidden = !n
-        if (n) { tooltip.textContent = `${n.label} · ${n.level ? `第 ${n.level} 圈` : '联想中心'} · 点击展开`; tooltip.style.left = clamp(p.x + 12, 4, Math.max(4, this.width - 180)) + 'px'; tooltip.style.top = Math.max(0, p.y - 32) + 'px' }
-        this.dirty = true
+        if(this.pointers.size||e.pointerType==='touch')return
+        const n=this.at(p.x,p.y);this.hover=n?.id||'';c.style.cursor=n?'pointer':'grab'
+        const tooltip=document.getElementById('graphTooltip');tooltip.hidden=!n
+        if(n){tooltip.textContent=n.label+' · 点击查看关联';tooltip.style.left=clamp(p.x+12,4,Math.max(4,this.width-180))+'px';tooltip.style.top=Math.max(0,p.y-32)+'px'}
+        this.dirty=true
       })
-      const end = (e, cancelled = false) => {
-        if (!this.drag || e.pointerId !== this.drag.id) return
-        const d = this.drag; this.drag = null; c.style.cursor = 'grab'
-        if (!cancelled && !d.moved && d.node) this.select(d.node.id)
-        if (c.hasPointerCapture(e.pointerId)) c.releasePointerCapture(e.pointerId)
+      const end=(e,cancelled=false)=>{
+        if(!this.pointers.has(e.pointerId))return
+        const wasPinch=this.pointers.size===2,d=this.drag
+        this.pointers.delete(e.pointerId);this.pinch=null
+        if(this.pointers.size){const [id,p]=this.pointers.entries().next().value;this.drag={id,start:p,last:p,node:null,moved:true}}
+        else{this.drag=null;c.style.cursor='grab';if(!cancelled&&!wasPinch&&d&&!d.moved&&d.node)this.select(d.node.id,true)}
+        if(c.hasPointerCapture(e.pointerId))c.releasePointerCapture(e.pointerId)
       }
-      c.addEventListener('pointerup', e => end(e)); c.addEventListener('pointercancel', e => end(e, true))
-      c.addEventListener('lostpointercapture', () => { this.drag = null; c.style.cursor = 'grab' })
-      c.addEventListener('pointerleave', () => { document.getElementById('graphTooltip').hidden = true; this.hover = ''; this.dirty = true })
-      c.addEventListener('wheel', e => { e.preventDefault(); this.zoom = clamp(this.zoom * Math.exp(-e.deltaY * .001), .6, 2.2); this.dirty = true }, { passive: false })
-      c.addEventListener('keydown', e => {
-        const actions = { ArrowLeft: () => this.rotate(-.16), ArrowRight: () => this.rotate(.16), ArrowUp: () => this.rotate(0, -.12), ArrowDown: () => this.rotate(0, .12), r: () => this.reset(), '+': () => { this.zoom = Math.min(2.2, this.zoom + .1) }, '-': () => { this.zoom = Math.max(.6, this.zoom - .1) } }
-        if (actions[e.key]) { e.preventDefault(); actions[e.key](); this.dirty = true }
+      c.addEventListener('pointerup',e=>end(e));c.addEventListener('pointercancel',e=>end(e,true))
+      c.addEventListener('lostpointercapture',e=>end(e,true))
+      c.addEventListener('pointerleave',()=>{document.getElementById('graphTooltip').hidden=true;this.hover='';this.dirty=true})
+      c.addEventListener('wheel',e=>{e.preventDefault();const p=xy(e);this.zoomAt(this.zoom*Math.exp(-e.deltaY*.001),p.x,p.y)},{passive:false})
+      c.addEventListener('keydown',e=>{
+        const actions={ArrowLeft:()=>this.rotate(-.16),ArrowRight:()=>this.rotate(.16),ArrowUp:()=>this.rotate(0,-.12),ArrowDown:()=>this.rotate(0,.12),r:()=>this.reset(),'+':()=>this.zoomAt(this.zoom*1.2),'-':()=>this.zoomAt(this.zoom/1.2)}
+        if(actions[e.key]){e.preventDefault();actions[e.key]();this.dirty=true}
       })
     }
     sphere(radius, alpha, pulse = false, offset = { x: 0, y: 0, z: 0 }) {
@@ -498,13 +511,6 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       const growthPulse=this.growth?1-growthAge/this.growth.duration:0
       const points = new Map(this.nodes.map(n => [n.id, this.point(n, now)])), byId = new Map(this.nodes.map(n => [n.id, n]))
       const color = level => (sim?['#c5a7ff','#92b9f2','#afa3ee','#82a0d2']:['#c99249', '#d89a73', '#b7a271', '#ae9cbe'])[Math.min(3,level)]
-      const globeRadius = Math.min(w*.39,h*.37)*this.zoom*1.025
-      const atmosphere = ctx.createRadialGradient(w/2-globeRadius*.3,h/2-globeRadius*.4,0,w/2,h/2,globeRadius)
-      atmosphere.addColorStop(0,sim?'#7760b517':'#fff8e624');atmosphere.addColorStop(.65,sim?'#51598608':'#edc28a08');atmosphere.addColorStop(1,sim?'#51598600':'#edd4af0b')
-      ctx.fillStyle=atmosphere;ctx.beginPath();ctx.arc(w/2,h/2,globeRadius,0,TAU);ctx.fill()
-      // Spherical latitude/longitude grids retain front and back segments.
-      const displayDepth=Math.max(1,...this.nodes.map(n=>n.level))
-      for(let level=1;level<=displayDepth;level++)this.sphere(radiusAt(level)+.04,level===displayDepth?.12:.055)
       for (const edge of this.edges) {
         const a = points.get(edge.source), b = points.get(edge.target), na = byId.get(edge.source), nb = byId.get(edge.target)
         const level = Math.max(na.level, nb.level), hovered = edge.source === this.hover || edge.target === this.hover
@@ -559,14 +565,6 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         ctx.fillStyle='#fff1c9';ctx.beginPath();ctx.moveTo(x+dx/len*k,y+dy/len*k);ctx.lineTo(x-dx/len*k-dy/len*k*.6,y-dy/len*k+dx/len*k*.6);ctx.lineTo(x-dx/len*k+dy/len*k*.6,y-dy/len*k-dx/len*k*.6);ctx.closePath();ctx.fill()
       }
       ctx.globalAlpha = 1
-      if (!sim && this.wave && !this.reducedMotion.matches) {
-        const center = this.position(byId.get(this.selected),now)
-        for (let i = 0; i < 2; i++) {
-          const t = (waveAge - i * 240) / (this.wave.duration-600)
-          if (t < 0 || t > 1) continue
-          this.sphere(.065+t*(this.extent+.15),(1-t)*.48,true,center)
-        }
-      }
       const ordered = [...this.nodes].sort((a, b) => points.get(a.id).depth - points.get(b.id).depth)
       for (const n of ordered) {
         const p = points.get(n.id), isCore = n.level === 0, isHover = n.id === this.hover
@@ -618,15 +616,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         ctx.fillStyle = sim ? (core||hover?'#eee4ff':'#aab1d1') : core ? '#9d603c' : hover ? '#975a37' : n.level >= 3 ? '#9a8c7d' : '#876d55'; ctx.textAlign = 'center'; ctx.fillText(text, p.x, y + 2)
         ctx.globalAlpha = 1
       }
-      // Small orientation guide makes the depth rotation visible even on sparse graphs.
-      const origin={x:w-38,y:h-44}
-      for (const [axis,tint] of [[{x:1,y:0,z:0},'#c98967'],[{x:0,y:1,z:0},'#b8a078'],[{x:0,y:0,z:1},'#a49bb7']]) {
-        const v=rotatePoint(axis,this.yaw,this.pitch)
-        ctx.strokeStyle=tint;ctx.lineWidth=1.5;ctx.globalAlpha=v.z<0?.45:.85;ctx.beginPath();ctx.moveTo(origin.x,origin.y);ctx.lineTo(origin.x+v.x*20,origin.y+v.y*20);ctx.stroke()
-        ctx.fillStyle=tint;ctx.beginPath();ctx.arc(origin.x+v.x*20,origin.y+v.y*20,2.4,0,TAU);ctx.fill()
-      }
-      ctx.globalAlpha=1;ctx.font='10px "Microsoft YaHei",sans-serif';ctx.fillStyle='#ae987f';ctx.textAlign='center';ctx.fillText('3D',origin.x,origin.y+32)
-      this.canvas.dataset.rotation = `${this.yaw.toFixed(3)},${this.pitch.toFixed(3)}`
+      this.canvas.dataset.zoom=String(this.zoom);this.canvas.dataset.rotation = `${this.yaw.toFixed(3)},${this.pitch.toFixed(3)}`
       this.canvas.dataset.center = this.selected
       this.canvas.dataset.wave = this.wave ? 'active' : 'idle'
       this.canvas.dataset.layout = 'spherical-3d'
