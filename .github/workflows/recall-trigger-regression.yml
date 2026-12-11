@@ -16,4 +16,4 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r rebuild/requirements.txt
-      - run: python -m unittest -v rebuild.test_ace_dispatch rebuild.test_cognition rebuild.test_cognitive_prompts rebuild.test_ma_observe rebuild.test_layers rebuild.test_feedback_compact
+      - run: python -m unittest -v rebuild.test_ace_dispatch rebuild.test_cognition rebuild.test_cognitive_prompts rebuild.test_ma_observe rebuild.test_layers rebuild.test_feedback_compact rebuild.test_ma_consumption_e2e
