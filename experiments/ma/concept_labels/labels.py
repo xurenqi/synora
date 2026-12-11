@@ -48,6 +48,45 @@ def _named(rows,text,model,known_nodes=()):
             yield replace(x,kind='name',confidence=confidence,weight=x.specificity*confidence,
                           sources=tuple(sorted(set(x.sources)|{source})))
 
+def _known_and_explicit_english(text,known_nodes,evidence):
+    """Reuse existing English run boundaries and typed nodes already observed.
+    An explicit bounded Title Case designation is a tentative name, even before
+    the phrase learner has enough examples. Never create labels from arbitrary
+    capitalization alone. Existing nodes are looked up, not newly indexed.
+    """
+    from english_candidates import runs
+    from seed_candidates import Seed
+    known=set(known_nodes)
+    widths=set()
+    for node in known:
+        try:k,v=json.loads(node[len(PREFIX):])
+        except (ValueError,TypeError):continue
+        if k in {"name","phrase"} and " " in v and v.isascii():widths.add(len(v.split()))
+    for run in runs(text):
+        a=run[0][0]
+        prefix=text[max(0,a-16):a]
+        explicit=bool(re.search(r'(?:代号|项目名(?:称)?|名称|命名为|叫做|叫)\s*[:：]?\s*$',prefix))
+        # Require two or more title/uppercase words, no punctuation or newline.
+        n=0
+        if explicit:
+            for start,end,_ in run:
+                raw=text[start:end]
+                if not raw[:1].isupper():break
+                n+=1
+            if 2<=n<=8:
+                b=run[n-1][1];v=" ".join(w for _,_,w in run[:n])
+                spec=evidence.specificity(v,"name",False)
+                yield Seed(a,b,text[a:b],v,"name",("explicit-name",),.8,spec,.8*spec,-1)
+        for n in widths:
+            if n>len(run):continue
+            for i in range(len(run)-n+1):
+                v=" ".join(w for _,_,w in run[i:i+n])
+                a,b=run[i][0],run[i+n-1][1]
+                for k in ("name","phrase"):
+                    if node_id(k,v) not in known:continue
+                    spec=evidence.specificity(v,k,False)
+                    yield Seed(a,b,text[a:b],v,k,("indexed-label",),.72,spec,.72*spec,-1)
+
 def recognize(text,reference,evidence,cache,model,*,known_nodes=()):
     """Reuse the already tested mixed providers; no new DF, no weight rescaling."""
     from seed_candidates import propose
@@ -58,6 +97,7 @@ def recognize(text,reference,evidence,cache,model,*,known_nodes=()):
         specificity_provider=evidence.specificity)
     rows=normalize_dates(raw,reference,text)
     rows.extend(_named(rows,text,model,known_nodes))
+    rows.extend(_known_and_explicit_english(text,known_nodes,evidence))
     # Group once over the full proposal set, before limiting labels.  Ordinary
     # words keep their previous ID and all source spans. No new IDF here.
     # Reuse same grouping for query; for write metadata use source-local family.
@@ -102,13 +142,17 @@ def observe(snapshot,row,reference,evidence,cache,model,previous=None):
         raise ValueError("source row must exist in the destination snapshot")
     if not isfinite(row["day"]) or abs(row["day"]-reference.timestamp()/86400)>1e-8:
         raise ValueError("original timestamp and source day disagree")
-    tags,errors=recognize(row["text"],reference,evidence,cache,model)
+    if any(r["day"]>row["day"] for r in evidence.rows):
+        raise ValueError("future evidence in pre-write view")
+    prior={} if previous is None else reconcile(snapshot,previous)
+    known={t["node"] for ref,obs in prior.items() if ref!=row["id"] and obs["day"]<=row["day"]
+           for t in obs["tags"] if t["kind"] in {"name","phrase"} and not t["ambiguous"]}
+    tags,errors=recognize(row["text"],reference,evidence,cache,model,known_nodes=known)
     # Occurrence date is a different namespace and is not a textual span.
     date=reference.date().isoformat()
     tags.append(dict(node=node_id("message-date",date),kind="message-date",value=date,
         confidence=1.,specificity=None,weight=None,occurrences=[],sources=["message-metadata"],
         family=-1,members=[],ambiguous=False,evidence=[]))
-    prior={} if previous is None else previous
     sources={ref:obs for ref,obs in prior.items() if ref in current and
         obs["source_digest"]==_digest(current[ref]["text"]) and obs["day"]==current[ref]["day"]}
     sources[row["id"]]=dict(source_digest=_digest(row["text"]),day=row["day"],reference=ts,tags=tags)
@@ -141,8 +185,11 @@ def active_view(snapshot,sources,day):
         usable=[(ref,obs,t) for ref,obs,t in items if not t["ambiguous"]]
         docs={obs["source_digest"] for ref,obs,t in usable}
         last=max((obs["day"] for ref,obs,t in usable),default=day)
-        strength=max((t["confidence"]*2**(-(day-obs["day"])/HALF_LIFE)
-            for ref,obs,t in usable),default=0.)
+        per_doc={}
+        for _,obs,t in usable:
+            h=obs["source_digest"]
+            per_doc[h]=max(per_doc.get(h,0.),t["confidence"]*2**(-(day-obs["day"])/HALF_LIFE))
+        strength=min(1.,sum(per_doc.values()))
         k=items[0][2]["kind"]
         if not usable:status="tentative"
         elif strength<.15:status="dormant"
