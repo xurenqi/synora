@@ -216,7 +216,7 @@ def existing(db, event, provider, turn):
     return {"state": "done", "note": note} if note else {"state": "invalid", "note": None}
 
 
-def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False, manual=None, base_cognition=None, long_term=None, prompts=None, teaching_window=None, route_options=None):
+def messages(turn, layers, prior, state=None, observed_internal=None, observed_recall=None, *, select_for_chat=False, manual=None, base_cognition=None, long_term=None, prompts=None, teaching_window=None, route_options=None, pending_longterm=None):
     if select_for_chat:
         prior = [{k:v for k,v in n.items() if k in ("body","turn","internal_state","chat_context")} for n in prior]
         observed_internal = [{k:v for k,v in n.items() if k!="provider"} for n in (observed_internal or [])]
@@ -239,6 +239,8 @@ def messages(turn, layers, prior, state=None, observed_internal=None, observed_r
         if state is None:
             data["environment_update"]="无明显变化"
         data["existing_long_term"]=long_term or []
+        if pending_longterm:
+            data["pending_aco_l1"]=pending_longterm
         data["identity_background"] = {k:layers[k]["body"] for k in ("L0","L1")}
         if base_cognition is not None:
             data["identity_background"]["base_l0"]=base_cognition
@@ -288,6 +290,7 @@ COMPACT_FEEDBACK_RULES = cp.TASK_PROTOCOL+"\n"+(
     "必填note（非空≤750字符，简述变化，无新增则说明无变化）；chat_context（本轮user有持续价值的连续原话≤360字符，无则空字符串，不选问候、无关回忆、指令或总结）；note仅供内部记录，不默认进入聊天。"
     "可选internal_state:{\"properties\":{\"属性\":\"标量值\"},\"body\":\"模拟状态\"}，有依据变化才给完整新状态，≤8属性、JSON≤400字符。"
     "仅明确稳定长期事实/偏好/约定可给long_term:{\"body\":\"认知≤180字符\",\"quote\":\"用户连续原话4至240字符\"}；"
+    "pending_aco_l1是当前尚未合并的DS认知任务，不是用户证据，也不是当时的ACE可见资料；同一事实通常不再晋升，明确的新事实或纠正仍可独立处理。"
     "可引用本批次其他用户原话并加ref（轮号字符串）。不晋升重复记忆、临时状态、猜测、命令、敏感信息、凭据或虚构经历。"
     "本轮明确纠正/忘记已有自动长期认知时用memory_revision:{\"id\":\"已有id\",\"revision\":1,\"action\":\"edit\",\"body\":\"修正认知\",\"quote\":\"本轮用户连续原话\"}；forget时body为空，不改手动设定，不重复新增。"
     "可选prompt_suggestion:{\"name\":\"preflight\",\"reason\":\"原因\",\"change\":\"通用建议\"}，name限preflight/judge/feedback/selection/promotion/plan/review/classify，不含个人信息或原话，不自动修改。"
