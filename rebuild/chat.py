@@ -338,7 +338,7 @@ class Chat:
             route_options=ace.routes(db,owner) if teaching_window else {}
             skip_refs=feedback.labeled_ace_refs(db,owner,teaching_window) if provider==cp.DEFAULT_PROVIDER and len(teaching_window)==width else set()
             visible_memory=longterm.selected(db,owner)
-            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=visible_memory,prompts=prompts,teaching_window=teaching_window,route_options=route_options)
+            messages=feedback.messages(turn,self.layers._read(db,owner),feedback.perspectives(db,owner),observed,event_data.get("inferred_snapshot"),event_data.get("recall_snapshot"),select_for_chat=self.independent_environment,manual=event_data.get("manual_context_snapshot"),base_cognition=event_data.get("base_cognition_snapshot",DEFAULT_L0),long_term=visible_memory,prompts=prompts,teaching_window=teaching_window,route_options=route_options,pending_longterm=mt.pending_longterm(db,owner) if self.independent_environment else None)
         try:
             messages=cognition.switch_messages(provider,feedback.SLOT,messages,prompts,
                 feedback_selection=self.independent_environment,feedback_teaching=bool(teaching_window),
