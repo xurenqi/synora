@@ -33,6 +33,11 @@ def cues(m,text):
     # bounded constituent cues for multiword compounds (e.g. 喝牛奶).
     raw=text[:MAX_TEXT]
     primary=m.cut(raw)
+    base,rest=features_from_primary(m,primary)
+    return sorted(base+rest)
+
+def features_from_primary(m,primary):
+    """Same production feature selection, reusable without a second cut."""
     def valid(w):
         return w.isalnum() and w not in STOP and (len(w)>1 or m.meaningful(w))
     main=list(dict.fromkeys(w.lower() for w in primary if valid(w.lower())))
@@ -50,7 +55,7 @@ def cues(m,text):
                 break
     base=main[:32]
     rest=[v for v in dict.fromkeys(extra) if v not in base][:min(8,32-len(base))]
-    return sorted(base+rest)
+    return base,rest
 
 def prepare(events,state,query):
     """Return per-text features and a versioned index reuse decision.
