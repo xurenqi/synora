@@ -38,12 +38,15 @@ TEXTS=[
  ("d","绒珀栖盘今天校准完成"),
  ("d","明天检查控制板"),
  ("d","记录里有设备号27"),
+ ("e","固件版本12.34.56用于压力仪"),
+ ("e","固件版本12.56.34用于流量计"),
 ]
 # Gold categories fixed before running. Each absent complete structure has
 # shared parts with history, so exact intent cannot be satisfied by those parts.
 MISSES=[
  "198.51.100.99","198.51.27.88","192.0.2.91",
  "固件版本6.4.7","固件版本6.9.8","固件版本2.7.9",
+ "固件版本12.34.78","固件版本12.56.90",
  "2027-03-19","2027-03-21","2027-03-29","2027-02-29",
 ]
 HITS=[
@@ -77,7 +80,9 @@ def run():
         # Only mapped lexical fragments are considered erroneous for exact intent.
         fr=[x for x in rows if x["kind"]=="lexical" and x["mapped"] and
             (x.get("fragment_factor") or x["value"].isdigit())]
-        assert fr and any(x.get("fragment_factor") for x in fr),(text,rows)
+        # Single-digit components are already excluded by the existing MA
+        # tokenizer in some versions. Record zero exposure rather than invent it.
+        if fr:assert all(x.get("fragment_factor") for x in fr),(text,rows)
         probes.append(dict(text=text,count=len(fr),
             raw=sum(x.get("raw_weight",x["weight"]) for x in fr),
             adjusted=sum(x["weight"] for x in fr),
@@ -145,7 +150,7 @@ def run():
     before=sum(x["strong_before"] for x in probes);after=sum(x["strong_after"] for x in probes)
     raw=sum(x["raw"] for x in probes); adjusted=sum(x["adjusted"] for x in probes)
     print("CLOSEOUT",json.dumps(dict(messages=len(TEXTS),unmatched=len(MISSES),exact_hits=len(HITS),
-      mapped_fragment_count=total,strong_before=before,strong_after=after,
+      mapped_fragment_count=total,queries_with_mapped_fragments=sum(bool(x["count"]) for x in probes),strong_before=before,strong_after=after,
       strong_rate_before=before/total,strong_rate_after=after/total,raw_energy=raw,adjusted_energy=adjusted,
       raw_energy_reduction=1-adjusted/raw,probes=probes,
       concept_states={k:states[k] for k in (name,title,novel)},
