@@ -5,7 +5,7 @@ Candidate bodies are re-resolved through the existing digest/privacy checks.
 """
 import json
 import math
-from . import ma_learning, ma_settings
+from . import ma_learning, ma_settings, ma_advisor
 
 LIMIT=30
 REASONS={"calibrated_candidate","calibrated_rejection","empty_or_excluded","shadow_proposed","no_candidate","empty_history","empty_query","route_ineligible","worker_unavailable"}
@@ -22,6 +22,24 @@ def obj(raw):
 def number(value):
     return round(value,6) if type(value) in (float,int) and math.isfinite(value) else None
 
+def live_candidate(db,owner,turn,item):
+    # Receipts have references and source versions only, never duplicated text.
+    if not isinstance(item,dict) or not ma_learning.safe(turn["prompt"]):
+        return None
+    ref=item.get("ref")
+    if not isinstance(ref,str) or ":" not in ref or len(ref)>80:
+        return None
+    source,role=ref.rsplit(":",1)
+    if role not in ("user","ai") or source==turn["id"]:
+        return None
+    body=ma_advisor._source(db,owner,source,role)
+    if not ma_learning.safe(body) or ma_advisor._digest(body)!=item.get("digest"):
+        return None
+    return {"ref":ref,"role":role,"quote":body[:360],
+            "score":number(item.get("score")),"gain":number(item.get("gain")),
+            "similarity":number(item.get("similarity")),
+            "origin":item.get("origin") if item.get("origin") in ("recent","archive") else None}
+
 def view(chat,owner,request=None):
     with chat.store.transaction(write=False) as db:
         where=" AND t.id=?" if request is not None else ""
@@ -35,16 +53,25 @@ def view(chat,owner,request=None):
         turnids=[t["id"] for t in turns];events=[t["event"] for t in turns]
         byevent={t["event"]:t["id"] for t in turns}
         marks=",".join("?" for _ in turns)
-        proposals={};selections={}
+        proposals={};selections={};direct={};secondary={};secondary_context={}
         for e in db.execute("""SELECT topic,payload,created FROM events WHERE actor=? AND seq>=?
             AND ((topic='rebuild.ma.shadow' AND json_extract(payload,'$.turn') IN ("""+marks+"""))
-              OR (topic='rebuild.ma.selection' AND json_extract(payload,'$.chat_event') IN ("""+marks+""")))
+              OR (topic IN ('rebuild.ma.selection','rebuild.ma.direct_projection','rebuild.ma.secondary','rebuild.ma.secondary_context') AND json_extract(payload,'$.chat_event') IN ("""+marks+""")))
             ORDER BY seq""",(owner,min(events),*turnids,*events)):
             p=obj(e["payload"])
             if e["topic"]=="rebuild.ma.shadow":
                 proposals[p["turn"]]=p
-            else:
+            elif e["topic"]=="rebuild.ma.selection":
                 selections[byevent[p["chat_event"]]]=(p,e["created"])
+            elif e["topic"]=="rebuild.ma.direct_projection":
+                direct[byevent[p["chat_event"]]]=(p,e["created"])
+            elif e["topic"]=="rebuild.ma.secondary":
+                rows=secondary.setdefault(byevent[p["chat_event"]],[])
+                if len(rows)<3:rows.append(p)
+            elif e["topic"]=="rebuild.ma.secondary_context":
+                refs=p.get("refs")
+                if isinstance(refs,list):
+                    secondary_context[byevent[p["chat_event"]]]={x for x in refs[:9] if isinstance(x,str)}
         # No model text or provider reasoning read. Only completion status.
         calls={}
         for r in db.execute("SELECT event_seq,provider,slot,status,created FROM model_calls WHERE event_seq IN ("+marks+") AND slot IN ('rebuild-chat','rebuild-chat-final','rebuild-cognition-preflight','rebuild-cognition-judge')",events):
@@ -93,6 +120,40 @@ def view(chat,owner,request=None):
                         "projected":status=="projected" and selected.get("ref")==ref})
                 # Historical receipts may establish a projection without recording previews.
                 record["offered_count"]=len(offered) if isinstance(offered,list) else None
+            # Direct context and the secondary lane have independent receipt
+            # semantics. Do not compare their scores or infer missing history.
+            d,at=direct.get(t["id"],({},None))
+            if at is not None:
+                candidate=live_candidate(db,owner,t,d)
+                record["direct_projection"]={"method":d.get("method") if d.get("method") in ("literal","semantic") else None,
+                    "route":d.get("route") if d.get("route") in ("A","C") else None,
+                    "candidate":candidate}
+                if candidate:
+                    for c in record["candidates"]:
+                        if c["ref"]==candidate["ref"]:c["projected"]=True
+                if record["selection"]!="projected":
+                    record["selection"]="projected"
+                    matching=[r for r in calls.get(t["event"],[]) if r["provider"]==t["provider"] and r["slot"] in ("rebuild-chat","rebuild-chat-final") and r["created"]>=at]
+                    record["generation"]="completed" if any(r["status"]=="done" for r in matching) else ("not_confirmed" if matching else "not_recorded")
+            record["secondary"]=[]
+            submitted=secondary_context.get(t["id"],set())
+            for attempt in secondary.get(t["id"],[]):
+                raw=attempt.get("candidates")
+                raw=raw[:3] if isinstance(raw,list) else []
+                returned=attempt.get("returned_refs")
+                returned={x for x in returned[:3] if isinstance(x,str)} if isinstance(returned,list) else set()
+                row={"status":attempt.get("status") if attempt.get("status") in ("candidates","no_candidate","unavailable") else "unknown",
+                     "candidate_count":len(raw),"returned_count":len(returned),"candidates":[]}
+                if type(attempt.get("statement_pool")) is int and 0<=attempt["statement_pool"]<=10000:
+                    row["statement_pool"]=attempt["statement_pool"]
+                for item in raw:
+                    c=live_candidate(db,owner,t,item)
+                    if c:
+                        c["returned"]=c["ref"] in returned
+                        c["context_retained"]=c["returned"] and c["ref"] in submitted
+                        row["candidates"].append(c)
+                record["secondary"].append(row)
+            record["recorded"]=record["recorded"] or at is not None or bool(record["secondary"])
             out.append(record)
         counts={"turns":len(out),"attempted":sum(r["recorded"] for r in out),
                 "with_candidates":sum(r["candidate_count"]>0 for r in out),
