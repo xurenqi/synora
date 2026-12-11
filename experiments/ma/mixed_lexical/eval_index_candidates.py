@@ -46,9 +46,9 @@ CASES=[
  ("negative","不是时间，电压3.25V",["3.25"]),
  ("negative","Amber, Signal Atlas不是完整名称",[]),
 ]
-def report():
+def report(history=HISTORY,cases=CASES,reference=REFERENCE,aliases=(("go","golang"),),label="development"):
     os.environ["SYNORA_MA_TOKENIZER"]="lexical"
-    rows=[dict(id=str(i),text=t,parent="",day=100+i/100) for i,t in enumerate(HISTORY)]
+    rows=[dict(id=str(i),text=t,parent="",day=100+i/100) for i,t in enumerate(history)]
     t0=time.perf_counter()
     state=ma_persistent.invoke("sync",None,events=rows)["state"]
     bm25=OkapiBM25([r["id"] for r in rows],[r["text"] for r in rows])
@@ -58,11 +58,11 @@ def report():
     assert evidence.ma_df and bm25.df
     frozen=ma_persistent.encode(state); frozen_bm=dict(bm25.df)
     out=[];errors=Counter(); baseline_ms=[]; mixed_ms=[]
-    for name,query,gold in CASES:
+    for name,query,gold in cases:
         t0=time.perf_counter()
         old=set(la.cues(model,query)); baseline_ms.append(1000*(time.perf_counter()-t0))
         t0=time.perf_counter()
-        candidates,err=from_index(query,REFERENCE,evidence,cache,aliases=[("go","golang")],limit=32,model=model)
+        candidates,err=from_index(query,reference,evidence,cache,aliases=aliases,limit=32,model=model)
         mixed_ms.append(1000*(time.perf_counter()-t0));errors.update(err.keys())
         new={r["value"] for r in candidates}
         for r in candidates:
@@ -73,7 +73,7 @@ def report():
             new_found=sorted(set(gold)&new),old_count=len(old),new_count=len(new),
             top=[dict(value=r["value"],kind=r["kind"],weight=r["weight"],family=r["family"],df=r["df"],df_source=r["df_source"]) for r in candidates[:6]]))
         if name=="negative" and not gold:
-            if "非法日期" in query:assert "2027-02-29" not in {r["value"] for r in candidates if r["kind"]=="date"}
+            if "非法日期" in query:assert not any(r["kind"] in {"date","datetime","date-range"} and "2027-02" in r["raw"] for r in candidates)
             if "Amber," in query:assert "amber signal atlas" not in new
         if "Go和Golang" in query:
             selected=[r for r in candidates if r["value"] in {"go","golang"}]
@@ -83,9 +83,12 @@ def report():
     def metrics(key):
         hits=sum(len(r[key]) for r in out)
         return dict(hits=hits,total=total,recall=hits/total,all_cases=sum(set(r[key])==set(r["gold"]) for r in out if r["gold"]),positive_cases=sum(bool(r["gold"]) for r in out))
-    print("REPORT",json.dumps(dict(cases=len(out),ma_df_terms=len(evidence.ma_df),bm25_df_terms=len(bm25.df),init_ms=init_ms,
+    print("REPORT",json.dumps(dict(label=label,cases=len(out),ma_df_terms=len(evidence.ma_df),bm25_df_terms=len(bm25.df),init_ms=init_ms,
         baseline=metrics("old_found"),mixed=metrics("new_found"),baseline_p50_ms=statistics.median(baseline_ms),mixed_p50_ms=statistics.median(mixed_ms),
         mixed_warm_p50_ms=statistics.median(mixed_ms[1:]),phrase_builds=cache.builds,errors=dict(errors),rows=out),ensure_ascii=False))
+    return evidence,model,cache
+
+def jio_test():
     # Explicit Jio verification with the actual dependency; no fallback credit.
     import jionlp as jio
     base=[2028,1,1,0,15,0]
@@ -96,4 +99,69 @@ def report():
         ok=any(want in json.dumps(x.get("detail",{}),ensure_ascii=False) and text[x["offset"][0]:x["offset"][1]]==x["text"] for x in xs)
         result.append(dict(text=text,expected=want,ok=ok,details=xs))
     print("JIO",json.dumps(dict(version=jio.__version__,results=result),ensure_ascii=False))
-if __name__=="__main__":report()
+HISTORY2=[
+ "昨天验收合同审批流程","合同审批流程更新","合同审批需要复核","今天修理显微镜",
+ "项目Quiet Vector Harbor发布测试版","我喜欢Quiet Vector Harbor的界面","使用Quiet Vector Harbor检查性能","我们研究Quiet Vector Harbor接口","Quiet Vector Harbor准备发布",
+ "Rust版本2.7需要验证","JS脚本可使用JavaScript运行","网关198.51.100.14正常",
+ "同事提出沐绒磁舱的设计","沐绒磁舱有陶瓷外壳","安装沐绒磁舱的转轴","今天沐绒磁舱开始校准",
+ "系统明天维护","明天会议开始","系统明天检查","明天系统升级","系统正常","显微镜与陶艺工具分别存放",
+ "电流记录在检测日志","备用电源有独立开关","测量电压与电流",
+]
+REF2=datetime(2026,12,31,23,50,tzinfo=timezone(timedelta(hours=8)))
+CASES2=[
+ ("date","校准日期是2032年2月29日",["2032-02-29"]),
+ ("date","发布日2027/01/08",["2027-01-08"]),
+ ("relative","明天会议开始几点",["2027-01-01","明天"]),
+ ("relative","昨天合同审批记录",["2026-12-30","合同"]),
+ ("relative","下周二开会",["2027-01-05"]),
+ ("relative","tomorrow检查备用电源",["2027-01-01","电源"]),
+ ("version","Rust版本2.7有哪些变化",["rust","2.7"]),
+ ("number","测得电流2.7A是否正常",["电流","2.7"]),
+ ("ip","连接网关198.51.100.14",["网关","198.51.100.14"]),
+ ("symbols","我想用F#和C++",["f#","c++"]),
+ ("phrase","Quiet   Vector Harbor的接口",["quiet vector harbor","接口"]),
+ ("phrase","Quiet\tVector\u00a0Harbor性能",["quiet vector harbor","性能"]),
+ ("mixed","用Node.js检查显微镜",["node.js","显微镜"]),
+ ("unknown","沐绒磁舱的转轴在哪",["沐绒磁舱","转轴"]),
+ ("unknown","新项目Qevrion在哪里",["qevrion"]),
+ ("unknown","第一次见到雾铃栖舷器",["雾铃栖舷器"]),
+ ("multi","合同审批与备用电源分别如何",["合同","电源"]),
+ ("multi","JS和JavaScript用于脚本",["js","javascript","脚本"]),
+ ("long"," ".join("routine"+str(i) for i in range(90))+" 沐绒磁舱 F#",["沐绒磁舱","f#"]),
+ ("long",("系统维护。"*460)+" 发布2027-01-08 Quiet Vector Harbor",["2027-01-08","quiet vector harbor"]),
+ ("negative","检查非法日期2027-02-29",[]),
+ ("negative","Quiet, Vector Harbor并非完整名字",[]),
+]
+def typed_report(evidence,model,cache):
+    tests=[
+        ("Rust版本2.7有哪些变化","2.7","version"),
+        ("测得电流2.7A是否正常","2.7","number"),
+        ("连接网关198.51.100.14","198.51.100.14","ip"),
+        ("软件版本v5.2.1发布","5.2.1","version"),
+        ("温度3.75度","3.75","number"),
+        ("显示电压3.12V正常","3.12","number"),
+    ]
+    results=[]
+    for text,value,want in tests:
+        rows,errors=from_index(text,REF2,evidence,cache,model=model)
+        options=[r for r in rows if r["value"]==value and r["kind"] in {"number","version","ip","date"}]
+        best=max(options,key=lambda r:r["weight"],default=None)
+        results.append(dict(text=text,want=want,got=best["kind"] if best else None,
+            alternatives=[(r["kind"],r["weight"]) for r in options]))
+    aliases,_=from_index("JS和JavaScript用于脚本",REF2,evidence,cache,aliases=[("js","javascript")],model=model)
+    pair=[r for r in aliases if r["value"] in {"js","javascript"}]
+    assert len(pair)==2 and len({r["family"] for r in pair})==1
+    repeat,_=from_index("Rust版本2.7，Rust版本2.7",REF2,evidence,cache,model=model)
+    assert len(next(r for r in repeat if r["value"]=="rust")["occurrences"])==2
+    negatives=["检查非法日期2027-02-29","检查非法日期2027年13月1日","检查错误时刻25:99"]
+    neg=[]
+    for text in negatives:
+        rows,_=from_index(text,REF2,evidence,cache,model=model)
+        bad=[r["raw"] for r in rows if r["kind"] in {"date","time","datetime","date-range"}]
+        neg.append(dict(text=text,false_dates=bad))
+    print("TYPED",json.dumps(dict(accuracy=sum(r["want"]==r["got"] for r in results),total=len(results),results=results,invalid=neg,alias_and_repeat_pass=True),ensure_ascii=False))
+if __name__=="__main__":
+    report()
+    evidence,model,cache=report(HISTORY2,CASES2,REF2,aliases=(("js","javascript"),),label="new_holdout")
+    typed_report(evidence,model,cache)
+    jio_test()
