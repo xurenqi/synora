@@ -25,6 +25,44 @@ class ConvergenceTests(unittest.TestCase):
         self.assertEqual(chosen[0]["url"],rows[0]["url"])
         self.assertGreaterEqual(len({web._url(x["url"]).hostname for x in chosen}),3)
 
+    def test_promotion_filter_preserves_facts_and_sources(self):
+        ad={"title":"【广告】限时折扣","url":"https://example.org/ad","excerpt":"立即购买。"}
+        article={"title":"英伟达发布新产品及售价","url":"https://example.org/news","excerpt":"新品于12月发布。立即购买，享受优惠。售价299美元。","published_or_updated":"2026-12-01"}
+        report={"title":"广告行业调查与赞助政策","url":"https://example.org/report","excerpt":"调查发现广告支出增加。"}
+        english={"title":"New product launch","url":"https://example.org/english","excerpt":"The device costs $299. Buy now and save. It ships on Friday."}
+        rows=[ad,article,report,english,dict(item(5),is_sponsored=True)]
+        result,n=sc.rank("产品 发布",rows,web._url)
+        self.assertEqual(n,3)
+        out={x["url"]:x for x in result}
+        self.assertEqual(out[article["url"]]["excerpt"],"新品于12月发布。 售价299美元。")
+        self.assertEqual(out[article["url"]]["published_or_updated"],"2026-12-01")
+        self.assertEqual(out[report["url"]]["excerpt"],report["excerpt"])
+        self.assertEqual(out[english["url"]]["excerpt"],"The device costs $299. It ships on Friday.")
+        self.assertEqual(article["excerpt"],"新品于12月发布。立即购买，享受优惠。售价299美元。")
+
+    def test_public_search_ad_filter_before_result_cap(self):
+        ads=[{"title":"Sponsored: sale","url":"https://example.org/ad"+str(i),"excerpt":"Buy now."} for i in range(4)]
+        facts=[item(i) for i in range(4,8)]
+        with patch.object(web,"_searxng",return_value=ads+facts):
+            result=web.search({"query":"product","source":"auto"},port=8888)
+        self.assertEqual(len(result["results"]),4)
+        self.assertTrue(all(x["url"] in {f["url"] for f in facts} for x in result["results"]))
+        with patch.object(web,"_searxng",return_value=ads):
+            result=web.search({"query":"product","source":"auto"},port=8888)
+        self.assertEqual(result["status"],"no_results")
+        self.assertEqual(result["results"],[])
+
+    def test_article_and_direct_read_ad_filter(self):
+        from rebuild import direct_web
+        body="The new device launches in December. "*4
+        raw=("<main><p>"+body+"</p><p>Buy now and save!</p><p>It costs $299.</p></main>").encode()
+        text=sc.extract(raw)
+        self.assertIn("It costs $299.",text)
+        self.assertNotIn("Buy now",text)
+        result=direct_web._result("https://example.org/news",direct_web.BROWSER,"新品今日发布。立即购买。价格299元。")
+        self.assertEqual(result["results"][0]["article_excerpt"],"新品今日发布。 价格299元。")
+        self.assertEqual(direct_web._result("https://example.org/ad",direct_web.BROWSER,"立即购买。")["status"],"unavailable")
+
     def test_gate_cross_instance_cooldown(self):
         with tempfile.TemporaryDirectory() as d:
             a,b=sc.Gate(d),sc.Gate(d)
