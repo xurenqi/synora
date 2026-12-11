@@ -312,6 +312,56 @@ class CognitionTests(unittest.TestCase):
                 if enabled:
                     self.assertEqual(calls[0]["query"],"2026年APEC会议 时间 地点 主题")
 
+    def test_repeated_tool_array_validation(self):
+        weather={"web_lookup":{"allow":True,"query":"广州","source":"weather"}}
+        news={"web_lookup":{"allow":True,"query":"英伟达近期新品","source":"auto"}}
+        p=cognition.preflight_packet(cognition.preflight_object(json.dumps({"lookups":[weather,news]})))
+        self.assertEqual([x["args"]["source"] for x in p["lookups"]],["weather","auto"])
+        self.assertFalse(p.get("lookup_unavailable"))
+        p=cognition.preflight_packet({"lookups":[weather,weather,news]})
+        self.assertEqual(len(p["lookups"]),2)
+        p=cognition.preflight_packet({"lookups":[weather,news,weather,news]})
+        self.assertTrue(p["lookup_unavailable"])
+        self.assertEqual(p["lookups"],[])
+        p=cognition.preflight_packet({"lookups":[weather,{"web_lookup":{"allow":False,"query":"test"}}]})
+        self.assertTrue(p["lookup_unavailable"])
+        self.assertEqual(len(p["lookups"]),1)
+        self.assertIsNone(cognition.preflight_packet({"lookups":[weather],"web_lookup":news["web_lookup"]}))
+        self.assertIsNone(cognition.preflight_object('{"lookups":[{"web_lookup":{"allow":true,"allow":false,"query":"test"}}]}'))
+
+    def test_repeated_public_tool_direct_and_planner(self):
+        weather={"web_lookup":{"allow":True,"query":"广州","source":"weather"}}
+        news={"web_lookup":{"allow":True,"query":"英伟达近期新品","source":"auto"}}
+        for fallback in (False,True):
+            for enabled in (False,True):
+                with self.subTest(fallback=fallback,enabled=enabled),tempfile.TemporaryDirectory() as root:
+                    ds=Sequence("DeepSeek","已收到。")
+                    selection=json.dumps({"lookups":[weather,news]})
+                    q=Sequence("Qwen",*([json.dumps({"context":"","need":"分别查广州天气及英伟达近期新品"}),selection] if fallback else [selection]))
+                    calls=[]
+                    import asyncio
+                    ready=asyncio.Event()
+                    async def search(args):
+                        calls.append((args["source"],args["query"]))
+                        if len(calls)==2:ready.set()
+                        await asyncio.wait_for(ready.wait(),1)
+                        return {"source":args["source"],"status":"selected","results":[{"title":args["query"],"url":"https://example.com","excerpt":"公开测试资料"}]}
+                    chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=False,
+                              cognitive_tools={"public_web_search":("公开查询",search)})
+                    ace.save_settings(chat.store,"owner","manual","B",False)
+                    sid=chat.create("owner")
+                    result=chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","明天广州会下雨吗？最近英伟达发布了什么新产品？",web_allowed=enabled)
+                    self.assertEqual(result["answer"],"已收到。")
+                    self.assertEqual(len(ds.requests),1)
+                    self.assertEqual(len(q.requests),2 if fallback else 1)
+                    self.assertEqual(sorted(calls),[("auto","英伟达近期新品"),("weather","广州")] if enabled else [])
+                    data=json.loads(cognitive_evidence(ds.requests[0]).split("\n",1)[1])
+                    if enabled:
+                        self.assertEqual(data["lookup"]["source"],"weather")
+                        self.assertEqual(data["additional_lookups"][0]["result"]["source"],"auto")
+                    else:
+                        self.assertEqual(data["lookup"],cognition.FAIL)
+
     def test_multi_tool_budget_and_denied_arguments(self):
         web={"allow":True,"query":"公开公告","source":"auto","read_article":False}
         history={"query":"红茶","order":"oldest","role":"user"}
