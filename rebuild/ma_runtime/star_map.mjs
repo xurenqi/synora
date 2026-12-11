@@ -182,6 +182,115 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       omitted: graph.byId.size - result.length, counts,maxDepth,fanout,maxNodes }
   }
 
+
+  // Bounded visual simulation only. The graph's original weights are never
+  // changed, and simulated activation is never recorded as MA evidence.
+  const STEP=.02, QUEUE_LIMIT=768, FANOUT=3
+  class PulseField {
+    constructor(nodes=[],edges=[],rng=Math.random) {
+      this.rng=rng;this.time=0;this.carry=0;this.nextSeed=0;this.queue=[];this.global=0
+      this.nodes=[];this.ids=new Map();this.groups=new Map()
+      for(const n of nodes.slice(0,600)){
+        const id=String(n.id);if(this.ids.has(id))continue
+        const group=String(n.group_id??n.branch??id)
+        const v={id,group,energy:0,light:0,after:0,fatigue:0,ready:0,links:new Map()}
+        this.ids.set(id,this.nodes.length);this.nodes.push(v)
+        if(!this.groups.has(group))this.groups.set(group,{size:0,pressure:0,fired:0})
+        this.groups.get(group).size++
+      }
+      const link=(from,to,w)=>{
+        const i=this.ids.get(String(from)),j=this.ids.get(String(to))
+        if(i===undefined||j===undefined||i===j||!Number.isFinite(w)||w<=0)return
+        const row=this.nodes[i].links;row.set(j,Math.max(row.get(j)||0,clamp(w,0,1)))
+      }
+      for(const e of edges.slice(0,2400)){
+        if(e.directed===true)link(e.source,e.target,e.weight)
+        else{link(e.source,e.target,e.weight);link(e.target,e.source,e.weight)}
+      }
+      for(const n of this.nodes)n.links=[...n.links].sort((a,b)=>b[1]-a[1]).slice(0,8)
+      this.fired=0;this.sent=0;this.dropped=0;this.peakQueue=0
+    }
+    inject(id,amount){
+      const n=this.nodes[this.ids.get(String(id))]
+      if(n&&Number.isFinite(amount)&&amount>0)n.energy=clamp(n.energy+amount,0,1)
+    }
+    brightness(id){return this.nodes[this.ids.get(String(id))]?.light||0}
+    seed(){
+      const size=this.nodes.length;if(!size)return
+      const count=Math.min(size,Math.max(1,Math.min(3,Math.ceil(size/80))))
+      const chosen=new Set()
+      for(let k=0;k<count;k++){
+        let i=Math.floor(clamp(number(this.rng()),0,.999999)*size)
+        while(chosen.has(i))i=(i+1)%size
+        chosen.add(i);this.inject(this.nodes[i].id,.65+.28*clamp(number(this.rng()),0,1))
+      }
+      this.nextSeed=this.time+.55+1.0*clamp(number(this.rng()),0,1)
+    }
+    advance(seconds,randomInput=true){
+      // Clamp wall-clock catch-up; no replay after a hidden tab or stall.
+      if(!Number.isFinite(seconds)||seconds<=0)return
+      this.carry+=Math.min(seconds,.12)
+      while(this.carry+1e-10>=STEP){this.carry=Math.max(0,this.carry-STEP);this.step(randomInput)}
+    }
+    step(randomInput){
+      this.time+=STEP
+      const size=this.nodes.length;if(!size)return
+      const decay=Math.pow(2,-STEP/2),recover=Math.exp(-STEP/1.8)
+      for(const n of this.nodes){n.energy*=decay;n.after*=Math.pow(2,-STEP/1.6);n.fatigue*=recover}
+      this.global*=Math.exp(-STEP/.8)
+      for(const g of this.groups.values()){g.pressure*=recover;g.fired=0}
+      const pending=[]
+      for(const p of this.queue){
+        if(p.at<=this.time+1e-9)this.nodes[p.to].energy=Math.min(1,this.nodes[p.to].energy+p.energy)
+        else pending.push(p)
+      }
+      this.queue=pending
+      if(randomInput&&this.time>=this.nextSeed)this.seed()
+      const eligible=[]
+      for(let i=0;i<size;i++){
+        const n=this.nodes[i],g=this.groups.get(n.group)
+        // Competing groups raise the threshold; activity in a node's own
+        // group is not treated as a negative semantic relation.
+        const other=Math.max(0,this.global-g.pressure*g.size/size)
+        const threshold=.25+n.fatigue+.35*this.global+.22*other
+        if(n.energy>=threshold&&n.ready<=this.time)eligible.push([i,n.energy-threshold])
+      }
+      eligible.sort((a,b)=>b[1]-a[1]||a[0]-b[0])
+      const cap=Math.max(1,Math.ceil(size*.045))
+      let fires=0
+      for(const [i] of eligible.slice(0,cap)){
+        const n=this.nodes[i],g=this.groups.get(n.group),release=n.energy
+        n.energy=0;n.ready=this.time+.25;n.after=Math.min(1,n.after+.55+.45*release)
+        n.fatigue=Math.min(.48,n.fatigue+.12);g.fired++;fires++;this.fired++
+        // Only positive finite weights. Total outgoing energy <= .78*release.
+        // A dominant link gets a larger share; weak edges incur extra loss.
+        const links=n.links.filter(([j,w])=>w>=.16&&this.nodes[j].ready<=this.time)
+        const selected=links.slice(0,FANOUT),total=selected.reduce((a,e)=>a+e[1],0)
+        for(const [j,w] of selected){
+          const energy=.78*release*w/total*(.35+.65*w)
+          if(energy<.025)continue
+          if(this.queue.length>=QUEUE_LIMIT){this.dropped++;continue}
+          const delay=(.08+.62*(1-w))*(.85+.30*clamp(number(this.rng()),0,1))
+          this.queue.push({to:j,energy,at:this.time+clamp(delay,.08,.7)});this.sent++
+        }
+      }
+      this.peakQueue=Math.max(this.peakQueue,this.queue.length)
+      this.global=Math.min(1,this.global+fires/Math.max(1,size*.12)*.18)
+      for(const g of this.groups.values())g.pressure=Math.min(1,g.pressure+g.fired/Math.max(1,g.size*.2)*.16)
+      // Smooth visual envelope separate from energy/reset. A budget limits
+      // sustained dense input, without changing the underlying graph weights.
+      const targets=this.nodes.map(n=>clamp(Math.max(n.after,n.energy*.75)*(1-.38*this.global),0,1))
+      const budget=Math.max(.8,size*.24),sum=targets.reduce((a,b)=>a+b,0),scale=Math.min(1,budget/Math.max(.0001,sum))
+      for(let i=0;i<size;i++){
+        const n=this.nodes[i],target=targets[i]*scale,tau=target>n.light?.23:.75
+        n.light=clamp(n.light+(target-n.light)*(1-Math.exp(-STEP/tau)),0,1)
+      }
+      const lightSum=this.nodes.reduce((a,n)=>a+n.light,0)
+      if(lightSum>budget){const f=budget/lightSum;for(const n of this.nodes)n.light*=f}
+    }
+    stats(){return {nodes:this.nodes.length,fired:this.fired,sent:this.sent,dropped:this.dropped,queued:this.queue.length,peakQueue:this.peakQueue,energy:this.nodes.reduce((a,n)=>a+n.energy,0),light:this.nodes.reduce((a,n)=>a+n.light,0),global:this.global}}
+  }
+
   class View {
     constructor(canvas, onSelect) {
       this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.onSelect = onSelect
@@ -191,19 +300,22 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       this.paused = this.reducedMotion.matches; this.dirty = true; this.lastFrame = 0; this.wave = null
       this.layoutAt = 0; this.signature = ''; this.visible = true; this.drag = null
       this.context='';this.stage=0;this.lowPower=false;this.trace=[];this.growth=null;this.lastChange=null;this.extent=1;this.fromExtent=1
-      this.labelHits = []
+      this.labelHits = [];this.simulated=false;this.field=null;this.simWall=0
       if (typeof ResizeObserver==='function') { this.resizeObserver = new ResizeObserver(() => this.resize()); this.resizeObserver.observe(canvas.parentElement) }
       else window.addEventListener('resize',()=>this.resize())
       if (typeof IntersectionObserver==='function') { this.observer = new IntersectionObserver(rows => { this.visible = !!rows[0]?.isIntersecting; this.dirty = true }); this.observer.observe(canvas) }
-      const motionChange = () => { if (this.reducedMotion.matches) this.paused=true; this.dirty=true; this.onSelect?.(this.nodes.find(n=>n.id===this.selected)||null) }
+      const motionChange = () => { if (this.reducedMotion.matches) {this.paused=true;this.setSimulation(false)}; this.dirty=true; this.onSelect?.(this.nodes.find(n=>n.id===this.selected)||null) }
       if(this.reducedMotion.addEventListener)this.reducedMotion.addEventListener('change',motionChange)
       else if(this.reducedMotion.addListener)this.reducedMotion.addListener(motionChange)
       this.resize(); this.bind()
       const tick = now => {
         const dt = Math.min(50, now - (this.lastFrame || now))
+        const active=this.simulated&&!this.reducedMotion.matches&&this.visible&&!document.hidden&&this.width&&this.height
+        if(!active)this.simWall=0
         if (this.visible && this.width && this.height && !document.hidden &&
-            (this.dirty || (!this.lowPower && (!this.paused || this.wave || this.growth || this.trace.length || (!this.reducedMotion.matches && this.nodes.length))) || now - this.layoutAt < 600) &&
-            (this.dirty || now - this.lastFrame >= 1000/30)) {
+            (this.dirty || active || (!this.lowPower && (!this.paused || this.wave || this.growth || this.trace.length || (!this.reducedMotion.matches && this.nodes.length))) || now - this.layoutAt < 600) &&
+            (this.dirty || now - this.lastFrame >= 1000/(this.lowPower?20:30))) {
+          if(active&&this.field){this.field.advance(this.simWall?Math.min(.12,(now-this.simWall)/1000):0);this.simWall=now}
           if (!this.lowPower && !this.paused && !this.drag && now - (this.lastInteraction || 0) > 1600) this.yaw += dt * .00009
           this.draw(now); this.dirty = false; this.lastFrame = now
         }
@@ -242,6 +354,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       })
       this.fromExtent=this.extent;this.extent=Math.max(1,...this.nodes.map(n=>n.radius+.07));if(!animate||this.reducedMotion.matches)this.fromExtent=this.extent
       this.edges = this.model.edges; this.layoutAt = now; this.dirty = true
+      if(this.simulated)this.rebuildPulseField()
       this.hover='';this.labelHits=[];document.getElementById('graphTooltip').hidden=true
       this.canvas.setAttribute('aria-label', `三维星光差序联想图，当前中心 ${this.nodes.find(n => n.id === this.selected)?.label || '暂无'}。拖动观察前后球层，滚轮缩放，方向键旋转，点击星光或词语向三维空间扩散。`)
     }
@@ -273,6 +386,17 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       this.wave = null
       this.lastInteraction = performance.now(); this.dirty = true
       this.onSelect?.(this.nodes.find(n => n.id === this.selected) || null)
+    }
+    rebuildPulseField(){
+      const ids=new Set(this.nodes.map(n=>n.id))
+      this.field=new PulseField(this.nodes,this.rawEdges.filter(e=>ids.has(String(e.source))&&ids.has(String(e.target))))
+      this.simWall=0
+    }
+    setSimulation(on){
+      this.simulated=!!on&&!this.reducedMotion.matches
+      if(this.simulated)this.rebuildPulseField();else this.field=null
+      this.simWall=0;this.canvas.dataset.simulation=this.simulated?'active':'off';this.dirty=true
+      return this.simulated
     }
     setLowPower(on) {this.lowPower=!!on;this.resize();this.dirty=true}
     // An explicit, directed activation trace supplied by the caller. No synthesized path.
@@ -346,8 +470,9 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       ctx.globalAlpha = 1
     }
     draw(now) {
-      const ctx = this.ctx, w = this.width, h = this.height
+      const ctx = this.ctx, w = this.width, h = this.height, sim=this.simulated&&this.field
       ctx.clearRect(0, 0, w, h)
+      if(sim){ctx.fillStyle='#101525';ctx.fillRect(0,0,w,h)}
       this.labelHits = []
       this.canvas.dataset.nodeCount=String(this.nodes.length);this.canvas.dataset.edgeCount=String(this.edges.length)
       this.canvas.dataset.nodeStyle='soft-starlight';this.canvas.dataset.twinkle=this.reducedMotion.matches?'reduced':'gentle'
@@ -358,10 +483,10 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       if(this.growth&&growthAge>this.growth.duration)this.growth=null
       const growthPulse=this.growth?1-growthAge/this.growth.duration:0
       const points = new Map(this.nodes.map(n => [n.id, this.point(n, now)])), byId = new Map(this.nodes.map(n => [n.id, n]))
-      const color = level => ['#c99249', '#d89a73', '#b7a271', '#ae9cbe'][Math.min(3,level)]
+      const color = level => (sim?['#c5a7ff','#92b9f2','#afa3ee','#82a0d2']:['#c99249', '#d89a73', '#b7a271', '#ae9cbe'])[Math.min(3,level)]
       const globeRadius = Math.min(w*.39,h*.37)*this.zoom*1.025
       const atmosphere = ctx.createRadialGradient(w/2-globeRadius*.3,h/2-globeRadius*.4,0,w/2,h/2,globeRadius)
-      atmosphere.addColorStop(0,'#fff8e624');atmosphere.addColorStop(.65,'#edc28a08');atmosphere.addColorStop(1,'#edd4af0b')
+      atmosphere.addColorStop(0,sim?'#7760b517':'#fff8e624');atmosphere.addColorStop(.65,sim?'#51598608':'#edc28a08');atmosphere.addColorStop(1,sim?'#51598600':'#edd4af0b')
       ctx.fillStyle=atmosphere;ctx.beginPath();ctx.arc(w/2,h/2,globeRadius,0,TAU);ctx.fill()
       // Spherical latitude/longitude grids retain front and back segments.
       const displayDepth=Math.max(1,...this.nodes.map(n=>n.level))
@@ -373,7 +498,8 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         const edgeDepth = clamp(.8 + (a.depth+b.depth)*.27,.3,1.2)
         const baseAlpha=level<4?[1,.42,.27,.17][level]:.17*Math.pow(.78,level-3),strength=Math.min(1,.45+edge.weight/4)
         ctx.globalAlpha = hovered ? .76 : growing ? .2+growthPulse*.6 : (edge.tree ? Math.max(.28,baseAlpha) : .13) * edgeDepth * strength
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = thermal(edge.weight); ctx.lineWidth = (edge.tree?0.85:0.55)+2.1*clamp(edge.weight,0,1); ctx.stroke()
+        if(sim)ctx.globalAlpha=hovered?.8:.04+.57*Math.min(sim.brightness(edge.source),sim.brightness(edge.target))
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = sim?'#a6a0e9':thermal(edge.weight); ctx.lineWidth = (edge.tree?0.85:0.55)+2.1*clamp(edge.weight,0,1); ctx.stroke()
         if (edge.tree && this.wave && !this.reducedMotion.matches) {
           const child = na.parent === nb.id ? na : nb, parent = child === na ? nb : na
           const t = (waveAge - 300 - (child.level - 1) * 500) / 560
@@ -410,10 +536,18 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         const p = points.get(n.id), isCore = n.level === 0, isHover = n.id === this.hover
         const born=!!this.growth?.nodes.has(n.id),pulse=Math.max(born?growthPulse:0,this.wave ? Math.max(0,1-Math.abs(waveAge-(n.level*500+400))/400) : 0)
         const shimmer=this.reducedMotion.matches?.3:Math.pow((1+Math.sin(now*n.starRate+n.starPhase))/2,6)
-        const light=this.lowPower?0:Math.max(shimmer*.7,pulse,isHover?.75:0)
+        const light=sim?sim.brightness(n.id):this.lowPower?0:Math.max(shimmer*.7,pulse,isHover?.75:0)
         const r=(isCore?5.4:Math.max(1.9,3.4-n.level*.22)+Math.min(.55,Math.sqrt(n.weight)*.06))*p.scale*(1+light*.08)
         const opacity=(isCore?1:n.level<4?[1,.96,.83,.68][n.level]:Math.max(.3,.68*Math.pow(.83,n.level-3))) * clamp(.82+p.depth*.28,.5,1) * (born?clamp(growthAge/450,.08,1):1)
         ctx.save();ctx.translate(p.x,p.y)
+        if(sim){
+          const halo=r*(2.1+light*4.5)
+          if(light>.015){
+            if(this.lowPower){ctx.globalAlpha=light*.13;ctx.fillStyle=color(n.level);ctx.beginPath();ctx.arc(0,0,halo*.72,0,TAU);ctx.fill()}
+            else{const glow=ctx.createRadialGradient(0,0,0,0,0,halo);glow.addColorStop(0,color(n.level)+'af');glow.addColorStop(1,color(n.level)+'00');ctx.globalAlpha=light*.8;ctx.fillStyle=glow;ctx.fillRect(-halo,-halo,halo*2,halo*2)}
+          }
+          ctx.globalAlpha=isHover?1:.16+.84*light;ctx.fillStyle=light>.65?'#f4eaff':color(n.level);ctx.beginPath();ctx.arc(0,0,r*(.7+.5*light),0,TAU);ctx.fill();ctx.restore();continue
+        }
         if(this.lowPower){ctx.globalAlpha=opacity;ctx.fillStyle=color(n.level);ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();ctx.restore();continue}
         // A tiny light source with feathered bloom, not an outlined star symbol.
         const halo=r*(isCore?5.5:4)+light*5
@@ -443,9 +577,9 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         ctx.font = `${core || hover ? '600' : '400'} ${core ? 16 : 12}px "Microsoft YaHei",sans-serif`
         const width = ctx.measureText(text).width + 14, y = p.y + (core ? 31 : 20), box = { x: p.x - width / 2, y: y - 13, w: width, h: 21 }
         if (!core && !hover && (boxes.some(b => box.x < b.x + b.w + 3 && box.x + box.w + 3 > b.x && box.y < b.y + b.h + 2 && box.y + box.h + 2 > b.y) || box.x < 3 || box.x + box.w > w - 3 || box.y + box.h > h - 8)) continue
-        boxes.push(box); this.labelHits.push({ ...box, id: n.id }); ctx.fillStyle = core ? '#fff3dfed' : '#fffaf1d9'; ctx.beginPath(); if(ctx.roundRect)ctx.roundRect(box.x, box.y, box.w, box.h, 7);else ctx.rect(box.x,box.y,box.w,box.h); ctx.fill()
+        boxes.push(box); this.labelHits.push({ ...box, id: n.id }); ctx.fillStyle = sim ? (core?'#352c51ed':'#202638dc') : core ? '#fff3dfed' : '#fffaf1d9'; ctx.beginPath(); if(ctx.roundRect)ctx.roundRect(box.x, box.y, box.w, box.h, 7);else ctx.rect(box.x,box.y,box.w,box.h); ctx.fill()
         ctx.globalAlpha = core || hover ? 1 : clamp(.85+p.depth*.2,.58,1)
-        ctx.fillStyle = core ? '#9d603c' : hover ? '#975a37' : n.level >= 3 ? '#9a8c7d' : '#876d55'; ctx.textAlign = 'center'; ctx.fillText(text, p.x, y + 2)
+        ctx.fillStyle = sim ? (core||hover?'#eee4ff':'#aab1d1') : core ? '#9d603c' : hover ? '#975a37' : n.level >= 3 ? '#9a8c7d' : '#876d55'; ctx.textAlign = 'center'; ctx.fillText(text, p.x, y + 2)
         ctx.globalAlpha = 1
       }
       // Small orientation guide makes the depth rotation visible even on sparse graphs.
@@ -463,5 +597,5 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       this.canvas.dataset.growth = this.growth ? 'active' : 'idle'
     }
   }
-  globalThis.SynoraStarMap = { buildModel, View, rotatePoint, diffGraph,wordKey,thermal,profiles:PROFILES.map(p=>({...p})),ringGain: [...RING_GAIN] }
+  globalThis.SynoraStarMap = { buildModel, View, PulseField, rotatePoint, diffGraph,wordKey,thermal,profiles:PROFILES.map(p=>({...p})),ringGain: [...RING_GAIN] }
 })()
