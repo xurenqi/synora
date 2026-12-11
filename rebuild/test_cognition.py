@@ -312,6 +312,65 @@ class CognitionTests(unittest.TestCase):
                 if enabled:
                     self.assertEqual(calls[0]["query"],"2026年APEC会议 时间 地点 主题")
 
+    def test_multi_tool_budget_and_denied_arguments(self):
+        web={"allow":True,"query":"公开公告","source":"auto","read_article":False}
+        history={"query":"红茶","order":"oldest","role":"user"}
+        p=cognition.preflight_packet({"time_lookup":{},"web_lookup":web,"history_lookup":history})
+        self.assertEqual(sum(k in p for k in cognition._PREFLIGHT_FIELDS),3)
+        self.assertFalse(p.get("lookup_unavailable"))
+        p=cognition.preflight_packet({"time_lookup":{},"web_lookup":web,"history_lookup":history,"ma_lookup":{"query":"红茶"}})
+        self.assertTrue(p["lookup_unavailable"])
+        self.assertFalse(any(k in p for k in cognition._PREFLIGHT_FIELDS))
+        p=cognition.preflight_packet({"time_lookup":{},"web_lookup":{**web,"allow":False}})
+        self.assertTrue(p["lookup_unavailable"])
+        self.assertIn("time_lookup",p)
+        self.assertNotIn("web_lookup",p)
+
+    def test_multi_tool_preflight_and_partial_failure(self):
+        web={"allow":True,"query":"公开公告","source":"auto","read_article":False}
+        for enabled in (True,False):
+            with self.subTest(enabled=enabled),tempfile.TemporaryDirectory() as root:
+                ds=Sequence("DeepSeek","已收到。")
+                q=Sequence("Qwen",json.dumps({"context":"","need":"","time_lookup":{},"web_lookup":web}))
+                calls=[]
+                async def search(args):
+                    calls.append(args)
+                    return {"source":"test","status":"selected","results":[{"title":"公开公告","url":"https://example.com","excerpt":"公开资料"}]}
+                chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=False,
+                          cognitive_tools={"public_web_search":("公开查询",search)})
+                ace.save_settings(chat.store,"owner","manual","B",False)
+                sid=chat.create("owner")
+                with patch("rebuild.cognition.local_time_lookup",return_value={"source":"server_clock","datetime":"2026-12-11T10:00:00+08:00"}) as clock:
+                    answer=chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","查询公告和时间",web_allowed=enabled)
+                self.assertEqual(answer["answer"],"已收到。")
+                self.assertEqual((len(ds.requests),len(q.requests),clock.call_count,len(calls)),(1,1,1,int(enabled)))
+                data=json.loads(cognitive_evidence(ds.requests[0]).split("\n",1)[1])
+                self.assertIn("additional_lookups",data)
+                self.assertIn("server_clock",json.dumps(data))
+                self.assertEqual("公开资料" in json.dumps(data,ensure_ascii=False),enabled)
+
+    def test_multi_tool_dependent_followup(self):
+        with tempfile.TemporaryDirectory() as root:
+            ds=Sequence("DeepSeek","已收到。")
+            q=Sequence("Qwen",json.dumps({"time_lookup":{},"continue_tools":True}),
+                       json.dumps({"web_lookup":{"allow":True,"query":"公开公告","source":"auto","read_article":False}}))
+            calls=[]
+            async def search(args):
+                calls.append(args)
+                return {"source":"test","status":"selected","results":[{"title":"公开公告","url":"https://example.com","excerpt":"公开资料"}]}
+            chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=False,
+                      cognitive_tools={"public_web_search":("公开查询",search)})
+            ace.save_settings(chat.store,"owner","manual","B",False)
+            sid=chat.create("owner")
+            with patch("rebuild.cognition.local_time_lookup",return_value={"source":"server_clock","datetime":"2026-12-11T10:00:00+08:00"}) as clock:
+                answer=chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","先查时间再查公告",web_allowed=True)
+            self.assertEqual(answer["answer"],"已收到。")
+            self.assertEqual((len(ds.requests),len(q.requests),clock.call_count,len(calls)),(1,2,1,1))
+            self.assertIn("observed_tool_results",q.requests[1][1]["content"])
+            data=json.loads(cognitive_evidence(ds.requests[0]).split("\n",1)[1])
+            self.assertIn("公开资料",json.dumps(data,ensure_ascii=False))
+            self.assertIn("server_clock",json.dumps(data))
+
     def test_flexible_protocol(self):
         self.assertEqual(cognition.demand("  \x60\x60\x60xml\n＜ 认知需求 ＞ 我想查天气 ＜/认知需求＞\n\x60\x60\x60"),"我想查天气")
         self.assertFalse(cognition.public_text("＜认知需求"))
