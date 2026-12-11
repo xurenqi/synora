@@ -1,7 +1,7 @@
 name: Chat star map integration
 on:
   push:
-    branches: [integration/chat-star-map-20261211, integration/star-map-global-coverage-20261211, integration/star-map-turn-focus-20261211, integration/star-map-single-turn-20261211, integration/star-map-communities-20261211, integration/preflight-compat-20261211, integration/time-priority-20261211, integration/multi-tools-20261211, integration/tool-array-20261211, integration/public-ad-filter-20261211, integration/weather-fallback-tool-status-20261211, integration/star-map-pulse-20261211, integration/star-map-receipts-20261211, integration/ma-real-replay-20261211]
+    branches: [integration/chat-star-map-20261211, integration/star-map-global-coverage-20261211, integration/star-map-turn-focus-20261211, integration/star-map-single-turn-20261211, integration/star-map-communities-20261211, integration/preflight-compat-20261211, integration/time-priority-20261211, integration/multi-tools-20261211, integration/tool-array-20261211, integration/public-ad-filter-20261211, integration/weather-fallback-tool-status-20261211, integration/star-map-pulse-20261211, integration/star-map-receipts-20261211, integration/ma-real-replay-20261211, integration/star-map-edge-afterglow-20261211]
 permissions:
   contents: read
 jobs:
