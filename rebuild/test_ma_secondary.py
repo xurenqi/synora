@@ -68,6 +68,40 @@ class SecondaryRecallTests(unittest.TestCase):
             self.assertEqual(snap["call_count"],2)
             print("secondary actual chat slots",[(s.get("provider"),s.get("label")) for s in snap["stages"] if s.get("kind")=="model"])
 
+    def test_actual_a_route_recovery(self):
+        with tempfile.TemporaryDirectory() as root:
+            log=[]
+            ds=Recorder("DeepSeek",["记住了。","不知道。","好。","不知道。",
+                "<认知需求>查找我喜欢吃的水果</认知需求>","你喜欢橘子。"],log)
+            q=Recorder("Qwen",[json.dumps({"allow":True,"tool":"ma_secondary_recall",
+                "args":{"query":"我喜欢吃的水果"}},ensure_ascii=False)],log)
+            chat=Chat(root,[ds,q],independent_environment=True,ma_shadow=True,ma_consume=True,ma_persist=True)
+            owner="a"
+            cp.set_role(chat.store,owner,q.name,chat.runtime.providers)
+            ace.save_settings(chat.store,owner,"manual","A",False)
+            old=chat.create(owner)
+            chat.send(owner,old,uuid.uuid4().hex,ds.name,"我喜欢橘子。")
+            current=chat.create(owner)
+            for phrase in ("我喜欢吃什么水果","你想想","我喜欢什么水果呀"):
+                chat.send(owner,current,uuid.uuid4().hex,ds.name,phrase)
+            self.assertEqual(len(q.requests),0)
+            req=uuid.uuid4().hex
+            result=chat.send(owner,current,req,ds.name,"再想想")
+            self.assertEqual(result["state"],"done")
+            self.assertEqual(result["answer"],"你喜欢橘子。")
+            self.assertEqual(log[-3:],["DeepSeek","Qwen","DeepSeek"])
+            self.assertEqual(len(q.requests),1)
+            self.assertIn("ma_secondary_recall",q.requests[0][-1]["content"])
+            final="\n".join(m["content"] for m in ds.requests[-1])
+            self.assertIn("我喜欢橘子。",final)
+            self.assertIn("historical_dialogue_not_verified_fact",final)
+            self.assertEqual(ds.requests[-1][-1]["content"],"再想想")
+            snap=observe.snapshot(chat,owner,current,req)
+            self.assertEqual(snap["ace_dispatch"]["route"],"A")
+            self.assertEqual(snap["call_count"],3)
+            self.assertEqual(chat.send(owner,current,req,ds.name,"再想想"),result)
+            self.assertEqual(len(q.requests),1)
+
     def test_scope_deleted_and_visible(self):
         with tempfile.TemporaryDirectory() as root:
             chat=Chat(root,[],independent_environment=True)
