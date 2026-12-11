@@ -23,6 +23,13 @@ def node_id(kind,value):
 def _digest(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
+def _independent_text(text):
+    # Raw digest remains authoritative for invalidation; this key only deduplicates
+    # whitespace/case variants for reinforcement, not source identity.
+    normalized=" ".join(text.casefold().split())
+    normalized=re.sub(r"(?<=[\u3400-\u9fff])\s+|\s+(?=[\u3400-\u9fff])","",normalized)
+    return _digest(normalized)
+
 def _source_time(reference):
     if not isinstance(reference,datetime) or reference.utcoffset() is None:
         raise ValueError("original timezone-aware message time required")
@@ -141,7 +148,7 @@ def observe(snapshot,row,reference,evidence,cache,model,previous=None):
     if row["id"] in {r["id"] for r in evidence.rows}:
         raise ValueError("recognition must use pre-write history")
     current={r["id"]:r for r in snapshot["rows"]}
-    if row["id"] not in current or current[row["id"]]["text"]!=row["text"]:
+    if row["id"] not in current or any(current[row["id"]].get(k)!=row.get(k) for k in ("text","day","parent")):
         raise ValueError("source row must exist in the destination snapshot")
     if not isfinite(row["day"]) or abs(row["day"]-reference.timestamp()/86400)>1e-8:
         raise ValueError("original timestamp and source day disagree")
@@ -149,7 +156,8 @@ def observe(snapshot,row,reference,evidence,cache,model,previous=None):
         raise ValueError("future evidence in pre-write view")
     prior={} if previous is None else reconcile(snapshot,previous)
     known={t["node"] for ref,obs in prior.items() if ref!=row["id"] and obs["day"]<=row["day"]
-           for t in obs["tags"] if t["kind"] in {"name","phrase"} and not t["ambiguous"]}
+           for t in obs["tags"] if t["kind"] in {"name","phrase"} and not t["ambiguous"]
+           and t["confidence"]*2**(-(row["day"]-obs["day"])/HALF_LIFE)>=.15}
     tags,errors=recognize(row["text"],reference,evidence,cache,model,known_nodes=known)
     # Occurrence date is a different namespace and is not a textual span.
     date=reference.date().isoformat()
@@ -173,11 +181,12 @@ def active_view(snapshot,sources,day):
     """Finite owner-window, source-backed labels. No query-side reinforcement.
 
     Strong structure becomes observed immediately; names/phrases require two
-    distinct raw documents for reinforcement unless independently recognized
-    by the historical provider. Decay reuses the existing 30-day time scale.
+    distinct surviving, recent source observations. Derived recognition alone
+    cannot outlive the supporting observations. Decay uses the existing scale.
     Thresholds are research heuristics, not permanent storage rules.
     """
     sources=reconcile(snapshot,sources)
+    live={r["id"]:r for r in snapshot["rows"]}
     by_node=defaultdict(list)
     for ref,obs in sources.items():
         if obs["day"]>day:continue
@@ -186,25 +195,24 @@ def active_view(snapshot,sources,day):
     active={}; states={}
     for node,items in by_node.items():
         usable=[(ref,obs,t) for ref,obs,t in items if not t["ambiguous"]]
-        docs={obs["source_digest"] for ref,obs,t in usable}
+        recent=[(ref,obs,t) for ref,obs,t in usable if t["confidence"]*2**(-(day-obs["day"])/HALF_LIFE)>=.15]
+        docs={_independent_text(live[ref]["text"]) for ref,obs,t in recent}
         last=max((obs["day"] for ref,obs,t in usable),default=day)
         per_doc={}
-        for _,obs,t in usable:
-            h=obs["source_digest"]
+        for ref,obs,t in recent:
+            h=_independent_text(live[ref]["text"])
             per_doc[h]=max(per_doc.get(h,0.),t["confidence"]*2**(-(day-obs["day"])/HALF_LIFE))
         strength=min(1.,sum(per_doc.values()))
         k=items[0][2]["kind"]
         if not usable:status="tentative"
-        elif strength<.15:status="dormant"
+        elif not recent:status="dormant"
         elif len(docs)>=2:status="reinforced"
-        elif k in STRUCT or k=="message-date" or k=="phrase" and any("gensim" in t["sources"] for _,_,t in usable) or any("ma-history-name" in t["sources"] for _,_,t in usable):status="observed"
+        elif k in STRUCT or k=="message-date":status="observed"
         else:status="tentative"
         states[node]=dict(status=status,strength=strength,distinct_sources=len(docs),last_day=last)
         if status in {"observed","reinforced"}:
-            for ref,obs,t in usable:
-                # A recently mentioned label does not revive an obsolete source edge.
-                if t["confidence"]*2**(-(day-obs["day"])/HALF_LIFE)>=.15:
-                    active.setdefault(ref,[]).append(t)
+            for ref,obs,t in recent:
+                active.setdefault(ref,[]).append(t)
     return active,states
 
 def query_nodes(text,reference,evidence,cache,model,*,date_role="mentioned",known_nodes=()):
@@ -219,19 +227,59 @@ def query_nodes(text,reference,evidence,cache,model,*,date_role="mentioned",know
     return nodes,errors
 
 
+# Contextual confidence only, not an activation normalization or a second IDF.
+# A small nonzero factor preserves exploratory evidence from unmatched structure.
+FRAGMENT_FACTOR=.2
+def _fragment_context(text,tags,active_nodes,date_role):
+    from seed_candidates import ABS
+    spans=[]
+    for t in tags:
+        if t["ambiguous"] or t["kind"] not in {"ip","version","date","datetime","date-range"}:continue
+        node=node_id("message-date",t["value"]) if date_role=="message-date" and t["kind"]=="date" else t["node"]
+        for a,b,raw in t["occurrences"]:
+            # Only explicit numeric structures; relative words stay ordinary.
+            if re.search(r'\d',raw) and (t["kind"] in {"ip","version"} or re.search(r'[-/:年月日号]',raw)):
+                spans.append((a,b,node in active_nodes))
+    # Full explicit malformed dates/times were rejected by the recognizer.
+    # Keep their literal fragments but do not treat them as strong exact cues.
+    for m in ABS.finditer(text):
+        a,b=m.span()
+        if not any(c<=a and b<=d for c,d,_ in spans):spans.append((a,b,False))
+    return spans
+
+def _contextual_lexical(r,spans):
+    # Same term may occur independently elsewhere. Never penalize that occurrence.
+    # A mapped full structure is not a reason to suppress its constituent words.
+    if not r["occurrences"]:return r
+    def unmatched(a,b):
+        return any(c<=a and b<=d and not hit for c,d,hit in spans) and not any(
+            c<=a and b<=d and hit for c,d,hit in spans)
+    if not all(unmatched(a,b) for a,b,_ in r["occurrences"]):return r
+    # Keep meaningful standalone and relative Chinese words intact; narrow this
+    # adjustment to numeric/date-unit pieces inside the literal span.
+    if not re.fullmatch(r'(?i)v?\d[\d./:+-]*[年月日号]?',r["value"]) and r["value"] not in {"年","月","日","号"}:
+        return r
+    return {**r,"raw_weight":r["weight"],"raw_confidence":r["confidence"],
+            "confidence":r["confidence"]*FRAGMENT_FACTOR,
+            "weight":r["weight"]*FRAGMENT_FACTOR,"fragment_factor":FRAGMENT_FACTOR}
+
 def query_packet(text,reference,evidence,cache,model,active_nodes,*,date_role="mentioned"):
-    """M2 handoff only: typed node IDs and original candidate weights.
-    No weight normalization, no additional IDF, no inference of synonyms.
+    """M2 handoff: typed node IDs and contextual candidate confidence.
+    No activation normalization, no additional IDF, no inference of synonyms.
+    For unmatched structural fragments, optional raw_weight/raw_confidence retain
+    the prior score; existing weight remains confidence * specificity.
     Family IDs are local to this ONE query. Include ordinary and tag proposals
     with matching IDs even if a node is not present in the current graph.
     """
     if date_role not in {"mentioned","message-date"}:raise ValueError("explicit date role required")
+    active_nodes=set(active_nodes)
     tags,errors,grouped=recognize(text,reference,evidence,cache,model,
         known_nodes=active_nodes,include_grouped=True)
+    spans=_fragment_context(text,tags,active_nodes,date_role)
     seeds=[]
     for r in grouped:
         if r["kind"]!="lexical":continue
-        seeds.append({**r,"node":r["value"],"mapped":r["value"] in evidence.ma_df})
+        seeds.append({**_contextual_lexical(r,spans),"node":r["value"],"mapped":r["value"] in evidence.ma_df})
     for t in tags:
         if t["ambiguous"]:continue
         if date_role=="message-date" and t["kind"]=="date":
