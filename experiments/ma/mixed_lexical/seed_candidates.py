@@ -24,6 +24,7 @@ class Seed:
     specificity: float
     weight: float
     family: int
+    weight_key: str | None = None
 
 class PhraseCache:
     def __init__(self):
