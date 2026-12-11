@@ -28,7 +28,7 @@ def _source_time(reference):
         raise ValueError("original timezone-aware message time required")
     return reference.isoformat()
 
-def _named(rows,text,model):
+def _named(rows,text,model,known_nodes=()):
     # Reuse the existing lexical recognizer and its raw history evidence.
     # Explicit naming context is only a proposal, never an inferred fact.
     for x in rows:
@@ -40,13 +40,15 @@ def _named(rows,text,model):
         if unknown:
             docs,left,right=model.raw_evidence(x.value)
             historical=docs>=2 and len(left)>=2 and len(right)>=2
-        if explicit or historical:
+        indexed=node_id('name',x.value) in known_nodes
+        if explicit or historical or indexed:
             from dataclasses import replace
-            yield replace(x,kind="name",confidence=.8 if explicit else .72,
-                          weight=x.specificity*(.8 if explicit else .72),
-                          sources=tuple(sorted(set(x.sources)|{"explicit-name" if explicit else "ma-history-name"})))
+            confidence=.8 if explicit else .72 if historical else x.confidence
+            source='explicit-name' if explicit else 'ma-history-name' if historical else 'indexed-name'
+            yield replace(x,kind='name',confidence=confidence,weight=x.specificity*confidence,
+                          sources=tuple(sorted(set(x.sources)|{source})))
 
-def recognize(text,reference,evidence,cache,model):
+def recognize(text,reference,evidence,cache,model,*,known_nodes=()):
     """Reuse the already tested mixed providers; no new DF, no weight rescaling."""
     from seed_candidates import propose
     from index_candidates import ma_provider,normalize_dates,group_candidates
@@ -55,7 +57,7 @@ def recognize(text,reference,evidence,cache,model):
         lambda t:ma_provider(model,t),evidence.bm25,raw_candidates=True,
         specificity_provider=evidence.specificity)
     rows=normalize_dates(raw,reference,text)
-    rows.extend(_named(rows,text,model))
+    rows.extend(_named(rows,text,model,known_nodes))
     # Group once over the full proposal set, before limiting labels.  Ordinary
     # words keep their previous ID and all source spans. No new IDF here.
     # Reuse same grouping for query; for write metadata use source-local family.
@@ -98,7 +100,8 @@ def observe(snapshot,row,reference,evidence,cache,model,previous=None):
     current={r["id"]:r for r in snapshot["rows"]}
     if row["id"] not in current or current[row["id"]]["text"]!=row["text"]:
         raise ValueError("source row must exist in the destination snapshot")
-    if not isfinite(row["day"]):raise ValueError("invalid source day")
+    if not isfinite(row["day"]) or abs(row["day"]-reference.timestamp()/86400)>1e-8:
+        raise ValueError("original timestamp and source day disagree")
     tags,errors=recognize(row["text"],reference,evidence,cache,model)
     # Occurrence date is a different namespace and is not a textual span.
     date=reference.date().isoformat()
@@ -154,8 +157,8 @@ def active_view(snapshot,sources,day):
                     active.setdefault(ref,[]).append(t)
     return active,states
 
-def query_nodes(text,reference,evidence,cache,model,*,date_role="mentioned"):
-    tags,errors=recognize(text,reference,evidence,cache,model)
+def query_nodes(text,reference,evidence,cache,model,*,date_role="mentioned",known_nodes=()):
+    tags,errors=recognize(text,reference,evidence,cache,model,known_nodes=known_nodes)
     if date_role not in {"mentioned","message-date"}:raise ValueError("explicit date role required")
     nodes=[]
     for t in tags:
