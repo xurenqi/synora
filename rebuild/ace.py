@@ -147,7 +147,7 @@ def teaching_window(db,owner,session,event,selector):
     width=review_window_size(json.loads(anchor["payload"])) if anchor else LEGACY_REVIEW_WINDOW
     # New batches count joint dialogue only. Legacy receipts retain their
     # original selection and numbering, including any tool-only rows.
-    rows=db.execute("""SELECT t.id,t.prompt,t.answer,e.payload FROM rebuild_turns t
+    rows=db.execute("""SELECT t.id,t.event,t.prompt,t.answer,e.payload FROM rebuild_turns t
         JOIN rebuild_sessions s ON s.id=t.session JOIN events e ON e.seq=t.event
         LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE s.owner=? AND t.session=? AND o.deleted_at IS NULL
         AND t.state='done' AND t.event<=?
@@ -163,7 +163,13 @@ def teaching_window(db,owner,session,event,selector):
         row={"ref":str(len(rows)-i),"turn":r["id"],"user":r["prompt"][:1600],"assistant":r["answer"][:800],
              "visible_context":{"complete":False}}
         dispatch=db.execute("SELECT decision FROM rebuild_ace_dispatch WHERE owner=? AND turn=?",(owner,r["id"])).fetchone()
-        supplemental=json.loads(dispatch[0]).get("ma_projection") if dispatch else None
+        decision=json.loads(dispatch[0]) if dispatch else {}
+        supplemental=decision.get("ma_projection")
+        recovery=db.execute("""SELECT json_extract(payload,'$.result') FROM events
+            WHERE actor=? AND topic='rebuild.ace.recovery' AND json_extract(payload,'$.chat_event')=?
+            ORDER BY seq DESC LIMIT 1""",(owner,r["event"])).fetchone()
+        if recovery and recovery[0] in ("returned","partial","empty","unavailable","unknown"):
+            row["recovery"]={"route":decision.get("route","A"),"result":recovery[0]}
         if supplemental:
             from . import ma_advisor
             body=ma_advisor._source(db,owner,supplemental["turn"],supplemental["role"])
@@ -535,6 +541,7 @@ TEACHING_PROTOCOL = (
     "complete=false 或不能确定依据时省略该条。普通交流和现有资料足够的任务推荐直接交流；复杂计算或普通自检不等于需要独立复核。"
     "需要当前上下文没有的历史或其他资料时推荐前置认知；只有确实需要独立复核初答时推荐后置判决。"
     "不要仅凭回复说了不知道或自称记得来判断上下文是否充分，不要因执行过认知整理就推荐认知路线。"
+    "recovery是初次交流后的补救执行回执；returned/partial仅表示取得全部或部分资料，empty表示未取得匹配，unavailable表示不可用，unknown表示未知；不是回复正确率。不要仅凭补救判定原路线错误，只有原始资料确实不足且前置认知更合适才推荐B；不确定则省略。"
     "可选字段 ace_routes 为数组，每项仅含 ref（recent_dialogue 的编号字符串）和 route（已列出的路线ID），最多本批次轮数（上限12项）。"
     "长期认知的 quote 可引用 recent_dialogue 中用户的连续原话；若不是 observation 本轮，long_term 另加 ref 指定该轮。"
     "总 JSON 不超过2200字符，优先保持原认知记录有效。"
