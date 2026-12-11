@@ -37,7 +37,8 @@ function syncPulse(){
  const allowed=!receiptOpen&&!!graph?.nodes?.length&&graph.mode==="concept"&&graph.activation_status!=="recorded"&&!view?.reducedMotion.matches;
  const active=!!view?.setSimulation(allowed&&pulseWanted);
  $("pulse").disabled=!allowed;$("pulse").setAttribute("aria-pressed",String(active));
- if(active){$("activation").textContent="星群律动 · 随机脉冲、兴奋与抑制的视觉模拟（非真实 MA 激活）。";$("legendKind").textContent="明暗：模拟激活强度";$("legendLow").textContent="静息 · 暗";$("legendHigh").textContent="活跃 · 亮";}
+ if(receiptOpen&&graph?.mode==='concept'){$('activation').textContent='真实回执查看中 · 模拟律动已暂停。';$('legendKind').textContent='各边类型独立尺度（不可直接比较）';$('legendLow').textContent='低 · 冷';$('legendHigh').textContent='高 · 暖';}
+ else if(active){$("activation").textContent="星群律动 · 随机脉冲、兴奋与抑制的视觉模拟（非真实 MA 激活）。";$("legendKind").textContent="明暗：模拟激活强度";$("legendLow").textContent="静息 · 暗";$("legendHigh").textContent="活跃 · 亮";}
  else if(graph?.mode==="concept"){$("legendKind").textContent="各边类型独立尺度（不可直接比较）";$("legendLow").textContent="低 · 冷";$("legendHigh").textContent="高 · 暖";$("activation").textContent=graph.activation_status==="recorded"?"显示已记录的激活路径。":"暂无可核实的激活路径，不生成模拟动画。";}
 }
 const options=new URLSearchParams(location.search),session=options.get('session'),turn=options.get('turn'),embedded=options.get('embed')==='1',personal=document.body.dataset.personal==='true';
@@ -54,7 +55,7 @@ function closeReceipts(){
  receiptVersion++;receiptOpen=false;$('receiptPanel').hidden=true;$('receiptPanel').replaceChildren();$('receiptButton').setAttribute('aria-expanded','false');
 }
 function receiptAvailability(){
- const allowed=canReceipts&&scope==='turn';
+ const allowed=canReceipts&&scope==='turn'&&!!graph;
  $('receiptButton').hidden=!allowed;$('receiptButton').disabled=!allowed||loadPending;
 }
 function showReceipt(record){
@@ -80,7 +81,7 @@ function showReceipt(record){
 }
 async function toggleReceipts(){
  if(receiptOpen){closeReceipts();syncPulse();return}
- if(!canReceipts||scope!=='turn'||loadPending)return;
+ if(!canReceipts||scope!=='turn'||!graph||loadPending)return;
  receiptOpen=true;const version=++receiptVersion;$('receiptButton').setAttribute('aria-expanded','true');$('receiptPanel').hidden=false;
  $('receiptPanel').replaceChildren();receiptLine($('receiptPanel'),'p','正在读取本轮真实回执…');syncPulse();
  try{
