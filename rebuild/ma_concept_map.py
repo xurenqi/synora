@@ -48,7 +48,7 @@ def _id(label):
     return hashlib.sha256(label.encode()).hexdigest()
 
 
-def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind='all'):
+def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind='all', focus_refs=()):
     if not 1 <= max_nodes <= MAX_NODES or not 1 <= max_edges <= MAX_EDGES:
         raise ValueError("invalid graph bounds")
     if edge_kind not in ("all","cooccurrence","concept_transition") or not isfinite(day):
@@ -107,7 +107,19 @@ def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind=
                                    key=lambda v:(-v[0],v[1],v[2])))
     from itertools import zip_longest
     candidates = [v for pair in zip_longest(*families) for v in pair if v is not None]
-    picked = set()
+    # Focus is observed source vocabulary, NOT a recorded MA activation.
+    focus_refs=set(focus_refs)
+    earlier={w for ref,words in terms.items() if ref not in focus_refs for w in words}
+    focus_words=list(dict.fromkeys(w for ref,words in terms.items()
+                                  if ref in focus_refs for w in words))
+    focus_words.sort(key=lambda w:(w in earlier,frequency[w],w))
+    focus_words=focus_words[:max_nodes]
+    focus_set=set(focus_words)
+    if focus_set:
+        # Retain edges incident to focused vocabulary in the display budget.
+        # Stable partition preserves the existing per-family relative ordering.
+        candidates.sort(key=lambda e:not (e[1] in focus_set or e[2] in focus_set))
+    picked = set(focus_words)
     edges = []
     for w,a,b,kind,n,raw in candidates:
         if len(edges) >= max_edges:
@@ -149,7 +161,9 @@ def project(events, *, day, max_nodes=MAX_NODES, max_edges=MAX_EDGES, edge_kind=
                 total_nodes=len(frequency),total_directed_pairs=len(transitions),edge_kind=edge_kind,
                 omitted_nodes=len(frequency)-len(nodes),omitted_edges=len(candidates)-len(edges),
                 source_events=len(events),tokenizer=version,activation=[],activation_status="not_recorded",
-                identity_verified=False,weight_kind="typed_concept_projection")
+                identity_verified=False,weight_kind="typed_concept_projection",
+                focus_nodes=[_id(w) for w in focus_words],
+                focus_status="source_words" if focus_words else "not_recorded")
 
 
 def collect(db, owner, *, now=None, session=None):
@@ -164,7 +178,7 @@ def collect(db, owner, *, now=None, session=None):
 
 
 
-def collect_scoped(db, owner, *, now=None, session=None):
+def collect_scoped(db, owner, *, now=None, session=None, turn=None):
     """Display-only source selection. Keep the retrieval/index window unchanged.
 
     Global uses round-robin depth across authorized sessions, so a busy
@@ -184,6 +198,15 @@ def collect_scoped(db, owner, *, now=None, session=None):
         where+=" AND t.session=?"
         params+=(session,)
     join=" FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session WHERE "
+    if turn is not None:
+        if session is None:
+            raise ValueError("turn requires current session")
+        anchor=db.execute("SELECT t.created,t.event,t.id"+join+where+" AND t.id=?",
+                          (*params,turn)).fetchone()
+        if anchor is None:
+            raise PermissionError("turn unavailable")
+        where+=" AND (t.created,t.event,t.id)<=(?,?,?)"
+        params+=tuple(anchor)
     total=db.execute("SELECT count(*),count(DISTINCT t.session)"+join+where,params).fetchone()
     # Within each session the chosen rows are a contiguous recent prefix.
     # Rank by depth first, then time, so no synthetic cross-session edges.
@@ -212,6 +235,7 @@ def collect_scoped(db, owner, *, now=None, session=None):
                   selected_turns=len(rows),total_turns=total[0],
                   selected_sessions=selected_sessions,total_sessions=total[1],
                   source_events=len(events),
+                  as_of_turn=turn is not None,
                   complete_source_selection=len(rows)==total[0])
     return [dict(e,text=e["text"][:MAX_TEXT]) for e in events],now/86400,coverage
 
@@ -221,7 +245,7 @@ def unavailable(status):
                 activation=[],activation_status="not_recorded")
 
 
-def isolated(events, *, day, edge_kind="all", python=None, mode="concept"):
+def isolated(events, *, day, edge_kind="all", python=None, mode="concept", focus_refs=()):
     """One transient child system-wide; no raw data in args or disk cache.
     The read transaction must have ended before this function is called.
     """
@@ -246,7 +270,7 @@ def isolated(events, *, day, edge_kind="all", python=None, mode="concept"):
             fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
         except BlockingIOError:
             return unavailable("concept_busy")
-        packet=json.dumps(dict(events=events,day=day,edge_kind=edge_kind,mode=mode),ensure_ascii=False)
+        packet=json.dumps(dict(events=events,day=day,edge_kind=edge_kind,mode=mode,focus_refs=list(focus_refs)),ensure_ascii=False)
         if len(packet.encode())>4*1024*1024:
             return unavailable("concept_unavailable")
         with TemporaryDirectory(prefix="synora-concept-") as tmp:
@@ -281,7 +305,7 @@ if __name__=="__main__":
                 result=ma_star_map.project(state,packet["day"])
             else:result=ma_star_map._empty("empty")
             result.update(mode="raw",scope="session_recomputed_transition_index",source_events=len(packet["events"]))
-        else:result=project(packet["events"],day=packet["day"],edge_kind=packet["edge_kind"])
+        else:result=project(packet["events"],day=packet["day"],edge_kind=packet["edge_kind"],focus_refs=packet.get("focus_refs",()))
     except ImportError:
         result=unavailable("concept_unavailable")
     print(json.dumps(result,ensure_ascii=False,allow_nan=False))
