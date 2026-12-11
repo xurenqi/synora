@@ -17,6 +17,7 @@ select{max-width:100%;font:inherit;padding:6px;border:1px solid #ded3e9;border-r
 #scope{display:inline-flex;align-items:center;gap:6px}#scope[hidden]{display:none}#scope svg{width:19px;height:19px}.scope-note{font-size:12px;color:#81768d;margin:0 0 8px}.embedded main{padding:8px}.embedded header,.embedded footer,.embedded #backChat{display:none}.embedded .panel{border:0;border-radius:10px}.embedded .stage{height:clamp(300px,50vh,570px)}
 .stage:has(canvas[data-simulation="active"]){border-radius:14px;overflow:hidden;background:#101525}.stage:has(canvas[data-simulation="active"]) #graphTooltip{color:#312d39}
 #receiptPanel{margin:12px 0;padding:14px;border:1px solid #ded3e9;border-radius:14px;background:#faf7fd}#receiptPanel[hidden],#receiptButton[hidden]{display:none}#receiptPanel h3{font-size:15px;margin:0 0 8px}#receiptPanel p{margin:5px 0}.receipt-card{background:#fff;border:1px solid #e4dcea;border-radius:10px;padding:10px;margin:8px 0}.receipt-card[data-projected="true"]{border-color:#9e85d2;background:#f4edff}.receipt-quote{white-space:pre-wrap;overflow-wrap:anywhere}.receipt-meta{font-size:12px;color:#77668c}.receipt-stage{border-left:3px solid #b3a0d3;padding-left:10px;margin:8px 0}
+.receipt-replay{background:#151729;border:1px solid #332b4a;border-radius:12px;padding:10px;margin:10px 0;color:#eae0ff}.receipt-replay svg{display:block;width:100%;height:auto}.receipt-replay button{font-size:12px;color:#e9dfff;background:#2b2540;border-color:#6a558d}.receipt-replay .receipt-meta{color:#b5accd}.receipt-star,.receipt-link{opacity:.65}.receipt-star[data-retained=true]{opacity:1}.receipt-replaying .receipt-star,.receipt-replaying .receipt-link{animation:receiptLight 2.5s ease-out both;animation-delay:var(--delay,0s)}@keyframes receiptLight{0%,100%{opacity:var(--rest,.28)}32%{opacity:var(--strength,.8)}65%{opacity:var(--strength,.8)}}@media(prefers-reduced-motion:reduce){.receipt-replaying .receipt-star,.receipt-replaying .receipt-link{animation:none}}
 </style></head><body><main><header><small>SYNORA / MEMORY OBSERVATORY</small><h1>记忆星图</h1><p>完整词语联想 · 拖动旋转，选择星群探索。</p></header>
 <section class="panel"><div class="controls"><button id="scope" type="button" hidden aria-label="切换星图范围"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path id="scopeIcon"/></svg><span id="scopeText"></span></button><label for="mode">星图模式</label><select id="mode"><option value="concept">概念星图</option><option value="semantic">明确关系候选</option><option value="raw">底层特征（调试）</option></select>
 <label for="edgeKind" id="edgeLabel">关联类型</label><select id="edgeKind"><option value="all">全部</option><option value="cooccurrence">同句共现</option><option value="concept_transition">词语转移</option></select><button id="less">收起</button><button id="more">展开</button><button id="reset">复位</button>
@@ -67,12 +68,49 @@ function receiptEvidence(parent,c,title,status){
  if(typeof c.similarity==='number'&&Number.isFinite(c.similarity))receiptLine(card,'p','二次召回相似度 '+num(c.similarity),'receipt-meta');
  return card;
 }
+function renderReceiptReplay(parent,record){
+ const lanes=[];
+ if(record.candidates?.length)lanes.push({name:'初次召回',items:record.candidates.slice(0,3)});
+ if(record.direct_projection?.candidate)lanes.push({name:'直接投影',items:[{...record.direct_projection.candidate,projected:true}]});
+ for(const [i,a] of (record.secondary||[]).slice(0,3).entries())if(a.candidates?.length)lanes.push({name:'二次召回 '+(i+1),items:a.candidates.slice(0,3)});
+ if(!lanes.length)return;
+ const wrap=document.createElement('div');wrap.className='receipt-replay';parent.append(wrap);
+ const btn=receiptLine(wrap,'button','回放证据激活');btn.type='button';
+ receiptLine(wrap,'p','每个光点对应一条已核验的候选来源；高亮表示该轮保留的证据。亮度按同一召回阶段内相对评分显示，回放节奏不是实际检索耗时。','receipt-meta');
+ const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),height=36+lanes.length*61;
+ svg.setAttribute('viewBox','0 0 320 '+height);svg.setAttribute('role','img');svg.setAttribute('aria-label','真实证据分阶段亮度回放，非词语传播路径');wrap.append(svg);
+ function shape(tag,attrs,parent=svg){
+  const n=document.createElementNS(ns,tag);for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));parent.append(n);return n;
+ }
+ const defs=shape('defs',{}),grad=shape('radialGradient',{id:'receiptGlow'},defs);
+ shape('stop',{offset:0,'stop-color':'#f1ddff','stop-opacity':.95},grad);
+ shape('stop',{offset:.36,'stop-color':'#bba3ff','stop-opacity':.52},grad);
+ shape('stop',{offset:1,'stop-color':'#8b65dc','stop-opacity':0},grad);
+ const label=(x,y,value,size,color,align='start')=>{const n=shape('text',{x,y,'font-size':size,fill:color,'text-anchor':align});n.textContent=value;return n};
+ label(10,16,'真实证据阶段',11,'#b7aacc');
+ for(const [i,lane] of lanes.entries()){
+  const y=47+i*61,items=lane.items,finite=items.map(c=>c.score).filter(Number.isFinite),lo=finite.length?Math.min(...finite):0,hi=finite.length?Math.max(...finite):0;
+  label(10,y+3,lane.name,11,'#c9bbeb');
+  for(const [j,c] of items.entries()){
+   const x=132+j*77,retained=c.projected===true||c.context_retained===true;
+   const strength=Number.isFinite(c.score)&&hi>lo?.48+.47*(c.score-lo)/(hi-lo):.72;
+   const visual=(n)=>{n.style.setProperty('--delay',String(i*.75)+'s');n.style.setProperty('--strength',String(retained?1:strength));n.style.setProperty('--rest',retained?'.88':'.25')};
+   const g=shape('g',{'class':'receipt-star','data-retained':retained});visual(g);
+   shape('circle',{cx:x,cy:y,r:20,fill:'url(#receiptGlow)'},g);
+   shape('circle',{cx:x,cy:y,r:retained?5.5:4.2,fill:retained?'#fff4da':'#d4c3ff'},g);
+   const t=shape('title',{},g);t.textContent=String(c.quote||'原文不可用');
+   label(x,y+23,'候选 '+(j+1),10,'#d9cceb','middle');
+  }
+ }
+ btn.onclick=()=>{svg.classList.remove('receipt-replaying');void svg.getBoundingClientRect();svg.classList.add('receipt-replaying')};
+}
 function showReceipt(record){
  const p=$('receiptPanel');p.replaceChildren();
  receiptLine(p,'h3','真实 MA 联想记录');
  if(!record?.recorded){receiptLine(p,'p','该轮没有可核实的历史检索回执。');return}
  receiptLine(p,'p','仅依据本轮已保存的程序回执，不是词语逐跳传播，也不代表模型实际采信。','receipt-meta');
- receiptLine(p,'p','召回 · '+(reasonText[record.reason]||'已记录')+' · '+(record.candidate_count??0)+' 条原始候选','receipt-stage');
+ renderReceiptReplay(p,record);
+ receiptLine(p,'p',record.primary_recorded===false?'初次召回 · 未记录':'召回 · '+(reasonText[record.reason]||'已记录')+' · '+(record.candidate_count??0)+' 条原始候选','receipt-stage');
  const d=record.diagnostics||{};
  if(Number.isInteger(d.history_events))receiptLine(p,'p','检索范围：'+d.history_events+' 个历史事件','receipt-meta');
  receiptLine(p,'p','筛选 · '+(Number.isInteger(record.offered_count)?'提交 '+record.offered_count+' 条候选':'提交数量未记录'),'receipt-stage');
@@ -93,7 +131,7 @@ function showReceipt(record){
   receiptLine(p,'p','二次语义召回 '+(i+1)+' · '+(a.status==='candidates'?'取得候选':a.status==='no_candidate'?'无候选':'未确认可用')+' · '+(a.candidate_count??0)+' 条候选','receipt-stage');
   receiptLine(p,'p','通过来源校验 '+(a.returned_count??0)+' 条'+(Number.isInteger(a.statement_pool)?' · 语句池 '+a.statement_pool:'')+'；此评分与初次召回不可直接比较。','receipt-meta');
   for(const [j,c] of (Array.isArray(a.candidates)?a.candidates.slice(0,3):[]).entries()){
-   const retained=c.context_retained===true?'本轮最终上下文包含同一来源':c.context_retained===false?'最终上下文未保留该来源':'最终上下文状态未记录';
+   const retained=c.context_retained===true?'本轮最终上下文包含同一版本原文':c.context_retained===false?'最终上下文未保留该来源':'最终上下文状态未记录';
    receiptEvidence(p,c,'候选 '+(j+1),(c.returned?'返回证据':'未返回')+' · '+retained);
   }
  }
