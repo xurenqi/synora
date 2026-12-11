@@ -65,6 +65,68 @@ class LongTermTests(unittest.TestCase):
             for name in ("preflight","judge","feedback","plan","review","classify"):
                 self.assertIn(cp.TASK_PROTOCOL,cp.text(None,name))
 
+    def test_pending_aco_l1_is_scoped_and_not_grounding(self):
+        from rebuild import ace_memory_tasks as mt
+        with tempfile.TemporaryDirectory() as root:
+            ds=Capture("DeepSeek","好。\n<ADD L1>网友喜欢科幻小说。</ADD>")
+            q=Capture("Qwen",'{"note":"无新增","chat_context":""}')
+            chat=Chat(root,[ds,q],independent_environment=True)
+            ace.save_settings(chat.store,"a","manual","A",False)
+            sid=chat.create("a");first=uuid.uuid4().hex
+            chat.send("a",sid,first,ds.name,"我长期喜欢科幻小说")
+            ds.text="好。\n<ADD L1>其他账号的长期偏好。</ADD>"
+            ace.save_settings(chat.store,"b","manual","A",False)
+            other=chat.create("b")
+            chat.send("b",other,uuid.uuid4().hex,ds.name,"我喜欢其他作品")
+            ds.text="好。\n<ADD L1>已删除会话中的偏好。</ADD>"
+            deleted=chat.create("a")
+            chat.send("a",deleted,uuid.uuid4().hex,ds.name,"待删除")
+            chat.update_session("a",deleted,"delete",True)
+            ds.text="好。"
+            second=uuid.uuid4().hex
+            chat.send("a",sid,second,ds.name,"继续聊天")
+            with chat.store.transaction(write=False) as db:
+                self.assertEqual(mt.pending_longterm(db,"a"),[{"op":"ADD","body":"网友喜欢科幻小说。"}])
+                self.assertEqual(longterm.entries(db,"a"),[])
+            q.text=json.dumps({"note":"无新增","chat_context":"","long_term":{
+                "body":"网友喜欢科幻小说。","quote":"网友喜欢科幻小说。"}},ensure_ascii=False)
+            chat.reflect("a",sid,second,q.name)
+            wire=json.loads(q.requests[-1][1]["content"])
+            self.assertEqual(wire["pending_aco_l1"],[{"op":"ADD","body":"网友喜欢科幻小说。"}])
+            self.assertNotIn("其他账号的长期偏好",json.dumps(wire,ensure_ascii=False))
+            self.assertNotIn("已删除会话中的偏好",json.dumps(wire,ensure_ascii=False))
+            with chat.store.transaction(write=False) as db:
+                self.assertEqual(longterm.entries(db,"a"),[])
+            self.assertEqual(len(q.requests),1)
+
+    def test_normalized_duplicate_after_revision(self):
+        from rebuild import ace_memory_tasks as mt
+        with tempfile.TemporaryDirectory() as root:
+            ds=Capture("DeepSeek","好。")
+            q=Capture("Qwen",'{"note":"无新增","chat_context":""}')
+            chat=Chat(root,[ds,q],independent_environment=True)
+            ace.save_settings(chat.store,"a","manual","A",False)
+            sid=chat.create("a");first=uuid.uuid4().hex
+            quote="我喜欢旧版作品"
+            chat.send("a",sid,first,ds.name,quote)
+            with chat.store.transaction() as db:
+                row=db.execute("SELECT * FROM rebuild_turns WHERE id=?",(first,)).fetchone()
+                self.assertTrue(longterm.promote(db,chat.store,"a",row,{"body":"喜欢旧版","quote":quote}))
+                entry=longterm.entries(db,"a")[0]
+            longterm.manage(chat.store,"a",entry["id"],1,"edit","喜欢新版作品")
+            ds.text="好。\n<ADD L1>喜欢 新版作品</ADD>"
+            second=uuid.uuid4().hex
+            quote="我喜欢新版作品"
+            chat.send("a",sid,second,ds.name,quote)
+            with chat.store.transaction() as db:
+                row=db.execute("SELECT * FROM rebuild_turns WHERE id=?",(second,)).fetchone()
+                self.assertFalse(longterm.promote(db,chat.store,"a",row,{"body":"喜欢新版作品","quote":quote}))
+                mt.roll(db,chat.store,"a",sid,2)
+                self.assertEqual(len(longterm.entries(db,"a")),1)
+                self.assertEqual(longterm.entries(db,"a")[0]["body"],"喜欢新版作品")
+                task=mt.view(db,"a")["tasks"][0]
+                self.assertEqual((task["state"],task["reason"]),("done","duplicate"))
+
     def test_maintenance_is_nonblocking_and_bounded(self):
         with tempfile.TemporaryDirectory() as root:
             ds=Capture("DeepSeek","你好。")
