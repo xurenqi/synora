@@ -194,7 +194,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
     const age=time-p.start-p.duration*clamp(u,0,1)
     return smooth01(age/TRAIL_RISE)*(1-smooth01((age-TRAIL_RISE-TRAIL_HOLD)/TRAIL_FADE))*(.25+.7*Math.sqrt(p.energy))
   }
-  function mergeLight(a,b){return 1-(1-a)*(1-b)}
+  function mergeLight(a,b){return Math.min(1,Math.max(a,b)+Math.min(a,b)*(1-Math.max(a,b)))}
   class PulseField {
     constructor(nodes=[],edges=[],rng=Math.random) {
       this.rng=rng;this.time=0;this.carry=0;this.nextSeed=0;this.queue=[];this.trails=[];this.global=0
