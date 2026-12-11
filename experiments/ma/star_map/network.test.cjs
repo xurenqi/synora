@@ -72,3 +72,34 @@ for(const type of ['cycle','hub','dense','isolated'])test('600 node bounded puls
  }
  tick(f,2500);assert.equal(f.queue.length,0);assert(f.stats().light<.001);assert(f.stats().energy<.001);
 });
+
+test('edge sweep has continuous onset, direction and bounded afterglow',()=>{
+ const {trailShape}=ctx.SynoraStarMap;
+ const f=new PulseField(['a','b','c'].map(n),[{...e('a','b'),directed:true}],()=>.5);
+ f.inject('a',1);f.step(false);
+ assert.equal(f.trails.length,1);
+ const p=f.trails[0];
+ assert.equal(p.from,'a');assert.equal(p.to,'b');
+ assert.equal(trailShape(p,p.start).alpha,0);
+ assert(p.duration>=.28);assert(f.queue[0].at-p.start<.1);
+ const first=trailShape(p,p.start+.04),mid=trailShape(p,p.start+.14),peak=trailShape(p,p.start+p.duration);
+ assert(first.front>0&&first.front<mid.front&&mid.front<peak.front);
+ assert(first.alpha<mid.alpha&&mid.alpha<=peak.alpha);
+ assert.equal(peak.front,1);
+ const tail=trailShape(p,p.start+p.duration+.4);
+ assert(tail.alpha>0&&tail.alpha<peak.alpha);
+ assert.equal(trailShape(p,p.start+p.duration+.86).alpha,0);
+ tick(f,200,false);assert.equal(f.trails.length,0);
+});
+test('visual trails do not exceed the budget or change arrivals',()=>{
+ const ns=Array.from({length:600},(_,i)=>n(String(i)));
+ const es=ns.flatMap((v,i)=>[1,2,3,4].map(j=>e(v.id,String((i+j)%600))));
+ const f=new PulseField(ns,es,rng());
+ for(let i=0;i<300;i++){
+  if(i%10===0)for(const v of ns)f.inject(v.id,1);
+  f.step(false);
+  assert(f.trails.length<=96);
+  assert(f.queue.length<=768);
+ }
+ tick(f,2500,false);assert.equal(f.trails.length,0);
+});
