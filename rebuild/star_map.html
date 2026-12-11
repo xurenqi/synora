@@ -15,11 +15,12 @@ button[aria-pressed=true]{background:#e4d6fa}button:focus-visible,canvas:focus-v
 #selected{font-size:14px;min-height:24px}footer{font-size:12px;color:#686273;margin-top:14px}
 select{max-width:100%;font:inherit;padding:6px;border:1px solid #ded3e9;border-radius:8px}#relations{font-size:13px;line-height:1.8;overflow-wrap:anywhere}#relations p{margin-bottom:5px}a{color:#655383}button:disabled{opacity:.45;cursor:default}
 #scope{display:inline-flex;align-items:center;gap:6px}#scope[hidden]{display:none}#scope svg{width:19px;height:19px}.scope-note{font-size:12px;color:#81768d;margin:0 0 8px}.embedded main{padding:8px}.embedded header,.embedded footer,.embedded #backChat{display:none}.embedded .panel{border:0;border-radius:10px}.embedded .stage{height:clamp(300px,50vh,570px)}
+.stage:has(canvas[data-simulation="active"]){border-radius:14px;overflow:hidden;background:#101525}.stage:has(canvas[data-simulation="active"]) #graphTooltip{color:#312d39}
 </style></head><body><main><header><small>SYNORA / MEMORY OBSERVATORY</small><h1>记忆星图</h1><p>完整词语联想 · 拖动旋转，选择星群探索。</p></header>
 <section class="panel"><div class="controls"><button id="scope" type="button" hidden aria-label="切换星图范围"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path id="scopeIcon"/></svg><span id="scopeText"></span></button><label for="mode">星图模式</label><select id="mode"><option value="concept">概念星图</option><option value="semantic">明确关系候选</option><option value="raw">底层特征（调试）</option></select>
 <label for="edgeKind" id="edgeLabel">关联类型</label><select id="edgeKind"><option value="all">全部</option><option value="cooccurrence">同句共现</option><option value="concept_transition">词语转移</option></select><button id="less">收起</button><button id="more">展开</button><button id="reset">复位</button>
 <button id="zoomIn">放大</button><button id="zoomOut">缩小</button>
-<button id="low" aria-pressed="false">轻量模式</button><button id="refresh">刷新数据</button><a id="backChat" href="/">返回聊天</a>
+<button id="low" aria-pressed="false">轻量模式</button><button id="pulse" aria-pressed="false" disabled>星群律动</button><button id="refresh">刷新数据</button><a id="backChat" href="/">返回聊天</a>
 </div><p id="scopeNote" class="scope-note"></p><p id="status" role="status">正在读取记忆索引…</p><div id="clusters" hidden><label for="groupSelect">星群 · 关联分组</label> <select id="groupSelect"></select></div><div class="stage"><canvas id="map" tabindex="0" aria-label="记忆星图"></canvas><div id="graphTooltip" hidden></div></div>
 <div class="legend"></div><div class="labels"><span id="legendLow">单条来源 · 冷</span><span id="legendKind">来源条数（非置信度）</span><span id="legendHigh">多条来源 · 暖</span></div>
 <div id="selected" aria-live="polite"></div><label for="nodeSelect">选择任意线索</label> <select id="nodeSelect" aria-label="选择线索"></select><div id="relations"></div><p id="activation">暂无可核实的激活路径。</p></section><footer>原生 Canvas 2D · 只读 · 概念模式展示按所选范围采样的消息词语、同句共现及词语层重新计算的转移关系；它不是实体身份、事实、原始 MA 权重或真实激活。星群按关联紧密程度分组，组间仍可关联，不代表已确认的语义主题。明确关系候选与底层模式保留原有含义。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
@@ -29,6 +30,14 @@ const $=id=>document.getElementById(id);
 const stateMessages={not_indexed:'尚未建立 MA 近期索引。',stale_index:'记忆已变化，等待正常索引刷新后再查看。',invalid_index:'索引暂不可用。',empty:'当前没有可显示的记忆线索。',concept_busy:'概念星图正在被其他请求计算，请稍后手动刷新。',concept_unavailable:'概念分词暂不可用，可切换明确关系或底层特征。'};
 const controls=['less','more','reset','zoomIn','zoomOut','low','nodeSelect','groupSelect'];
 let view=null,graph=null;
+let pulseWanted=!(typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches);
+function syncPulse(){
+ const allowed=!!graph?.nodes?.length&&graph.mode==="concept"&&graph.activation_status!=="recorded"&&!view?.reducedMotion.matches;
+ const active=!!view?.setSimulation(allowed&&pulseWanted);
+ $("pulse").disabled=!allowed;$("pulse").setAttribute("aria-pressed",String(active));
+ if(active){$("activation").textContent="星群律动 · 随机脉冲、兴奋与抑制的视觉模拟（非真实 MA 激活）。";$("legendKind").textContent="明暗：模拟激活强度";$("legendLow").textContent="静息 · 暗";$("legendHigh").textContent="活跃 · 亮";}
+ else if(graph?.mode==="concept"){$("legendKind").textContent="各边类型独立尺度（不可直接比较）";$("legendLow").textContent="低 · 冷";$("legendHigh").textContent="高 · 暖";$("activation").textContent=graph.activation_status==="recorded"?"显示已记录的激活路径。":"暂无可核实的激活路径，不生成模拟动画。";}
+}
 const options=new URLSearchParams(location.search),session=options.get('session'),turn=options.get('turn'),embedded=options.get('embed')==='1',personal=document.body.dataset.personal==='true';
 if(personal){$('mode').querySelector('option[value="raw"]').remove();}
 let scope=session?(turn?'turn':'current'):'global',loadPending=false,refreshPending=false;
@@ -70,7 +79,7 @@ function showSelection(n){
  }
 }
 function clear(message){
- graph=null;view?.setData([],[],[],'ma-live');view?.setActivation([]);
+ graph=null;syncPulse();view?.setData([],[],[],'ma-live');view?.setActivation([]);
  $('selected').textContent='暂无线索';$('relations').replaceChildren();$('nodeSelect').replaceChildren();$('groupSelect').replaceChildren();$('clusters').hidden=true;
  $('activation').textContent='暂无可核实的激活路径。';$('status').textContent=message;
  controls.forEach(id=>$(id).disabled=true);
@@ -104,6 +113,7 @@ async function load(){
   view.setActivation(data.activation_status==='recorded'&&Array.isArray(data.activation)?data.activation:[]);
   $('status').textContent=(concept?'概念星图 · ':semantic?'语义候选 · ':(scope==='turn'?'本轮特征重算 · ':scope==='current'?'会话特征重算 · ':'近期索引 · '))+data.nodes.length+' / '+data.total_nodes+' 个节点 · '+data.edges.length+(concept?' 条关联 · '+data.groups.length+' 个星群':' 条有向关系');
   $('activation').textContent=data.activation_status==='recorded'?'显示已记录的激活路径。':'暂无可核实的激活路径，不生成模拟动画。';
+  syncPulse();
   showSelection(view.nodes.find(n=>n.id===view.selected));
   controls.forEach(id=>$(id).disabled=!data.nodes.length);
  }catch(e){clear('星图暂时无法加载，请刷新重试。')}
@@ -118,6 +128,8 @@ else{
  let low=(typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches)||window.innerWidth<600;
  const setLow=()=>{view.setLowPower(low);$('low').setAttribute('aria-pressed',String(low))};setLow();
  $('low').onclick=()=>{low=!low;setLow()};
+ $('pulse').onclick=()=>{pulseWanted=!pulseWanted;syncPulse()};
+ if(view.reducedMotion.addEventListener)view.reducedMotion.addEventListener('change',syncPulse);
  $('nodeSelect').onchange=()=>view.select($('nodeSelect').value);
  $('groupSelect').onchange=()=>view.select($('groupSelect').value);$('edgeKind').onchange=load;
  $('refresh').onclick=load;$('mode').onchange=load;
