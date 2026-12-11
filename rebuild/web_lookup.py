@@ -339,6 +339,8 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     else: return {"source":"public_web","status":"not_configured","results":[]}
     seen=set();items=[]
     for item in raw:
+        if source in ("auto","news"):
+            item=search_convergence.filter_result(item)
         if not item or item["url"] in seen: continue
         seen.add(item["url"]); items.append(item)
         if len(items)>=MAX_RESULTS: break
@@ -347,7 +349,9 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
         for item in items:
             if _url(item["url"]).hostname in hosts:
                 body=_read_article(item,hosts,deadline)
-                if body: item["article_excerpt"]=body
+                if body:
+                    body=search_convergence.strip_promotion(body)
+                    if body:item["article_excerpt"]=body
                 break
     # Strict character budget, not a claim about tokenizer-specific token counts.
     result={"source":source if source!="auto" else actual_source,"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
