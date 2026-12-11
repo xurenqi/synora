@@ -600,9 +600,16 @@ def secondary_proposal(snapshot, owner, request, query, before, visible):
     return result
 
 
-def secondary_recall(store,owner,request,query,*,before,visible,archive):
+def secondary_recall(store,owner,request,query,*,before,visible,archive,observe=None):
     """Read the turn-scoped snapshot, then revalidate source versions before use."""
+    def observed(payload):
+        if observe is not None:
+            try:
+                observe(payload)
+            except Exception:
+                pass  # Observation must never change the retrieval result.
     if not configured() or not ma_learning.safe(query):
+        observed({"status":"unavailable","candidates":[],"returned_refs":[]})
         return {"source":"ma_secondary_recall","status":"unavailable","evidence":[]}
     with store.transaction(write=archive) as db:
         snapshot=prepare(db,owner,request,query,before,visible,archive)
@@ -618,6 +625,11 @@ def secondary_recall(store,owner,request,query,*,before,visible,archive):
                 status="historical_dialogue_not_verified_fact",
                 confidence="tentative",created=round(item["historical_day"]*86400,3),
                 superseded=item["superseded"]))
+    observed({"status":"candidates" if evidence else "no_candidate",
+              "statement_pool":proposal["diagnostics"].get("statement_pool",0),
+              "candidates":[{k:c[k] for k in ("ref","role","score","gain","origin","digest","similarity") if k in c}
+                            for c in proposal["candidates"][:3]],
+              "returned_refs":[e["ref"] for e in evidence]})
     return dict(source="ma_secondary_recall",
                 status="candidates" if evidence else "no_candidate",
                 evidence=evidence,statement_pool=proposal["diagnostics"].get("statement_pool",0))
@@ -730,6 +742,9 @@ def projection(db, owner, request, query, proposal, messages):
                 conflict="not_applicable",
                 explanation_required=False,
             )
+            # Preserve the exact matching excerpt for the observation receipt,
+            # not the first ranked candidate (which can be a different source).
+            report["_projection_ref"]=ref
             return projected
     return None
 
