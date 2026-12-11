@@ -218,7 +218,7 @@ def mount(existing,native,accounts,access_principal,access_origin,local_origin):
                 target=urlsplit(expected)
                 valid=(not any(ord(c)<=32 or ord(c)==127 or c==chr(92) for c in referer)
                        and u.scheme==target.scheme and u.hostname==target.hostname
-                       and (u.port or 443)==(target.port or 443)
+                       and (443 if u.port is None else u.port)==(443 if target.port is None else target.port)
                        and u.username is None and u.password is None and not u.fragment)
             except (ValueError,TypeError):
                 valid=False
