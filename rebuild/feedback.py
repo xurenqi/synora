@@ -293,6 +293,7 @@ COMPACT_FEEDBACK_RULES = cp.TASK_PROTOCOL+"\n"+(
     "可选prompt_suggestion:{\"name\":\"preflight\",\"reason\":\"原因\",\"change\":\"通用建议\"}，name限preflight/judge/feedback/selection/promotion/plan/review/classify，不含个人信息或原话，不自动修改。"
     "ACE：逐轮依据visible_context指向的当时历史与背景判断，不能用后来的资料倒推。complete=false或依据不明省略；complete=true仅指当时资料记录完整，不代表全历史完整；history_scope为空亦不能假定全历史可见。"
     "当时资料够用选直接交流，缺资料选前置认知，确需独立复核初答才后置判决。普通计算、自检、回复自称记得/不知道、执行过整理均不是路线依据。"
+    "recovery是补救执行回执，returned/partial为取得全部/部分资料，empty为无匹配，unavailable为不可用，unknown为未知；不等于回答正确或原路线错误。只有原资料确实不足且前置认知更合适才推荐B，不确定省略。"
     "可选ace_routes:[{\"ref\":\"轮号字符串\",\"route\":\"实际列出的路线ID\"}]，最多本批次轮数（上限12项），仅教学建议，不代表已验证。"
     "总JSON≤2200字符，优先有效认知记录；无依据的可选字段省略。"
 )
