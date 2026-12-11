@@ -124,7 +124,7 @@ def view(chat,owner,request=None):
             # semantics. Do not compare their scores or infer missing history.
             d,at=direct.get(t["id"],({},None))
             if at is not None:
-                candidate=live_candidate(db,owner,t,d)
+                candidate=live_candidate(db,owner,t,d) if d.get("cue_digest")==ma_advisor._digest(t["prompt"]) else None
                 record["direct_projection"]={"method":d.get("method") if d.get("method") in ("literal","semantic") else None,
                     "route":d.get("route") if d.get("route") in ("A","C") else None,
                     "candidate":candidate}
@@ -136,7 +136,7 @@ def view(chat,owner,request=None):
                     matching=[r for r in calls.get(t["event"],[]) if r["provider"]==t["provider"] and r["slot"] in ("rebuild-chat","rebuild-chat-final") and r["created"]>=at]
                     record["generation"]="completed" if any(r["status"]=="done" for r in matching) else ("not_confirmed" if matching else "not_recorded")
             record["secondary"]=[]
-            submitted=secondary_context.get(t["id"],set())
+            submitted=secondary_context.get(t["id"])
             for attempt in secondary.get(t["id"],[]):
                 raw=attempt.get("candidates")
                 raw=raw[:3] if isinstance(raw,list) else []
@@ -147,10 +147,10 @@ def view(chat,owner,request=None):
                 if type(attempt.get("statement_pool")) is int and 0<=attempt["statement_pool"]<=10000:
                     row["statement_pool"]=attempt["statement_pool"]
                 for item in raw:
-                    c=live_candidate(db,owner,t,item)
+                    c=live_candidate(db,owner,t,item) if attempt.get("cue_digest")==ma_advisor._digest(t["prompt"]) else None
                     if c:
                         c["returned"]=c["ref"] in returned
-                        c["context_retained"]=c["returned"] and c["ref"] in submitted
+                        c["context_retained"]=None if submitted is None else c["ref"] in submitted
                         row["candidates"].append(c)
                 record["secondary"].append(row)
             record["recorded"]=record["recorded"] or at is not None or bool(record["secondary"])
