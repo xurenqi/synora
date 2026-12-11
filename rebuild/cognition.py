@@ -463,7 +463,9 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
         if ma_lookup is not None:
             specs["ma_secondary_recall"]="跨会话个人事实的本地语义检索。query为2至200字符完整语义线索，保留人物、对象、时间；仅在历史依据不足时使用。"
         if multi:
-            instruction+="\n有多项独立需求时改用 JSON {\"lookups\":[{\"allow\":true,\"tool\":\"名称\",\"args\":{}},...]}，最多3项，同工具不同参数分别列出。天气query只写城市名，资讯另查。"
+            instruction+="\n单项使用原tool/args格式；只有已列出的公开搜索、直接网页读取、current_time、session_history、ma_secondary_recall支持多项组合，其他能力仅可单项使用。有多项独立需求时改用 JSON {\"lookups\":[{\"allow\":true,\"tool\":\"名称\",\"args\":{}},...]}，最多3项，同工具不同参数分别列出。天气query只写城市名，资讯另查。"
+        else:
+            instruction+="\n本次只允许一项工具，禁止lookups数组。"
         plan=packet((await _respond(aux,owner,selector,_messages(
             instruction,
             {"user_message":prompt,"recent_context":recent,"my_need":wish,"available_information":specs}),
@@ -580,6 +582,36 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
         if ma_lookup is not None and isinstance(outcome,dict) and outcome.get("source") in ("ma_secondary_recall","preflight_multi_plan"):
             logged="已完成有界补充检索；各工具结果见独立回执。"
         _event(store,owner,event,"rebuild.cognition.result",{"status":status,"context":logged})
+        if multi and messages is not None:
+            _diagnostic(store,owner,event,"rebuild.ace.recovery",{"result":_recovery_result(outcome,status)})
+
+def _recovery_result(outcome,status):
+    """Bounded receipt metadata, never a verdict on answer accuracy."""
+    def inspect(value):
+        if value==FAIL or not value:
+            return "unavailable"
+        if isinstance(value,str):
+            try: value=json.loads(value)
+            except (ValueError,TypeError): return "unknown"
+        if isinstance(value,dict):
+            if value.get("source")=="ma_secondary_recall":
+                return "returned" if value.get("evidence") else ("unavailable" if value.get("status")=="unavailable" else "empty")
+            if "matches" in value:
+                return "returned" if value["matches"] else "empty"
+            if value.get("status") in ("unavailable","failed","no_results"):
+                return "unavailable"
+        return "returned"
+    if isinstance(outcome,dict) and outcome.get("source")=="preflight_multi_plan":
+        combined=outcome.get("combined",{})
+        values=[combined.get("lookup")]+[r.get("result") for r in combined.get("additional_lookups",[]) if isinstance(r,dict)]
+        results=[inspect(v) for v in values]
+        if "returned" in results: return "partial" if any(r!="returned" for r in results) else "returned"
+        if "empty" in results: return "empty"
+        return "unknown" if "unknown" in results else "unavailable"
+    if status!="selected" and not (isinstance(outcome,dict) and outcome.get("source")=="ma_secondary_recall"):
+        return "unavailable"
+    return inspect(outcome)
+
 
 async def classify(runtime, event, prompt, draft, recent, *, final=False, owner=None, selector=cp.DEFAULT_PROVIDER, prompts=None):
     """Resolve ambiguous drafts; not a permission grant or external reply writer."""
@@ -613,7 +645,9 @@ async def _control_reply(runtime,owner,event,provider,messages,prompt,tools,firs
     _diagnostic(runtime.store,owner,event,"rebuild.cognition.control",{"signal":signal})
     # A marker carries no tool parameters or authorization. Reuse the existing
     # scoped planner once, with only tools already permitted for this turn.
-    if selector not in runtime.providers or selector==provider:return "我不知道。",True
+    if selector not in runtime.providers or selector==provider:
+        if multi: _diagnostic(runtime.store,owner,event,"rebuild.ace.recovery",{"result":"unavailable"})
+        return "我不知道。",True
     context=FAIL
     try:
         context=await resolve(runtime,owner,event,prompt,"我需要回忆与本轮问题有关的历史资料。",tools,_recent(messages),selector=selector,prompts=prompts,ma_lookup=ma_lookup,messages=messages,multi=multi)
