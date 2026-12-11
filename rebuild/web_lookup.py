@@ -38,7 +38,7 @@ MAX_EVIDENCE = 3000
 MAX_RESULTS = 4
 
 def search_budget(source):
-    return 20 if source in ('auto','news') else 8
+    return 28 if source=='weather' else 20 if source in ('auto','news') else 8
 
 def failure_reason(error):
     # Fixed diagnostic labels only: never persist raw exception messages or headers.
@@ -284,6 +284,50 @@ def _exa_search(q,request,deadline,providers,days,*,allow_retry=True):
         raw=exa_public.search(q,deadline,_item,_url,_text,read_article=request["read_article"])
     return raw,candidate_count,freshness
 
+def _weather_search(q,providers):
+    # The primary API retains its 8-second deadline. One configured public
+    # search fallback is permitted only for transport/service failures.
+    attempts=[]
+    started=time.monotonic()
+    def record(source,status,reason=None):
+        entry={"source":source,"status":status,"elapsed_ms":round((time.monotonic()-started)*1000)}
+        if reason:entry["reason"]=reason
+        attempts.append(entry)
+    def failure():
+        return {"source":attempts[-1]["source"],"status":"no_results" if attempts[-1].get("reason")=="no_results" else "unavailable",
+                "reason":attempts[-1].get("reason"),"source_attempts":attempts,"results":[]}
+    try:
+        raw=adapters.weather(q,started+8,_api,_item)
+        if any(raw):
+            record("weather","selected")
+            return raw,{},attempts,"weather"
+        # Missing/ambiguous city data must not silently resolve to another city.
+        record("weather","unavailable","no_results")
+        return [],failure(),attempts,"weather"
+    except Exception as exc:
+        reason=failure_reason(exc)
+        record("weather","unavailable",reason)
+        transient=(reason in ("timeout","dns_error","connection_error","invalid_response","http_408","http_500","http_502","http_503","http_504"))
+        if not transient or not providers.get("weather_fallback_exa") or getattr(exc,"headers",{}).get("Retry-After"):
+            return [],failure(),attempts,"weather"
+    started=time.monotonic()
+    query=q+" 天气预报 今天 明天 后天"
+    request={"query":query,"source":"auto","read_article":False,"recency_days":7}
+    try:
+        raw,count,meta=_exa_search(query,request,started+20,providers,7,allow_retry=False)
+        raw=[v for v in (search_convergence.filter_result(x) for x in raw) if v]
+        if not raw:
+            record("exa","unavailable","no_results")
+            return [],failure(),attempts,"exa"
+        record("exa","selected")
+        return raw,{"fallback_from":"weather","evidence_kind":"weather_web_search",
+                    "evidence_note":"天气API不可用；以下为公开网页搜索资料，不是实时天气API结果。须核对城市、预报日期及来源，不将旧预报作为当前天气。",
+                    **meta},attempts,"exa"
+    except Exception as exc:
+        record("exa","unavailable",failure_reason(exc))
+        return [],failure(),attempts,"exa"
+
+
 def search(args,*,port=None,hosts=frozenset(),providers=None):
     request=clean_query(args)
     if request is None: raise ValueError("invalid public query")
@@ -291,12 +335,16 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     deadline=time.monotonic()+search_budget(source)
     candidate_count=None
     freshness={}
+    weather_attempts=None
+    weather_source=None
     days=request.get("recency_days") or (search_convergence.infer_days(q) if source=="auto" else None)
     if source=="bilibili": raw=_bilibili_index(q,deadline,port,providers)
     elif source=="github": raw=_github(q,deadline)
     elif source=="wikipedia":
         raw=adapters.wikipedia(q,deadline,_api,_item)
-    elif source=="weather": raw=adapters.weather(q,deadline,_api,_item)
+    elif source=="weather":
+        raw,freshness,weather_attempts,weather_source=_weather_search(q,providers)
+        if not raw:return freshness
     elif source=="bangumi": raw=adapters.bangumi(q,deadline,_api,_item)
     elif source=="xivapi": raw=adapters.xivapi(q,deadline,_api,_item)
     elif source=="musicbrainz" and providers.get("musicbrainz_rate_dir"): raw=adapters.musicbrainz(q,deadline,_api,_item,providers)
@@ -354,7 +402,7 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
                     if body:item["article_excerpt"]=body
                 break
     # Strict character budget, not a claim about tokenizer-specific token counts.
-    result={"source":source if source!="auto" else actual_source,"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
+    result={"source":weather_source if source=="weather" else source if source!="auto" else actual_source,"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
     if candidate_count is not None: result["unique_candidates"]=candidate_count
     result.update(freshness)
     if source=="bilibili":
@@ -368,6 +416,7 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
             trial={**result,"results":[*result["results"],item]}
             if len(json.dumps(trial,ensure_ascii=False))<=MAX_EVIDENCE: result=trial
     if not result["results"]: result["status"]="no_results"
+    if weather_attempts is not None:result["source_attempts"]=weather_attempts
     return result
 
 def configured_tools(env):
@@ -405,6 +454,7 @@ def configured_tools(env):
         requested=requested|{"bilibili"}
     sources=requested & available
     if not sources: return {}
+    providers["weather_fallback_exa"]="auto" in sources and bool(providers.get("exa_mcp"))
     modes="；当前仅允许 source="+"/".join(sorted(sources))+"；其他来源禁止选择。retrieved_at 是实际查询时刻，published_or_updated 是来源日期，不等于当前时刻。"
     async def invoke(args):
         request=clean_query(args)
