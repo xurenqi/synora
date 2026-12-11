@@ -113,3 +113,31 @@ test('zoom anchor stays fixed and zoom bounds are finite',()=>{
  zoom.call(v,0);assert.equal(v.zoom,.35);
  zoom.call(v,NaN);assert.equal(v.zoom,.35);
 });
+
+test('unit trackball quaternion supports full flips and roll',()=>{
+ const {qUnit,qMul,qAxis,qPoint,ballPoint,ballDelta}=ctx.SynoraStarMap;
+ const near=(a,b)=>assert(Math.abs(a-b)<1e-9);
+ const v={x:0,y:0,z:1};
+ let q=[1,0,0,0];
+ for(let i=0;i<7200;i++)q=qUnit(qMul(qAxis(1,0,0,Math.PI/3600),q));
+ near(Math.hypot(...q),1);near(qPoint(v,q).z,1);
+ const flip=qPoint(v,qAxis(1,0,0,Math.PI));near(flip.z,-1);
+ const a=ballPoint({x:150,y:100},100,100,40),b=ballPoint({x:100,y:150},100,100,40);
+ const roll=ballDelta(a,b);assert(Math.abs(roll[3])>.3);
+ const rotated=qPoint(a,roll);near(rotated.x,b.x);near(rotated.y,b.y);near(rotated.z,b.z);
+ const opposite=ballDelta({x:1,y:0,z:0},{x:-1,y:0,z:0});
+ near(qPoint({x:1,y:0,z:0},opposite).x,-1);
+});
+test('dormant starlight disappears and manual wake is bounded and reversible',()=>{
+ const {starVisibility,wakeVisibility}=ctx.SynoraStarMap;
+ assert.equal(starVisibility(0,0,0),.52);
+ assert(starVisibility(0,6,0)<.52);assert.equal(starVisibility(0,12,0),0);
+ assert.equal(starVisibility(.001,90,0),0);
+ assert(starVisibility(.4,90,0)>.9);
+ assert.equal(starVisibility(0,90,1),.2);
+ assert(wakeVisibility(.9)>0&&wakeVisibility(.9)<1);
+ assert.equal(wakeVisibility(1.8),0);
+ const f=new PulseField([n('a')],[],rng());const before=f.stats();
+ starVisibility(f.brightness('a'),100,1);
+ assert.deepEqual(f.stats(),before);
+});
