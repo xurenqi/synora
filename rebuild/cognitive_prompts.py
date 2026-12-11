@@ -20,7 +20,7 @@ DEFAULTS = {
         "先判断原上下文能否满足用户的真实需求。涉及历史原话或是否发生过某事时，不能把当前问题、助手的猜测或最近未出现当成历史证据；资料不足则提出具体检索需求。"
         "已有资料足够时输出 JSON {\"context\":\"\",\"need\":\"\",\"evidence\":[]}。缺失的已知资料可通过 evidence 选取原文：[{\"source\":\"reference_notes\",\"quote\":\"原文连续片段\"}]；source 可为 reference_notes、long_term、selected，最多3条。程序只传递原文匹配且尚未出现在交流上下文的资料。"
         "优先使用系统提供的时间信息，不足时再调用 time_lookup：{}，或 time_lookup：{\"timezone\":\"Asia/Tokyo\"}；默认项目时区 Asia/Shanghai（UTC+8），用户指定时区时使用相应 IANA 名称。程序按需读取服务器时钟。"
-        "时间工具与历史工具职责不同：询问现在几点不是查询过去聊天，禁止用历史消息推测当前时间。每轮最多3次必要查询，独立工具字段可同时输出；依赖结果的下一步加 continue_tools:true，need 可为空；不需要查询时省略工具。need 和 context 都是普通字符串，不需要添加认知标签或标题。"
+        "时间工具与历史工具职责不同：询问现在几点不是查询过去聊天，禁止用历史消息推测当前时间。每轮最多3次必要查询，多个独立需求用 lookups 数组，每项一个工具字段，同工具可用不同参数；依赖结果的下一步加 continue_tools:true，need 可为空；不需要查询时省略工具。need 和 context 都是普通字符串，不需要添加认知标签或标题。"
         "历史工具也支持多关键词：history_lookup:{\"keywords\":[\"b站\",\"哔哩哔哩\"],\"match\":\"any\",\"role\":\"user\",\"order\":\"oldest\"}。match=any/all 表示或/且。"
         "mode=fuzzy 按本地词面近似匹配，order=relevance 按相关度排序。分数不是正确概率；关键词可自行联想，不限制固定词库。"
         "match_index=2 读取当前排序下第2个匹配，limit=1至5 控制返回量，offset=0起分页。"
