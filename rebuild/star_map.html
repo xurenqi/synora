@@ -16,23 +16,25 @@ button[aria-pressed=true]{background:#e4d6fa}button:focus-visible,canvas:focus-v
 select{max-width:100%;font:inherit;padding:6px;border:1px solid #ded3e9;border-radius:8px}#relations{font-size:13px;line-height:1.8;overflow-wrap:anywhere}#relations p{margin-bottom:5px}a{color:#655383}button:disabled{opacity:.45;cursor:default}
 #scope{display:inline-flex;align-items:center;gap:6px}#scope[hidden]{display:none}#scope svg{width:19px;height:19px}.scope-note{font-size:12px;color:#81768d;margin:0 0 8px}.embedded main{padding:8px}.embedded header,.embedded footer,.embedded #backChat{display:none}.embedded .panel{border:0;border-radius:10px}.embedded .stage{height:clamp(300px,50vh,570px)}
 .stage:has(canvas[data-simulation="active"]){border-radius:14px;overflow:hidden;background:#101525}.stage:has(canvas[data-simulation="active"]) #graphTooltip{color:#312d39}
+#receiptPanel{margin:12px 0;padding:14px;border:1px solid #ded3e9;border-radius:14px;background:#faf7fd}#receiptPanel[hidden],#receiptButton[hidden]{display:none}#receiptPanel h3{font-size:15px;margin:0 0 8px}#receiptPanel p{margin:5px 0}.receipt-card{background:#fff;border:1px solid #e4dcea;border-radius:10px;padding:10px;margin:8px 0}.receipt-card[data-projected="true"]{border-color:#9e85d2;background:#f4edff}.receipt-quote{white-space:pre-wrap;overflow-wrap:anywhere}.receipt-meta{font-size:12px;color:#77668c}.receipt-stage{border-left:3px solid #b3a0d3;padding-left:10px;margin:8px 0}
 </style></head><body><main><header><small>SYNORA / MEMORY OBSERVATORY</small><h1>记忆星图</h1><p>完整词语联想 · 拖动旋转，选择星群探索。</p></header>
 <section class="panel"><div class="controls"><button id="scope" type="button" hidden aria-label="切换星图范围"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path id="scopeIcon"/></svg><span id="scopeText"></span></button><label for="mode">星图模式</label><select id="mode"><option value="concept">概念星图</option><option value="semantic">明确关系候选</option><option value="raw">底层特征（调试）</option></select>
 <label for="edgeKind" id="edgeLabel">关联类型</label><select id="edgeKind"><option value="all">全部</option><option value="cooccurrence">同句共现</option><option value="concept_transition">词语转移</option></select><button id="less">收起</button><button id="more">展开</button><button id="reset">复位</button>
 <button id="zoomIn">放大</button><button id="zoomOut">缩小</button>
-<button id="low" aria-pressed="false">轻量模式</button><button id="pulse" aria-pressed="false" disabled>星群律动</button><button id="refresh">刷新数据</button><a id="backChat" href="/">返回聊天</a>
+<button id="low" aria-pressed="false">轻量模式</button><button id="pulse" aria-pressed="false" disabled>星群律动</button><button id="receiptButton" type="button" hidden disabled aria-expanded="false" aria-controls="receiptPanel">真实联想</button><button id="refresh">刷新数据</button><a id="backChat" href="/">返回聊天</a>
 </div><p id="scopeNote" class="scope-note"></p><p id="status" role="status">正在读取记忆索引…</p><div id="clusters" hidden><label for="groupSelect">星群 · 关联分组</label> <select id="groupSelect"></select></div><div class="stage"><canvas id="map" tabindex="0" aria-label="记忆星图"></canvas><div id="graphTooltip" hidden></div></div>
 <div class="legend"></div><div class="labels"><span id="legendLow">单条来源 · 冷</span><span id="legendKind">来源条数（非置信度）</span><span id="legendHigh">多条来源 · 暖</span></div>
-<div id="selected" aria-live="polite"></div><label for="nodeSelect">选择任意线索</label> <select id="nodeSelect" aria-label="选择线索"></select><div id="relations"></div><p id="activation">暂无可核实的激活路径。</p></section><footer>原生 Canvas 2D · 只读 · 概念模式展示按所选范围采样的消息词语、同句共现及词语层重新计算的转移关系；它不是实体身份、事实、原始 MA 权重或真实激活。星群按关联紧密程度分组，组间仍可关联，不代表已确认的语义主题。明确关系候选与底层模式保留原有含义。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
+<div id="selected" aria-live="polite"></div><label for="nodeSelect">选择任意线索</label> <select id="nodeSelect" aria-label="选择线索"></select><div id="relations"></div><p id="activation">暂无可核实的激活路径。</p><section id="receiptPanel" hidden aria-live="polite"></section></section><footer>原生 Canvas 2D · 只读 · 概念模式展示按所选范围采样的消息词语、同句共现及词语层重新计算的转移关系；它不是实体身份、事实、原始 MA 权重或真实激活。星群按关联紧密程度分组，组间仍可关联，不代表已确认的语义主题。明确关系候选与底层模式保留原有含义。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
 <script>/* STAR_MAP_RENDERER */</script><script>
 'use strict';
 const $=id=>document.getElementById(id);
 const stateMessages={not_indexed:'尚未建立 MA 近期索引。',stale_index:'记忆已变化，等待正常索引刷新后再查看。',invalid_index:'索引暂不可用。',empty:'当前没有可显示的记忆线索。',concept_busy:'概念星图正在被其他请求计算，请稍后手动刷新。',concept_unavailable:'概念分词暂不可用，可切换明确关系或底层特征。'};
 const controls=['less','more','reset','zoomIn','zoomOut','low','nodeSelect','groupSelect'];
 let view=null,graph=null;
+let receiptVersion=0,receiptOpen=false;
 let pulseWanted=!(typeof matchMedia==="function"&&matchMedia("(prefers-reduced-motion: reduce)").matches);
 function syncPulse(){
- const allowed=!!graph?.nodes?.length&&graph.mode==="concept"&&graph.activation_status!=="recorded"&&!view?.reducedMotion.matches;
+ const allowed=!receiptOpen&&!!graph?.nodes?.length&&graph.mode==="concept"&&graph.activation_status!=="recorded"&&!view?.reducedMotion.matches;
  const active=!!view?.setSimulation(allowed&&pulseWanted);
  $("pulse").disabled=!allowed;$("pulse").setAttribute("aria-pressed",String(active));
  if(active){$("activation").textContent="星群律动 · 随机脉冲、兴奋与抑制的视觉模拟（非真实 MA 激活）。";$("legendKind").textContent="明暗：模拟激活强度";$("legendLow").textContent="静息 · 暗";$("legendHigh").textContent="活跃 · 亮";}
@@ -42,12 +44,58 @@ const options=new URLSearchParams(location.search),session=options.get('session'
 if(personal){$('mode').querySelector('option[value="raw"]').remove();}
 let scope=session?(turn?'turn':'current'):'global',loadPending=false,refreshPending=false;
 if(embedded)document.body.classList.add('embedded');
+const canReceipts=document.body.dataset.maReceipts==='true'&&/^[a-f0-9]{32}$/.test(turn||'')&&!!session;
+const selectionText={projected:'已进入模型上下文',no_selection:'未选取候选',other_evidence:'使用了其他证据',context_budget:'上下文预算不足',invalid_selection:'选择无效',source_changed:'来源已变化',excluded_source:'来源不适用',selection_unavailable:'选择记录不可用',no_revision:'未修订',unknown:'没有可核实的采用回执'};
+const reasonText={calibrated_candidate:'生成了候选',calibrated_rejection:'未通过召回校验',empty_or_excluded:'无适用历史',shadow_proposed:'生成了候选',no_candidate:'没有候选',empty_history:'历史为空',empty_query:'查询为空',route_ineligible:'本轮路线不适用',worker_unavailable:'检索不可用'};
+function receiptLine(parent,tag,text,cls){
+ const node=document.createElement(tag);node.textContent=text;if(cls)node.className=cls;parent.append(node);return node;
+}
+function closeReceipts(){
+ receiptVersion++;receiptOpen=false;$('receiptPanel').hidden=true;$('receiptPanel').replaceChildren();$('receiptButton').setAttribute('aria-expanded','false');
+}
+function receiptAvailability(){
+ const allowed=canReceipts&&scope==='turn';
+ $('receiptButton').hidden=!allowed;$('receiptButton').disabled=!allowed||loadPending;
+}
+function showReceipt(record){
+ const p=$('receiptPanel');p.replaceChildren();
+ receiptLine(p,'h3','真实 MA 联想记录');
+ if(!record?.recorded){receiptLine(p,'p','该轮没有可核实的历史检索回执。');return}
+ receiptLine(p,'p','仅依据本轮已保存的程序回执，不是词语逐跳传播，也不代表模型实际采信。','receipt-meta');
+ receiptLine(p,'p','召回 · '+(reasonText[record.reason]||'已记录')+' · '+(record.candidate_count??0)+' 条原始候选','receipt-stage');
+ const d=record.diagnostics||{};
+ if(Number.isInteger(d.history_events))receiptLine(p,'p','检索范围：'+d.history_events+' 个历史事件','receipt-meta');
+ receiptLine(p,'p','筛选 · '+(Number.isInteger(record.offered_count)?'提交 '+record.offered_count+' 条候选':'提交数量未记录'),'receipt-stage');
+ for(const [i,c] of (Array.isArray(record.candidates)?record.candidates.slice(0,3):[]).entries()){
+  const card=document.createElement('article');card.className='receipt-card';card.dataset.projected=String(c.projected===true);p.append(card);
+  const status=c.projected===true?'已进入上下文':c.offered===true?'已提供给选择器':c.offered===false?'未提供给选择器':'筛选状态未知';
+  receiptLine(card,'strong','候选 '+(i+1)+' · '+status);
+  receiptLine(card,'p',typeof c.quote==='string'?c.quote:'原文不可用','receipt-quote');
+  const num=v=>typeof v==='number'&&Number.isFinite(v)?String(v):'未记录';
+  receiptLine(card,'p',(c.origin==='archive'?'历史归档':c.origin==='recent'?'近期历史':'来源范围未知')+' · 原始评分 '+num(c.score)+' · 增益 '+num(c.gain),'receipt-meta');
+ }
+ if(record.candidate_count>(record.candidates?.length||0))receiptLine(p,'p','部分候选原文已不可用或未通过来源校验，不显示。','receipt-meta');
+ receiptLine(p,'p','采用 · '+(selectionText[record.selection]||selectionText.unknown),'receipt-stage');
+ if(record.selection==='projected')receiptLine(p,'p',record.generation==='completed'?'后续模型调用已完成；不能证明回答使用了该记忆。':'后续模型调用未确认完成。','receipt-meta');
+}
+async function toggleReceipts(){
+ if(receiptOpen){closeReceipts();syncPulse();return}
+ if(!canReceipts||scope!=='turn'||loadPending)return;
+ receiptOpen=true;const version=++receiptVersion;$('receiptButton').setAttribute('aria-expanded','true');$('receiptPanel').hidden=false;
+ $('receiptPanel').replaceChildren();receiptLine($('receiptPanel'),'p','正在读取本轮真实回执…');syncPulse();
+ try{
+  const response=await fetch('/api/ma/observation/'+encodeURIComponent(turn),{credentials:'same-origin',cache:'no-store'});
+  if(!response.ok)throw Error('receipt unavailable');const data=await response.json();
+  if(version!==receiptVersion||!receiptOpen||scope!=='turn')return;
+  showReceipt(Array.isArray(data.records)?data.records.find(x=>x.turn===turn):null);
+ }catch(e){if(version===receiptVersion&&receiptOpen){$('receiptPanel').replaceChildren();receiptLine($('receiptPanel'),'p','本轮真实联想记录暂不可用。')}}
+}
 function renderScope(){
  $('scope').hidden=!session;
  $('scopeText').textContent=scope==='turn'?'本轮对话':scope==='current'?'当前会话':'全局记忆';
  $('scopeIcon').setAttribute('d',scope==='turn'?'M4 4h16v12H9l-5 4z M8 8h8 M8 12h5':scope==='current'?'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M4 17Q12 2 20 7 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6':'M5 5L12 12 19 5M5 19L12 12 19 19 M3 3h4v4H3zM17 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4z M10 10h4v4h-4z');
  $('scope').setAttribute('aria-label','当前范围：'+$('scopeText').textContent+'，点击切换');
- renderCoverage();
+ receiptAvailability();renderCoverage();
 }
 function renderCoverage(data){
  const mode=$('mode').value,c=data?.coverage;
@@ -79,7 +127,7 @@ function showSelection(n){
  }
 }
 function clear(message){
- graph=null;syncPulse();view?.setData([],[],[],'ma-live');view?.setActivation([]);
+ closeReceipts();graph=null;syncPulse();receiptAvailability();view?.setData([],[],[],'ma-live');view?.setActivation([]);
  $('selected').textContent='暂无线索';$('relations').replaceChildren();$('nodeSelect').replaceChildren();$('groupSelect').replaceChildren();$('clusters').hidden=true;
  $('activation').textContent='暂无可核实的激活路径。';$('status').textContent=message;
  controls.forEach(id=>$(id).disabled=true);
@@ -117,7 +165,7 @@ async function load(){
   showSelection(view.nodes.find(n=>n.id===view.selected));
   controls.forEach(id=>$(id).disabled=!data.nodes.length);
  }catch(e){clear('星图暂时无法加载，请刷新重试。')}
- finally{loadPending=false;$('scope').disabled=false;$('refresh').disabled=false;$('mode').disabled=false;$('edgeKind').disabled=false;if(refreshPending){refreshPending=false;load()}}
+ finally{loadPending=false;receiptAvailability();$('scope').disabled=false;$('refresh').disabled=false;$('mode').disabled=false;$('edgeKind').disabled=false;if(refreshPending){refreshPending=false;load()}}
 }
 if(!$('map').getContext('2d')){clear('当前浏览器不支持 Canvas 2D。');$('refresh').disabled=true}
 else{
@@ -128,6 +176,7 @@ else{
  let low=(typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches)||window.innerWidth<600;
  const setLow=()=>{view.setLowPower(low);$('low').setAttribute('aria-pressed',String(low))};setLow();
  $('low').onclick=()=>{low=!low;setLow()};
+ $('receiptButton').onclick=toggleReceipts;
  $('pulse').onclick=()=>{pulseWanted=!pulseWanted;syncPulse()};
  if(view.reducedMotion.addEventListener)view.reducedMotion.addEventListener('change',syncPulse);
  $('nodeSelect').onchange=()=>view.select($('nodeSelect').value);
