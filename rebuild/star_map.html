@@ -31,19 +31,21 @@ const controls=['less','more','reset','zoomIn','zoomOut','low','nodeSelect','gro
 let view=null,graph=null;
 const options=new URLSearchParams(location.search),session=options.get('session'),turn=options.get('turn'),embedded=options.get('embed')==='1',personal=document.body.dataset.personal==='true';
 if(personal){$('mode').querySelector('option[value="raw"]').remove();}
-let scope=session?'current':'global',loadPending=false,refreshPending=false;
+let scope=session?(turn?'turn':'current'):'global',loadPending=false,refreshPending=false;
 if(embedded)document.body.classList.add('embedded');
 function renderScope(){
  $('scope').hidden=!session;
- $('scopeText').textContent=scope==='current'?'当前会话':'全局记忆';
- $('scopeIcon').setAttribute('d',scope==='current'?'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M4 17Q12 2 20 7 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6':'M5 5L12 12 19 5M5 19L12 12 19 19 M3 3h4v4H3zM17 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4z M10 10h4v4h-4z');
+ $('scopeText').textContent=scope==='turn'?'本轮对话':scope==='current'?'当前会话':'全局记忆';
+ $('scopeIcon').setAttribute('d',scope==='turn'?'M4 4h16v12H9l-5 4z M8 8h8 M8 12h5':scope==='current'?'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18 M4 17Q12 2 20 7 M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6':'M5 5L12 12 19 5M5 19L12 12 19 19 M3 3h4v4H3zM17 3h4v4h-4zM3 17h4v4H3zM17 17h4v4h-4z M10 10h4v4h-4z');
  $('scope').setAttribute('aria-label','当前范围：'+$('scopeText').textContent+'，点击切换');
  renderCoverage();
 }
 function renderCoverage(data){
  const mode=$('mode').value,c=data?.coverage;
  if(c){
-  $('scopeNote').textContent=(scope==='current'?(c.as_of_turn?'当前会话 · 截至所选回复':'当前会话'):'跨会话')+' · 来源 '+c.selected_sessions+'/'+c.total_sessions+' 个会话 · '+c.selected_turns+'/'+c.total_turns+' 轮 · '+c.source_events+' 个可用消息事件'+(c.complete_source_selection?' · 来源轮次已全部选取':' · 有限采样，非完整历史');
+  $('scopeNote').textContent=(scope==='turn'?'仅所选的一问一答':scope==='current'?(c.as_of_turn?'当前会话 · 截至所选回复':'当前会话'):'跨会话')+' · 来源 '+c.selected_sessions+'/'+c.total_sessions+' 个会话 · '+c.selected_turns+'/'+c.total_turns+' 轮 · '+c.source_events+' 个可用消息事件'+(c.complete_source_selection?' · 来源轮次已全部选取':' · 有限采样，非完整历史');
+ }else if(scope==='turn'){
+  $('scopeNote').textContent='仅所选的一问一答，不包含之前的消息。';
  }else if(scope==='current'){
   $('scopeNote').textContent='仅当前会话近期已完成消息；'+(mode==='raw'?'临时重算特征，非实际激活。':'不包含其他会话来源。');
  }else{
@@ -81,7 +83,7 @@ async function load(){
  $('edgeKind').hidden=!concept;$('edgeLabel').hidden=!concept;$('edgeKind').disabled=true;
  $('legendLow').textContent=concept?'低 · 冷':semantic?'单条来源 · 冷':'弱关联 · 冷';$('legendKind').textContent=concept?'各边类型独立尺度（不可直接比较）':semantic?'来源条数（非置信度）':'固定尺度 MA 权重';$('legendHigh').textContent=concept?'高 · 暖':semantic?'多条来源 · 暖':'强关联 · 暖';
  try{
-  const response=await fetch((personal?'/api/star-map':'/api/ma/star-map')+'?mode='+$('mode').value+(concept&&$('edgeKind').value!=='all'?'&edges='+$('edgeKind').value:'')+(scope==='current'?'&scope=current&session='+encodeURIComponent(session)+(turn?'&turn='+encodeURIComponent(turn):''):'&scope=global'),{credentials:'same-origin',cache:'no-store'});
+  const response=await fetch((personal?'/api/star-map':'/api/ma/star-map')+'?mode='+$('mode').value+(concept&&$('edgeKind').value!=='all'?'&edges='+$('edgeKind').value:'')+(scope!=='global'?'&scope=current&session='+encodeURIComponent(session)+(turn?'&turn='+encodeURIComponent(turn):'')+(scope==='turn'?'&window=turn':''):'&scope=global'),{credentials:'same-origin',cache:'no-store'});
   if(response.status===401||response.status===403){clear('当前登录已失效或无星图访问权限。');return}
   if(!response.ok)throw Error('request failed');
   const data=await response.json();
@@ -92,14 +94,14 @@ async function load(){
   if(concept&&Array.isArray(data.groups)){for(const g of data.groups){const o=document.createElement('option');o.value=g.root;o.textContent=g.label+' · '+g.size+' 个词语';$('groupSelect').append(o)}$('clusters').hidden=!data.groups.length}
   for(const n of data.nodes){const o=document.createElement('option');o.value=n.id;o.textContent=n.label;$('nodeSelect').append(o)}
   view.setData(data.nodes,data.edges,[],'ma-'+$('mode').value+'-'+scope);
-  const focus=concept&&scope==='current'&&Array.isArray(data.focus_nodes)?data.focus_nodes:[];
+  const focus=concept&&scope!=='global'&&Array.isArray(data.focus_nodes)?data.focus_nodes:[];
   const focusLabels=focus.map(id=>data.nodes.find(n=>n.id===id)?.label).filter(Boolean);
   if(focusLabels.length){
    $('scopeNote').textContent+=' · '+(turn?'本轮':'最近可用消息')+'词语：'+focusLabels.slice(0,8).join('、');
    view.select(focus[0]);
   }else if(concept&&data.groups?.length)view.select(data.groups[0].root);
   view.setActivation(data.activation_status==='recorded'&&Array.isArray(data.activation)?data.activation:[]);
-  $('status').textContent=(concept?'概念星图 · ':semantic?'语义候选 · ':(scope==='current'?'会话特征重算 · ':'近期索引 · '))+data.nodes.length+' / '+data.total_nodes+' 个节点 · '+data.edges.length+(concept?' 条关联 · '+data.groups.length+' 个星群':' 条有向关系');
+  $('status').textContent=(concept?'概念星图 · ':semantic?'语义候选 · ':(scope!=='global'?'局部特征重算 · ':'近期索引 · '))+data.nodes.length+' / '+data.total_nodes+' 个节点 · '+data.edges.length+(concept?' 条关联 · '+data.groups.length+' 个星群':' 条有向关系');
   $('activation').textContent=data.activation_status==='recorded'?'显示已记录的激活路径。':'暂无可核实的激活路径，不生成模拟动画。';
   showSelection(view.nodes.find(n=>n.id===view.selected));
   controls.forEach(id=>$(id).disabled=!data.nodes.length);
@@ -118,7 +120,7 @@ else{
  $('nodeSelect').onchange=()=>view.select($('nodeSelect').value);
  $('groupSelect').onchange=()=>view.select($('groupSelect').value);$('edgeKind').onchange=load;
  $('refresh').onclick=load;$('mode').onchange=load;
- $('scope').onclick=()=>{scope=scope==='current'?'global':'current';renderScope();load()};
+ $('scope').onclick=()=>{scope=scope==='turn'?'current':scope==='current'?'global':turn?'turn':'current';renderScope();load()};
  if(embedded)window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data?.type==='synora-star-refresh')load()});
  load();
 }
