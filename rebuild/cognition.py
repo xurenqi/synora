@@ -949,13 +949,13 @@ MA_EVIDENCE_INSTRUCTION=(
     "仅在对当前问题提供明确新增价值时，使用原有 evidence 数组选择其中一条："
     "{\"source\":\"候选的完整source字段\",\"quote\":\"候选中的连续原文\"}。"
     "保留历史说话人角色，不把助手曾经的说法当作真实事实。"
-    "候选为空、无关或已有资料足够时不选MA；选择其他检索时不选MA。"
+    "候选为空、无关、重复或已有资料足够时不选MA；若候选支持一部分事实而另有缺失，可选这一条并仅检索缺失部分。"
 )
 
 PREFLIGHT_RECALL_INSTRUCTION=(
     "\n如果用户确实需要过去的个人事实或约定，而候选只有相似提问、助手猜测、错人、旧版本或证据不足，"
     "先核对已有资料；仍缺依据就提出具体检索需求，不因新会话为空而断定没有记忆。"
-    "history_lookup 仅查询本会话。known_context.ma_lookup_available=true 时，若确实需要跨会话事实补证，可直接输出 ma_lookup：{\"query\":\"待查的具体历史事实\"}，need 和 context 留空、evidence 为空。"
+    "history_lookup 仅查询本会话。known_context.ma_lookup_available=true 时，若确实需要跨会话事实补证，可直接输出 ma_lookup：{\"query\":\"待查的具体历史事实\"}，need 和 context 留空；evidence 可保留互补的已有原文。"
     "使用当前问题及最近对话改写完整的语义线索，保留原人物、对象和时间，不猜测答案，不把\"你想想\"本身当检索目标。"
     "ma_lookup 只在可用且已有证据不足时选用；程序只执行一次本地语义检索，返回原始用户陈述作为待核实资料。"
     "不可用时跨会话事实可在 need 请求 memory_search，使用能出现在用户陈述中的关键词。普通对话不需要补证。"
@@ -1019,7 +1019,7 @@ COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
     "本会话首尾/原话用history_lookup:{\"order\":\"oldest\",\"role\":\"user\",\"query\":\"\"}；order可为latest，role可为assistant/either，query为空或1至100字符关键词。"
     "连续查询加continue_lookup:true；高级检索交need。"
     "优先使用系统提供的时间信息，不足时再调用time_lookup:{}或{\"timezone\":\"Asia/Tokyo\"}，默认Asia/Shanghai，不用历史推测。"
-    "最多3次必要查询；多项用lookups:[{工具字段:参数},{工具字段:参数}]，同一工具可用不同参数重复查询。依赖结果的下一步加continue_tools:true。直查时need/context为空、evidence=[]；其余need≤600字符交规划。未选工具省略，闲聊不查。"
+    "最多3次必要查询；多项用lookups:[{工具字段:参数},{工具字段:参数}]，同一工具可用不同参数重复查询。依赖结果的下一步加continue_tools:true。直查时need/context为空，evidence只保留互补原文；其余need≤600字符交规划。未选工具省略，闲聊不查。"
 )
 COMPACT_ACE=(
     "\nACE教学：有task_runtime.ace_routes可输出ace_route（路线ID）。"
@@ -1306,6 +1306,29 @@ def _preflight_messages(prompts,prompt,messages,known_context,tools,*,ma_lookup_
                     "known_context":context}),suffix
 
 
+def _duplicate_ma_excerpt(candidate,combined):
+    """Compare returned material, not the search request or tool arguments."""
+    quote=candidate["quote"]
+    ref=candidate["ref"]
+    values=[combined.get("evidence",[]),combined.get("lookup")]
+    values.extend(r.get("result") for r in combined.get("additional_lookups",[]) if isinstance(r,dict))
+    def contains(value,depth=0):
+        if depth>10: return False
+        if isinstance(value,dict):
+            if value.get("source")=="ma_historical_dialogue" and value.get("ref")==ref:
+                return True
+            return any(contains(v,depth+1) for k,v in value.items() if k not in ("args","query","keywords"))
+        if isinstance(value,list):
+            return any(contains(v,depth+1) for v in value)
+        if isinstance(value,str):
+            if value.startswith(("{","[")):
+                try: return contains(json.loads(value),depth+1)
+                except (ValueError,TypeError,RecursionError): pass
+            return quote in value
+        return False
+    return any(contains(v) for v in values)
+
+
 def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combined):
     if trial is None:
         return combined
@@ -1315,12 +1338,15 @@ def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combin
     ref=None
     receipt={}
     try:
-        if combined.get("lookup") or combined.get("additional_lookups") or len(combined.get("evidence",[]))>=3:
+        if len(combined.get("evidence",[]))>=3:
             status="other_evidence"
         else:
             request,proposal=trial
             offered=known_context.get("ma_candidates",[])
             candidate,status=ma_advisor.select_evidence(runtime.store,owner,request,proposal,offered,proposals,messages)
+            if candidate is not None and _duplicate_ma_excerpt(candidate,combined):
+                status="duplicate_evidence"
+                candidate=None
             if candidate is not None:
                 updated={**combined,"evidence":[*combined.get("evidence",[]),candidate]}
                 projected=_context_messages(messages,updated)
