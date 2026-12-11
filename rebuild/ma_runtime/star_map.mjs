@@ -185,17 +185,16 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
 
   // Bounded visual simulation only. The graph's original weights are never
   // changed, and simulated activation is never recorded as MA evidence.
-  const STEP=.02, QUEUE_LIMIT=768, FANOUT=3, TRAIL_LIMIT=96
+  const STEP=.02, QUEUE_LIMIT=768, FANOUT=3, TRAIL_LIMIT=96, PLAYBACK_RATE=.42
+  const TRAIL_RISE=.24, TRAIL_HOLD=.10, TRAIL_FADE=.92, TRAIL_TAIL=TRAIL_RISE+TRAIL_HOLD+TRAIL_FADE
   const smooth01=x=>{x=clamp(x,0,1);return x*x*(3-2*x)}
-  // Display envelope only: strong 80 ms transfers still get a visible 280 ms sweep.
-  // This does not change the event arrival, energy, or firing threshold.
-  function trailShape(p,time){
-    const age=time-p.start,duration=p.duration,tail=.85
-    if(age<=0||age>=duration+tail)return {front:0,alpha:0}
-    const front=smooth01(age/duration)
-    const alpha=smooth01(age/.16)*(1-smooth01((age-duration)/tail))*(.25+.7*Math.sqrt(p.energy))
-    return {front,alpha}
+  // A continuous local light envelope at every position of a fixed edge.
+  // Travel time is visual only; the numerical pulse queue is unchanged.
+  function trailLightAt(p,time,u){
+    const age=time-p.start-p.duration*clamp(u,0,1)
+    return smooth01(age/TRAIL_RISE)*(1-smooth01((age-TRAIL_RISE-TRAIL_HOLD)/TRAIL_FADE))*(.25+.7*Math.sqrt(p.energy))
   }
+  function mergeLight(a,b){return 1-(1-a)*(1-b)}
   class PulseField {
     constructor(nodes=[],edges=[],rng=Math.random) {
       this.rng=rng;this.time=0;this.carry=0;this.nextSeed=0;this.queue=[];this.trails=[];this.global=0
@@ -244,7 +243,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
     }
     step(randomInput){
       this.time+=STEP
-      this.trails=this.trails.filter(p=>this.time-p.start<p.duration+.85)
+      this.trails=this.trails.filter(p=>this.time-p.start<p.duration+TRAIL_TAIL)
       const size=this.nodes.length;if(!size)return
       const decay=Math.pow(2,-STEP/2),recover=Math.exp(-STEP/1.8)
       for(const n of this.nodes){n.energy*=decay;n.after*=Math.pow(2,-STEP/1.6);n.fatigue*=recover}
@@ -285,7 +284,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
           const transfer=clamp(delay,.08,.7)
           this.queue.push({to:j,energy,at:this.time+transfer});this.sent++
           // Bounded visual records of actual *simulated* transfers only.
-          if(this.trails.length<TRAIL_LIMIT)this.trails.push({from:n.id,to:this.nodes[j].id,start:this.time,duration:Math.max(.28,transfer),energy})
+          if(this.trails.length<TRAIL_LIMIT)this.trails.push({from:n.id,to:this.nodes[j].id,start:this.time,duration:Math.max(.42,transfer),energy})
         }
       }
       this.peakQueue=Math.max(this.peakQueue,this.queue.length)
@@ -329,7 +328,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         if (this.visible && this.width && this.height && !document.hidden &&
             (this.dirty || active || (!this.lowPower && (!this.paused || this.wave || this.growth || this.trace.length || (!this.reducedMotion.matches && this.nodes.length))) || now - this.layoutAt < 600) &&
             (this.dirty || now - this.lastFrame >= 1000/(this.lowPower?20:30))) {
-          if(active&&this.field){this.field.advance(this.simWall?Math.min(.12,(now-this.simWall)/1000):0);this.simWall=now}
+          if(active&&this.field){this.field.advance(this.simWall?Math.min(.12,(now-this.simWall)/1000)*PLAYBACK_RATE:0);this.simWall=now}
           if (!this.lowPower && !this.paused && !this.drag && now - (this.lastInteraction || 0) > 1600) this.yaw += dt * .00009
           this.draw(now); this.dirty = false; this.lastFrame = now
         }
@@ -512,7 +511,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         const edgeDepth = clamp(.8 + (a.depth+b.depth)*.27,.3,1.2)
         const baseAlpha=level<4?[1,.42,.27,.17][level]:.17*Math.pow(.78,level-3),strength=Math.min(1,.45+edge.weight/4)
         ctx.globalAlpha = hovered ? .76 : growing ? .2+growthPulse*.6 : (edge.tree ? Math.max(.28,baseAlpha) : .13) * edgeDepth * strength
-        if(sim)ctx.globalAlpha=hovered?.26:.045
+        if(sim)ctx.globalAlpha=.055
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = sim?'#a6a0e9':thermal(edge.weight); ctx.lineWidth = (edge.tree?0.85:0.55)+2.1*clamp(edge.weight,0,1); ctx.stroke()
         if (!sim && edge.tree && this.wave && !this.reducedMotion.matches) {
           const child = na.parent === nb.id ? na : nb, parent = child === na ? nb : na
@@ -526,26 +525,30 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
           }
         }
       }
-      // Light travels from the emitting node along a displayed edge. Keep the
-      // network's resting lines faint; never brighten a whole edge from the
-      // endpoint brightness alone. No additional activation is generated.
+      // Fixed full-edge gradients remove the moving hard cutoff. Nearby
+      // pulses blend with bounded screen compositing, without popping when
+      // a second pulse enters the same edge or travels in reverse.
       if(sim){
-        const displayed=new Set(this.edges.map(edgeKey))
+        const displayed=new Map(this.edges.map(e=>[edgeKey(e),e])), bands=new Map()
+        const samples=12,clock=sim.time+sim.carry
         for(const trail of sim.trails){
-          if(!displayed.has(edgeKey({source:trail.from,target:trail.to})))continue
-          const a=points.get(trail.from),b=points.get(trail.to)
-          if(!a||!b)continue
-          const {front,alpha}=trailShape(trail,sim.time)
-          if(alpha<=.005||front<=0)continue
-          const x=a.x+(b.x-a.x)*front,y=a.y+(b.y-a.y)*front
-          if(Math.hypot(x-a.x,y-a.y)<.4)continue
-          const glow=ctx.createLinearGradient(a.x,a.y,x,y)
-          glow.addColorStop(0,'rgba(166,145,236,.28)')
-          glow.addColorStop(.65,'rgba(189,169,255,.82)')
-          glow.addColorStop(.9,'rgba(226,211,255,.95)')
-          glow.addColorStop(1,'rgba(189,169,255,.18)')
-          ctx.globalAlpha=alpha*.72;ctx.strokeStyle=glow;ctx.lineWidth=this.lowPower?1.4:2.1
-          ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(x,y);ctx.stroke()
+          const key=edgeKey({source:trail.from,target:trail.to}),edge=displayed.get(key)
+          if(!edge)continue
+          let band=bands.get(key)
+          if(!band){band=new Float32Array(samples+1);bands.set(key,band)}
+          const forward=edge.source===trail.from
+          for(let i=0;i<=samples;i++){
+            const u=forward?i/samples:1-i/samples
+            band[i]=mergeLight(band[i],trailLightAt(trail,clock,u))
+          }
+        }
+        for(const [key,band] of bands){
+          const edge=displayed.get(key),a=points.get(edge.source),b=points.get(edge.target)
+          if(!a||!b||Math.hypot(b.x-a.x,b.y-a.y)<.4)continue
+          const glow=ctx.createLinearGradient(a.x,a.y,b.x,b.y)
+          for(let i=0;i<=samples;i++)glow.addColorStop(i/samples,`rgba(205,186,255,${band[i]*.68})`)
+          ctx.globalAlpha=1;ctx.strokeStyle=glow;ctx.lineWidth=this.lowPower?1.4:2.1
+          ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke()
         }
       }
       // Direction markers are drawn only for the explicitly supplied trace.
@@ -633,5 +636,5 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       this.canvas.dataset.growth = this.growth ? 'active' : 'idle'
     }
   }
-  globalThis.SynoraStarMap = { buildModel, View, PulseField, trailShape, rotatePoint, diffGraph,wordKey,thermal,profiles:PROFILES.map(p=>({...p})),ringGain: [...RING_GAIN] }
+  globalThis.SynoraStarMap = { buildModel, View, PulseField, trailLightAt, mergeLight, playbackRate:PLAYBACK_RATE, rotatePoint, diffGraph,wordKey,thermal,profiles:PROFILES.map(p=>({...p})),ringGain: [...RING_GAIN] }
 })()
