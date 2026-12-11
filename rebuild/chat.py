@@ -844,6 +844,8 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 renderer=(Path(__file__).parent/"ma_runtime"/"star_map.mjs").read_text(encoding="utf-8")
                 if path=="/star-map":
                     page=page.replace('<body>','<body data-personal="true">',1)
+                if admin:
+                    page=page.replace('<body','<body data-ma-receipts="true"',1)
                 return response("200 OK",page.replace("/* STAR_MAP_RENDERER */",renderer,1),html=True,star_embed=parse_qs(env.get("QUERY_STRING","")).get("embed")==["1"])
             if method=="GET" and path in ("/api/ma/star-map","/api/star-map"):
                 from . import ma_star_map
