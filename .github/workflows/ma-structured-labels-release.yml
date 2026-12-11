@@ -1,0 +1,22 @@
+name: Structured labels release regression
+on:
+  push:
+    branches: [release/ma-structured-labels-20261212]
+permissions:
+  contents: read
+jobs:
+  offline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r rebuild/requirements.txt numpy==1.26.4 onnxruntime==1.20.1 tokenizers==0.21.4
+      - run: python -m unittest rebuild.test_structured_labels rebuild.test_ma_evidence_policy rebuild.test_ma_evidence_shadow_e2e rebuild.test_ma_product rebuild.test_ma_history_sync rebuild.test_ma_persistent -v
