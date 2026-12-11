@@ -175,6 +175,23 @@ class LocalAccounts:
 def cookie(token=None):
     return COOKIE+"="+(token or "")+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age="+str(TTL if token else 0)
 
+LOGIN_CSRF_COOKIE = "__Host-synora_login_csrf"
+LOGIN_CSRF_TTL = 600
+
+def login_csrf_cookie(token=None):
+    return LOGIN_CSRF_COOKIE+"="+(token or "")+"; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age="+str(LOGIN_CSRF_TTL if token else 0)
+
+def login_csrf_valid(env, body):
+    value=body.get("csrf")
+    if not isinstance(value,str) or not TOKEN.fullmatch(value):return False
+    try:
+        cookies=SimpleCookie()
+        cookies.load(env.get("HTTP_COOKIE",""))
+        item=cookies.get(LOGIN_CSRF_COOKIE)
+        return item is not None and TOKEN.fullmatch(item.value) is not None and hmac.compare_digest(item.value,value)
+    except (CookieError,ValueError,TypeError):
+        return False
+
 def origin_host(value):
     u=urlsplit(value)
     if u.scheme!="https" or not u.hostname or u.username or u.password or u.path or u.query or u.fragment:
@@ -200,7 +217,7 @@ def mount(existing,native,accounts,access_principal,access_origin,local_origin):
     access_host=origin_host(access_origin);local_host=origin_host(local_origin)
     if access_host==local_host:raise ValueError("independent native login origin required")
     login=page("Synora · 账号登录",
-        '<p>使用管理员分配的账号和密码。</p><form method="post" id="login">'+field("username","账号",auto="username")+field("password","密码","password","current-password")+'<button>登录</button></form><a href="'+html.escape(access_origin,quote=True)+'/">邮箱登录</a>',
+        '<p>使用管理员分配的账号和密码。</p><form method="post" id="login">'+field("username","账号",auto="username")+field("password","密码","password","current-password")+'<input type="hidden" name="csrf" value="__LOGIN_CSRF_PLACEHOLDER__"><button>登录</button></form><a href="'+html.escape(access_origin,quote=True)+'/">邮箱登录</a>',
         "bind('login',async d=>{await post('/api/account/login',d);location.replace('/');});")
     account=page("我的账号",'<a href="/">返回聊天</a><form method="post" id="change">'+field("old","当前密码","password","current-password")+field("new","新密码（至少12字符）","password","new-password")+'<button>修改密码</button></form><form method="post" id="logout"><button>退出登录</button></form>',
         "bind('change',async d=>{await post('/api/account/change',d);location.replace('/login');});bind('logout',async()=>{await post('/api/account/logout',{});location.replace('/login');});")
@@ -209,26 +226,36 @@ def mount(existing,native,accounts,access_principal,access_origin,local_origin):
     def request(env,expected,*,login=False):
         origin=env.get("HTTP_ORIGIN")
         valid=origin==expected
-        # Only native login gets a same-origin Referer fallback. Explicitly
-        # invalid or opaque Origin values must never be rescued by Referer.
-        if login and origin is None:
-            referer=env.get("HTTP_REFERER","")
-            try:
-                u=urlsplit(referer)
-                target=urlsplit(expected)
-                valid=(not any(ord(c)<=32 or ord(c)==127 or c==chr(92) for c in referer)
-                       and u.scheme==target.scheme and u.hostname==target.hostname
-                       and (443 if u.port is None else u.port)==(443 if target.port is None else target.port)
-                       and u.username is None and u.password is None and not u.fragment)
-            except (ValueError,TypeError):
-                valid=False
-        if not valid or (login and env.get("HTTP_SEC_FETCH_SITE") in ("cross-site","same-site")):
-            raise PermissionError("请求来源不正确，请使用系统浏览器直接打开登录网址")
+        fallback=False
+        if login:
+            if env.get("HTTP_SEC_FETCH_SITE") in ("cross-site","same-site"):
+                raise PermissionError("请求来自其他网站，请直接打开登录网址")
+            if origin in (None,"","null"):
+                referer=env.get("HTTP_REFERER","")
+                if referer:
+                    try:
+                        u=urlsplit(referer)
+                        target=urlsplit(expected)
+                        same=(not any(ord(c)<=32 or ord(c)==127 or c==chr(92) for c in referer)
+                              and u.scheme==target.scheme and u.hostname==target.hostname
+                              and (443 if u.port is None else u.port)==(443 if target.port is None else target.port)
+                              and u.username is None and u.password is None and not u.fragment)
+                    except (ValueError,TypeError):
+                        same=False
+                    if not same:raise PermissionError("请求来源网址不正确")
+                    valid=origin is None
+                # Opaque/missing origin is not evidence of a different site.
+                # A browser-bound page token can prove same-origin access.
+                fallback=not valid
+            elif not valid:
+                raise PermissionError("请求来源域名不正确，请直接打开登录网址")
+        if not valid and not fallback:raise PermissionError("请求来源不正确，请使用系统浏览器直接打开登录网址")
         if env.get("CONTENT_TYPE","").split(";")[0]!="application/json":raise ValueError("需要 JSON")
         n=int(env.get("CONTENT_LENGTH") or 0)
         if not 0<n<=4096:raise ValueError("请求过大或为空")
         body=json.loads(env["wsgi.input"].read(n))
         if not isinstance(body,dict):raise ValueError("无效请求")
+        if fallback and not login_csrf_valid(env,body):raise PermissionError("登录页面验证已失效，请刷新页面并允许Cookie后重试")
         return body
     def app(env,start):
         host=env.get("HTTP_HOST","").lower();path=env.get("PATH_INFO","");method=env.get("REQUEST_METHOD","GET")
@@ -238,7 +265,9 @@ def mount(existing,native,accounts,access_principal,access_origin,local_origin):
                 if path.startswith("/admin") or path.startswith("/api/admin/"):return send("403 Forbidden",{"error":"普通账号不能访问后台"})
                 if method=="GET" and path in ("/","/login"):
                     authenticated=accounts.session(env)
-                    if not authenticated:return send("200 OK",login,page=True,referrer_policy="same-origin")
+                    if not authenticated:
+                        csrf=secrets.token_hex(32)
+                        return send("200 OK",login.replace("__LOGIN_CSRF_PLACEHOLDER__",csrf),page=True,referrer_policy="same-origin",extra=(("Set-Cookie",login_csrf_cookie(csrf)),))
                     if path=="/login":return send("303 See Other",{},extra=(("Location","/"),))
                     return native(env,start)
                 if method=="GET" and path=="/account":
@@ -250,7 +279,7 @@ def mount(existing,native,accounts,access_principal,access_origin,local_origin):
                         token,limited=accounts.login(d["username"],d["password"])
                         if limited:return send("429 Too Many Requests",{"error":"尝试次数过多，请稍后再试"})
                         if not token:return send("401 Unauthorized",{"error":"账号或密码错误"})
-                        return send("200 OK",{"ok":True},extra=(("Set-Cookie",cookie(token)),))
+                        return send("200 OK",{"ok":True},extra=(("Set-Cookie",login_csrf_cookie()),("Set-Cookie",cookie(token))))
                     if not accounts.session(env):return send("401 Unauthorized",{"error":"请重新登录"})
                     if path.endswith("/change"):accounts.change(env,d["old"],d["new"])
                     else:accounts.logout(env)
