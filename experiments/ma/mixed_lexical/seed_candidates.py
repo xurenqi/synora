@@ -50,8 +50,8 @@ class PhraseCache:
             docs = [[w for _,_,w in r] for s in window for r in runs(s)]
             models = None
             if docs:
-                p1 = Phrases(docs,min_count=2,threshold=.15,scoring='npmi').freeze()
-                p2 = Phrases([p1[d] for d in docs],min_count=2,threshold=.15,scoring='npmi').freeze()
+                p1 = Phrases(docs,min_count=2,threshold=.15,scoring='npmi',delimiter='\x1f').freeze()
+                p2 = Phrases([p1[d] for d in docs],min_count=2,threshold=.15,scoring='npmi',delimiter='\x1e').freeze()
                 models = (p1,p2)
             self.models, self.key, self.window = models, key, window
             self.builds += 1
@@ -65,7 +65,7 @@ class PhraseCache:
             for output in (p1[ws],p2[p1[ws]]):
                 i = 0
                 for w in output:
-                    parts = w.split('_'); j = i+len(parts)
+                    parts = re.split(r'[\x1e\x1f]',w); j = i+len(parts)
                     if ws[i:j] != parts: break
                     if j-i>1: yield r[i][0],r[j-1][1],' '.join(parts)
                     i=j
@@ -132,7 +132,7 @@ def propose(text, reference, history, cache, lexical, bm25, limit=32, *, append_
     from packaging.version import Version,InvalidVersion
     for m in DOTTED.finditer(text):
         a,b=m.span(); raw=m.group(); context=text[max(0,a-24):a].casefold(); tail=text[b:b+8]
-        unit=bool(re.match(r'(?:v|a|ma|kv|mm|cm|kg|hz|%)\b|%|伏|米|度',tail,re.I))
+        unit=bool(re.match(r'(?:v|a|ma|kv|mm|cm|kg|hz)(?![A-Za-z0-9_])|%|伏|米|度',tail,re.I))
         version=bool(re.search(r'python\s*$|版本\s*$|version\s*$|release\s*$|v\s*$',context)) or raw.lower().startswith('v')
         try: emit(a,b,str(Version(raw)),'version','packaging',.94 if version else (.2 if unit else .48))
         except InvalidVersion: pass
