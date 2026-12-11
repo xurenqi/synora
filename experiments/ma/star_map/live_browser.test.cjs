@@ -84,6 +84,26 @@ const base='http://127.0.0.1:18769';
    const frame=page.frameLocator('#chat-star-frame');
    await frame.locator('#scopeText').waitFor({state:'visible'});
    assert.equal(await frame.locator('#scopeText').textContent(),'本轮对话');
+   await frame.locator('#status').filter({hasText:'概念星图'}).waitFor();
+   await page.route('**/api/ma/observation/*',route=>route.fulfill({json:{records:[{
+      turn:'1'.repeat(32),recorded:true,reason:'calibrated_candidate',candidate_count:2,offered_count:1,
+      diagnostics:{history_events:24},selection:'projected',generation:'completed',
+      candidates:[{quote:'测试原文 <script>text</script>',score:1.23,gain:0.44,origin:'recent',offered:true,projected:true}]
+   }]}}));
+   await frame.locator('#receiptButton').click();
+   await frame.locator('#receiptPanel').getByText('真实 MA 联想记录').waitFor();
+   assert((await frame.locator('#receiptPanel').innerText()).includes('原始评分 1.23'));
+   assert((await frame.locator('#receiptPanel').innerText()).includes('部分候选原文已不可用'));
+   assert((await frame.locator('#receiptPanel').innerText()).includes('不能证明回答使用了该记忆'));
+   assert.equal(await frame.locator('#receiptPanel script').count(),0);
+   assert.equal(await frame.locator('#map').getAttribute('data-simulation'),'off');
+   await frame.locator('#receiptButton').click();
+   assert(!(await frame.locator('#receiptPanel').isVisible()));
+   await frame.locator('#receiptButton').click();
+   await frame.locator('#receiptPanel').getByText('真实 MA 联想记录').waitFor();
+   await frame.locator('#scope').click();
+   assert(!(await frame.locator('#receiptPanel').isVisible()));
+   assert(!(await frame.locator('#receiptButton').isVisible()));
    await page.locator('#chat-star-close').click();
    assert(!(await page.locator('#chat-star-dialog').isVisible()));
    assert.deepEqual(errors,[]);
@@ -105,6 +125,8 @@ const base='http://127.0.0.1:18769';
   await f.locator('#scopeText').waitFor({state:'visible'});
   assert.equal(await f.locator('#scopeText').textContent(),'本轮对话');
   assert.equal(await f.locator('#mode option[value="raw"]').count(),0);
+  assert(!(await f.locator('#receiptButton').isVisible()));
+  assert.equal((await friendContext.request.get(base+'/api/ma/observation/'+'1'.repeat(32))).status(),403);
   await f.locator('#status').filter({hasText:'概念星图'}).waitFor();
   assert((await f.locator('#nodeSelect option').allTextContents()).includes('灯塔'));
   assert.equal(await f.locator('#pulse').getAttribute('aria-pressed'),'true');
