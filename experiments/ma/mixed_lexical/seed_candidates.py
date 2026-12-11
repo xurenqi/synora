@@ -75,7 +75,7 @@ ABS = re.compile(r'(?<!\d)\d{4}(?:年\d{1,2}月\d{1,2}[日号]|[-/]\d{1,2}[-/]\d
 REL = re.compile(r'大后天|大前天|昨天|今天|明天|后天|前天|上周|下周|tomorrow|yesterday|today',re.I)
 TECH = re.compile(r'(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]*(?:\+{1,2}|#)(?![A-Za-z0-9_+#])')
 
-def propose(text, reference, history, cache, lexical, bm25, limit=32, *, append_only=False):
+def propose(text, reference, history, cache, lexical, bm25, limit=32, *, append_only=False, raw_candidates=False, specificity_provider=None):
     """lexical(text) yields (start,end,value) using the existing MA adapter.
     bm25 is the existing owner-scoped index with n and df. Missing df is neutral.
     reference is the original timezone-aware message time, never wall clock.
@@ -120,7 +120,7 @@ def propose(text, reference, history, cache, lexical, bm25, limit=32, *, append_
     def jio():
         import jionlp as jio
         # Extractor provides original offsets, parser uses explicit time base.
-        for x in jio.ner.extract_time(text,time_base=reference.strftime("%Y-%m-%d %H:%M:%S"),with_parsing=True):
+        for x in jio.ner.extract_time(text,time_base=[reference.year,reference.month,reference.day,reference.hour,reference.minute,reference.second],with_parsing=True):
             a,b=x['offset']; detail=x.get('detail')
             if detail and text[a:b]==x['text']:
                 emit(a,b,json.dumps(detail,ensure_ascii=False,sort_keys=True),'date','jionlp',.8)
@@ -145,14 +145,19 @@ def propose(text, reference, history, cache, lexical, bm25, limit=32, *, append_
     # Overlapping spans share one budget; repeated normalized values also share it.
     rows=[]
     for (a,b,v,k),(c,src) in sorted(candidates.items()):
-        n=bm25.n
-        df=bm25.df.get(v)
-        if n and df is not None and 0<=df<=n:
-            idf=math.log1p((n-df+.5)/(df+.5)) # existing Okapi formula
-            spec=.2+.8*min(1.,idf/math.log1p((n+.5)/.5))
-        else: spec=.5 # missing from old tokenizer is not proof of rarity
+        if specificity_provider is not None:
+            spec=specificity_provider(v,k,temporal)
+        else:
+            n=bm25.n
+            df=bm25.df.get(v)
+            if n and df is not None and 0<=df<=n:
+                idf=math.log1p((n-df+.5)/(df+.5)) # existing Okapi formula
+                spec=.2+.8*min(1.,idf/math.log1p((n+.5)/.5))
+            else: spec=.5 # missing from old tokenizer is not proof of rarity
         if temporal and k in ('date','time','relative-cue'): spec=max(spec,.85)
         rows.append((a,b,v,k,c,tuple(sorted(src)),spec,c*spec))
+    if raw_candidates:
+        return [Seed(a,b,text[a:b],v,k,src,c,s,w,-1) for a,b,v,k,c,src,s,w in rows],errors
     # Select after inspecting the entire text, not the first 32 tokens.
     ranked=sorted(rows,key=lambda r:(-r[7],r[0],-(r[1]-r[0]),r[2],r[3]))
     selected=[]; seen=set()
