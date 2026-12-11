@@ -654,7 +654,7 @@ class Chat:
                             ma_trial=(request_id,proposal)
                 dispatch,messages = effective_dispatch,effective_messages
                 if direct_receipt is not None:
-                    cognition._diagnostic(self.store,owner,event,"rebuild.ma.direct_projection",direct_receipt)
+                    cognition._diagnostic(self.store,owner,event,"rebuild.ma.direct_projection",{**direct_receipt,"cue_digest":ma_advisor._digest(prompt)})
                 if unified and ma_consume and dispatch.get("kind")=="preflight" and not ma_unified.verbatim(prompt):
                     # Internal, turn-scoped capability. No account, time range,
                     # archive permission or source identifier can be supplied
@@ -662,7 +662,7 @@ class Chat:
                     def ma_lookup(query):
                         return ma_unified.secondary_recall(self.store,owner,request_id,query,
                             before=sampled_at,visible=visible_ids,archive=ma_archive_enabled,
-                            observe=lambda payload:cognition._diagnostic(self.store,owner,event,"rebuild.ma.secondary",payload))
+                            observe=lambda payload:cognition._diagnostic(self.store,owner,event,"rebuild.ma.secondary",{**payload,"cue_digest":ma_advisor._digest(prompt)}))
                 self.store.emit("rebuild.ma.shadow",{
                     "turn":request_id,"route":proposal["route"],"reason":proposal["reason"],
                     "mode":"consume" if ma_consume else "shadow","archive":ma_archive_enabled,
