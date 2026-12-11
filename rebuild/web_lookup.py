@@ -308,7 +308,7 @@ def _weather_search(q,providers):
         reason=failure_reason(exc)
         record("weather","unavailable",reason)
         transient=(reason in ("timeout","dns_error","connection_error","invalid_response","http_408","http_500","http_502","http_503","http_504"))
-        if not transient or not providers.get("weather_fallback_exa") or getattr(exc,"headers",{}).get("Retry-After"):
+        if not transient or not providers.get("weather_fallback_exa") or (getattr(exc,"headers",None) or {}).get("Retry-After"):
             return [],failure(),attempts,"weather"
     started=time.monotonic()
     query=q+" 天气预报 今天 明天 后天"
@@ -405,6 +405,7 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
     result={"source":weather_source if source=="weather" else source if source!="auto" else actual_source,"retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),"status":"selected" if items else "no_results","results":[]}
     if candidate_count is not None: result["unique_candidates"]=candidate_count
     result.update(freshness)
+    if weather_attempts is not None:result["source_attempts"]=weather_attempts
     if source=="bilibili":
         result.update(evidence_kind="search_index_only",video_content_read=False,subtitle_read=False,
             evidence_note="仅公开搜索索引资料，非B站实时API、非字幕或视频内容；不得声称看过视频，不保证统计数字实时。")
@@ -416,7 +417,6 @@ def search(args,*,port=None,hosts=frozenset(),providers=None):
             trial={**result,"results":[*result["results"],item]}
             if len(json.dumps(trial,ensure_ascii=False))<=MAX_EVIDENCE: result=trial
     if not result["results"]: result["status"]="no_results"
-    if weather_attempts is not None:result["source_attempts"]=weather_attempts
     return result
 
 def configured_tools(env):
