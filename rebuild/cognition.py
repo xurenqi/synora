@@ -52,6 +52,114 @@ def packet(text):
             return {}
     return value if isinstance(value,dict) else {}
 
+
+_PREFLIGHT_FIELDS=("web_lookup","tool_lookup","ma_lookup","history_lookup","time_lookup")
+_PREFLIGHT_PREFIX=re.compile(r"^(web_lookup|tool_lookup|ma_lookup|history_lookup|time_lookup)\s*[:：]\s*")
+_PREFLIGHT_NEED=re.compile(r'"need"\s*:\s*"((?:web_lookup|tool_lookup|ma_lookup|history_lookup|time_lookup)\s*[:：]\s*)')
+
+
+def _unique_object(pairs):
+    value={}
+    for k,v in pairs:
+        if k in value:
+            raise ValueError("duplicate JSON field")
+        value[k]=v
+    return value
+
+
+def _preflight_json(text):
+    return json.loads(text,object_pairs_hook=_unique_object)
+
+
+def _preflight_decode(text):
+    # Preserve quoted content; tolerate ordinary trailing commas only.
+    try:
+        return _preflight_json(text)
+    except ValueError:
+        cleaned=re.sub(r'"(?:\\.|[^"\\])*"|,\s*(?=[}\]])',
+                       lambda m:m[0] if m[0].startswith('"') else "",text)
+        return _preflight_json(cleaned)
+
+
+def _normalize_preflight(obj):
+    """Normalize representation, never infer permission or tool arguments."""
+    if not isinstance(obj,dict):
+        return None
+    obj=dict(obj)
+    need=obj.get("need")
+    wrapped=None
+    if isinstance(need,dict):
+        wrapped=need
+    elif isinstance(need,str):
+        value=need.strip()
+        prefix=_PREFLIGHT_PREFIX.match(value)
+        if prefix:
+            try:
+                wrapped={prefix[1]:_preflight_decode(value[prefix.end():])}
+            except (ValueError,TypeError):
+                return None
+        elif value.startswith("{"):
+            try:
+                inner=_preflight_decode(value)
+            except (ValueError,TypeError):
+                return None if any(k in value for k in _PREFLIGHT_FIELDS) else obj
+            if isinstance(inner,dict) and any(k in inner for k in _PREFLIGHT_FIELDS):
+                wrapped=inner
+    if wrapped is not None:
+        keys=set(wrapped)
+        if len(keys)!=1 or not keys.issubset(_PREFLIGHT_FIELDS) or any(k in obj for k in _PREFLIGHT_FIELDS):
+            return None
+        obj.update(wrapped)
+        obj["need"]=""
+    for key in _PREFLIGHT_FIELDS:
+        if key in obj and isinstance(obj[key],str):
+            try:
+                obj[key]=_preflight_decode(obj[key].strip())
+            except (ValueError,TypeError):
+                return None
+        # A declared lookup cannot disappear into the generic planner.
+        if key in obj and obj[key] is not None and not isinstance(obj[key],dict):
+            return None
+    return obj
+
+
+def preflight_object(text):
+    """Repair only a bounded, explicit need:tool:{JSON} envelope.
+
+    Full outer object and inner object must parse with unique keys; no
+    extraction from arbitrary prose, no invented allow=true, no extra calls.
+    """
+    if not isinstance(text,str) or len(text)>10000:
+        return None
+    s=text.strip().lstrip("\ufeff").strip()
+    s=re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$","",s,flags=re.I)
+    try:
+        obj=_preflight_decode(s)
+        if isinstance(obj,str) and len(obj)<=10000:
+            obj=_preflight_decode(obj.strip())
+        return _normalize_preflight(obj)
+    except (ValueError,TypeError,RecursionError):
+        pass
+    matches=list(_PREFLIGHT_NEED.finditer(s))
+    if len(matches)!=1:
+        return None
+    match=matches[0]
+    try:
+        inner,end=json.JSONDecoder(object_pairs_hook=_unique_object).raw_decode(s,match.end())
+        if not isinstance(inner,dict) or end>=len(s) or s[end]!='"':
+            return None
+        tool=_PREFLIGHT_PREFIX.match(match[1])[1]
+        wrapped={tool:inner}
+        # Replace only the malformed need string, then validate the entire envelope.
+        start=match.start(1)-1
+        obj=_preflight_decode(s[:start]+json.dumps(wrapped,ensure_ascii=False)+s[end+1:])
+        if not isinstance(obj,dict) or obj.get("need")!=wrapped:
+            return None
+        return _normalize_preflight(obj)
+    except (ValueError,TypeError,RecursionError):
+        return None
+
+
 def model_runtime(runtime, name, limit=768, timeout=20):
     provider=runtime.providers[name]
     if not isinstance(provider,CompatibleProvider):
@@ -126,7 +234,7 @@ async def _respond(runtime,owner,provider,messages,*,event_seq,slot,instruction_
     response=await runtime.respond(provider,messages,event_seq=event_seq,slot=slot)
     if options is not None and not slot.startswith("rebuild-cognition-followup-"):
         try:
-            result=packet(response.text)
+            result=(preflight_object(response.text) or {}) if slot=="rebuild-cognition-preflight" else packet(response.text)
             data=json.loads(messages[1]["content"])
             if slot in ("rebuild-cognition-classify","rebuild-cognition-final-classify"):
                 valid=all(isinstance(result.get(k),str) for k in ("thought","need","reply"))
@@ -458,7 +566,8 @@ def ma_lookup_query(args):
 
 
 def preflight_packet(obj):
-    if not isinstance(obj,dict): return None
+    obj=_normalize_preflight(obj)
+    if obj is None: return None
     # These fields are already inside a structured envelope. Nested formatting
     # is not a reason to discard a legitimate information need.
     context,need=obj.get("context"),obj.get("need")
@@ -815,7 +924,7 @@ def _restore_preflight_sources(original,sent,response):
                  and b["source"].startswith("ma:") and len(b["source"])>12}
         if not aliases:
             return response
-        result=packet(response.text)
+        result=preflight_object(response.text) or {}
         evidence=result.get("evidence")
         if not isinstance(evidence,list):
             return response
@@ -1081,7 +1190,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
     if kind=="preflight":
         try:
             request_messages,suffix=_preflight_messages(prompts,prompt,messages,known_context,tools,ma_lookup_available=ma_lookup is not None)
-            p=preflight_packet(packet((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,request_messages,
+            p=preflight_packet(preflight_object((await _respond(model_runtime(runtime,selector,timeout=20),owner,selector,request_messages,
                 event_seq=event,slot="rebuild-cognition-preflight",instruction_suffix=suffix,switch_prompts=prompts,switch_tools=tools)).text))
         except Exception:
             p=None
