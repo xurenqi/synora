@@ -13,7 +13,7 @@ from .chat import Chat, make_app
 from .model_config import ModelConfig, dialogue_sampling
 from .mcp_lookup import configured_tools
 from .web_lookup import configured_tools as configured_web
-from .invites import InviteList
+from .invites import BlockList
 from .tool_startup import start as start_tools
 
 
@@ -90,7 +90,7 @@ def create_app():
     u=urlsplit(origin)
     if u.scheme!="https" or not u.hostname or u.username or u.password or u.path or u.query or u.fragment:
         raise ValueError("HTTPS origin required")
-    invites=InviteList(env["SYNORA_DATA_DIR"],env["SYNORA_OWNER_EMAIL"],env.get("SYNORA_GUEST_EMAILS","").split(","))
+    invites=BlockList(env["SYNORA_DATA_DIR"],env["SYNORA_OWNER_EMAIL"])
     identity=AccessAuth(env["SYNORA_ACCESS_ISSUER"],env["SYNORA_ACCESS_AUDIENCE"],env["SYNORA_OWNER_EMAIL"],invites=invites)
     settings=ModelConfig(env["SYNORA_DATA_DIR"],configured_providers(env),qwen_endpoint)
     tools={**configured_tools(env),**configured_web(env)}
