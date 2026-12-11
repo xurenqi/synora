@@ -655,7 +655,7 @@ class Chat:
                 dispatch,messages = effective_dispatch,effective_messages
                 if direct_receipt is not None:
                     cognition._diagnostic(self.store,owner,event,"rebuild.ma.direct_projection",{**direct_receipt,"cue_digest":ma_advisor._digest(prompt)})
-                if unified and ma_consume and dispatch.get("kind")=="preflight" and not ma_unified.verbatim(prompt):
+                if unified and ma_consume and dispatch.get("kind") in ("direct","preflight") and not ma_unified.verbatim(prompt):
                     # Internal, turn-scoped capability. No account, time range,
                     # archive permission or source identifier can be supplied
                     # by the selector.
