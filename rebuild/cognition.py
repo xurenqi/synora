@@ -358,30 +358,48 @@ def available_tools(store,owner,extra):
     return result
 
 async def public_web_lookup(runtime,owner,event,tools,args,*,prompt=None):
-    # Only the configured auxiliary task can select this capability. No model
-    # supplies an endpoint, credentials or arbitrary browser instructions.
-    if web.TOOL not in tools or web.clean_query(args) is None: return FAIL
-    args=web.clean_query(args)
-    if args['source']=='auto' and 'recency_days' not in args:
-        days=web.search_convergence.infer_days(prompt)
-        if days:args['recency_days']=days
+    # Record actual execution and fixed diagnostic codes, never query contents.
+    requested=web.clean_query(args)
+    source=requested["source"] if requested else "unknown"
     started=time.monotonic()
-    def finished(status,reason=None):
-        payload={"tool":web.TOOL,"status":status,"stage":"search",
+    lookup_id=_event(runtime.store,owner,event,"rebuild.cognition.lookup",{"tool":web.TOOL,"source":source})
+    def finished(status,reason=None,result=None):
+        payload={"tool":web.TOOL,"lookup_id":lookup_id,"source":source,"status":status,"stage":"search",
                  "elapsed_ms":round((time.monotonic()-started)*1000)}
         if reason:payload["reason"]=reason
+        if isinstance(result,dict):
+            actual=result.get("source")
+            if isinstance(actual,str):payload["actual_source"]=actual
+            if isinstance(result.get("source_attempts"),list):payload["source_attempts"]=result["source_attempts"][:2]
+            if status=="selected":
+                payload["result_count"]=len(result["results"]) if isinstance(result.get("results"),list) else None
+                payload["result_chars"]=len(json.dumps(result,ensure_ascii=False))
         _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",payload)
+    if requested is None:
+        finished("unavailable","invalid_arguments")
+        return FAIL
+    if web.TOOL not in tools:
+        finished("unavailable","not_configured")
+        return FAIL
+    args=requested
+    if args["source"]=="auto" and "recency_days" not in args:
+        days=web.search_convergence.infer_days(prompt)
+        if days:args["recency_days"]=days
     try:
-        _event(runtime.store,owner,event,"rebuild.cognition.lookup",{"tool":web.TOOL})
-        budget=web.search_budget(args['source'])
+        budget=web.search_budget(args["source"])
         result=await asyncio.wait_for(tools[web.TOOL][1](args),timeout=budget+(3 if budget>8 else 2))
         if not isinstance(result,dict) or result.get("status")!="selected":
             status=result.get("status") if isinstance(result,dict) else None
-            finished("unavailable",status if status in ("no_results","not_configured") else "invalid_response")
+            reason=result.get("reason") if isinstance(result,dict) else None
+            finished("unavailable",reason if isinstance(reason,str) else status if status in ("no_results","not_configured") else "invalid_response",result)
             _diagnostic(runtime.store,owner,event,"rebuild.cognition.result",{"status":"unavailable","context":"未取得公开网络资料。"})
             return FAIL
-        _event(runtime.store,owner,event,"rebuild.cognition.observed",{"tool":web.TOOL,"result":result})
-        finished("selected")
+        # The observed evidence records the actual provider; transport receipts
+        # belong to run details, not the model's evidence context.
+        result=dict(result)
+        attempts=result.pop("source_attempts",None)
+        _event(runtime.store,owner,event,"rebuild.cognition.observed",{"tool":web.TOOL,"lookup_id":lookup_id,"result":result})
+        finished("selected",result={**result,"source_attempts":attempts} if attempts else result)
         _event(runtime.store,owner,event,"rebuild.cognition.result",{"status":"selected","context":"已取得有来源的公开网络资料。"})
         return result
     except Exception as exc:
@@ -390,16 +408,19 @@ async def public_web_lookup(runtime,owner,event,tools,args,*,prompt=None):
         return FAIL
 
 async def direct_web_lookup(runtime,owner,event,tools,name,args):
-    if name not in direct_web.NAMES or name not in tools or direct_web.clean(args) is None:return FAIL
+    if name not in direct_web.NAMES:return FAIL
     import time
     started=time.monotonic()
-    _event(runtime.store,owner,event,"rebuild.cognition.lookup",{"tool":name})
+    lookup_id=_event(runtime.store,owner,event,"rebuild.cognition.lookup",{"tool":name})
+    if name not in tools or direct_web.clean(args) is None:
+        _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",{"tool":name,"lookup_id":lookup_id,"status":"unavailable","stage":"dispatch","reason":"not_configured" if name not in tools else "invalid_arguments","elapsed_ms":0})
+        return FAIL
     result={}
     try:
         result=await asyncio.wait_for(tools[name][1](args),timeout=12)
         if isinstance(result,dict) and result.get("status")=="selected":
-            _event(runtime.store,owner,event,"rebuild.cognition.observed",{"tool":name,"result":result})
-            _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",{"tool":name,"status":"selected","elapsed_ms":round((time.monotonic()-started)*1000)})
+            _event(runtime.store,owner,event,"rebuild.cognition.observed",{"tool":name,"lookup_id":lookup_id,"result":result})
+            _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",{"tool":name,"lookup_id":lookup_id,"status":"selected","elapsed_ms":round((time.monotonic()-started)*1000)})
             return result
     except TimeoutError:
         result={"stage":"dispatch","reason":"timeout"}
@@ -412,7 +433,7 @@ async def direct_web_lookup(runtime,owner,event,tools,name,args):
     reason=data.get("reason")
     stage=stage if isinstance(stage,str) and stage in stages else "dispatch"
     reason=reason if isinstance(reason,str) and (reason in reasons or re.fullmatch(r"http_[1-5][0-9]{2}",reason)) else "tool_error"
-    _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",{"tool":name,"status":"unavailable","stage":stage,"reason":reason,"elapsed_ms":round((time.monotonic()-started)*1000)})
+    _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",{"tool":name,"lookup_id":lookup_id,"status":"unavailable","stage":stage,"reason":reason,"elapsed_ms":round((time.monotonic()-started)*1000)})
     return FAIL
 
 async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selector=cp.DEFAULT_PROVIDER, prompts=None, multi=False):
@@ -1313,6 +1334,8 @@ async def _preflight_batch(runtime,owner,event,prompt,messages,tools,p,*,selecto
         values=await asyncio.gather(*(one(k,args) for k,args in choices))
         records.extend({"tool":k,"args":args,"result":v} for (k,args),v in zip(choices,values))
     choices=selected(p)
+    if p.get("lookup_unavailable"):
+        _diagnostic(runtime.store,owner,event,"rebuild.cognition.lookup.rejected",{"reason":"selection_invalid"})
     if not choices:
         lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,_recent(messages),selector=selector,prompts=prompts,multi=True) if p["need"] and not p.get("lookup_unavailable") else (FAIL if p.get("lookup_unavailable") else "")
         if isinstance(lookup,dict) and lookup.get("source")=="preflight_multi_plan":
