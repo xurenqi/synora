@@ -20,9 +20,9 @@ select{max-width:100%;font:inherit;padding:6px;border:1px solid #ded3e9;border-r
 <label for="edgeKind" id="edgeLabel">关联类型</label><select id="edgeKind"><option value="all">全部</option><option value="cooccurrence">同句共现</option><option value="concept_transition">词语转移</option></select><button id="less">收起</button><button id="more">展开</button><button id="reset">复位</button>
 <button id="zoomIn">放大</button><button id="zoomOut">缩小</button>
 <button id="low" aria-pressed="false">轻量模式</button><button id="refresh">刷新数据</button><a id="backChat" href="/">返回聊天</a>
-</div><p id="scopeNote" class="scope-note"></p><p id="status" role="status">正在读取记忆索引…</p><div id="clusters" hidden><label for="groupSelect">星群</label> <select id="groupSelect"></select></div><div class="stage"><canvas id="map" tabindex="0" aria-label="记忆星图"></canvas><div id="graphTooltip" hidden></div></div>
+</div><p id="scopeNote" class="scope-note"></p><p id="status" role="status">正在读取记忆索引…</p><div id="clusters" hidden><label for="groupSelect">星群 · 关联分组</label> <select id="groupSelect"></select></div><div class="stage"><canvas id="map" tabindex="0" aria-label="记忆星图"></canvas><div id="graphTooltip" hidden></div></div>
 <div class="legend"></div><div class="labels"><span id="legendLow">单条来源 · 冷</span><span id="legendKind">来源条数（非置信度）</span><span id="legendHigh">多条来源 · 暖</span></div>
-<div id="selected" aria-live="polite"></div><label for="nodeSelect">选择任意线索</label> <select id="nodeSelect" aria-label="选择线索"></select><div id="relations"></div><p id="activation">暂无可核实的激活路径。</p></section><footer>原生 Canvas 2D · 只读 · 概念模式展示按所选范围采样的消息词语、同句共现及词语层重新计算的转移关系；它不是实体身份、事实、原始 MA 权重或真实激活。明确关系候选与底层模式保留原有含义。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
+<div id="selected" aria-live="polite"></div><label for="nodeSelect">选择任意线索</label> <select id="nodeSelect" aria-label="选择线索"></select><div id="relations"></div><p id="activation">暂无可核实的激活路径。</p></section><footer>原生 Canvas 2D · 只读 · 概念模式展示按所选范围采样的消息词语、同句共现及词语层重新计算的转移关系；它不是实体身份、事实、原始 MA 权重或真实激活。星群按关联紧密程度分组，组间仍可关联，不代表已确认的语义主题。明确关系候选与底层模式保留原有含义。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
 <script>/* STAR_MAP_RENDERER */</script><script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -57,7 +57,8 @@ const predicates={likes:"喜欢",visits:"爱去",owns:"拥有",category:"属于"
 function showSelection(n){
  $('selected').textContent=n?'探索中心：'+n.label+' · 显示 '+view.nodes.length+' / '+graph.nodes.length+' 个线索':'暂无线索';
  $('nodeSelect').value=n?.id||'';
- if(n&&graph?.groups){const byId=new Map(graph.nodes.map(v=>[v.id,v]));const adj=new Map(graph.nodes.map(v=>[v.id,[]]));for(const e of graph.edges){adj.get(e.source)?.push(e.target);adj.get(e.target)?.push(e.source)}const seen=new Set([n.id]),stack=[n.id];while(stack.length){for(const id of adj.get(stack.pop())||[])if(!seen.has(id)){seen.add(id);stack.push(id)}}const group=graph.groups.find(g=>seen.has(g.root));if(group)$('groupSelect').value=group.root}
+ if(n&&graph?.groups){const group=graph.groups.find(g=>g.root===n.group_id);if(group){$('groupSelect').value=group.root;$('selected').textContent+=' · 星群 '+group.label}}
+
  const area=$('relations');area.replaceChildren();
  if(!n||!graph)return;
  const labels=new Map(graph.nodes.map(v=>[v.id,v.label]));
