@@ -1,7 +1,7 @@
 name: Native login origin regression
 on:
   push:
-    branches: [integration/native-login-origin-20261211]
+    branches: [integration/native-login-origin-20261211, integration/native-login-page-token-20261211]
 permissions:
   contents: read
 jobs:
