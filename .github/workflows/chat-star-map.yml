@@ -1,7 +1,7 @@
 name: Chat star map integration
 on:
   push:
-    branches: [integration/chat-star-map-20261211, integration/star-map-global-coverage-20261211, integration/star-map-turn-focus-20261211, integration/star-map-single-turn-20261211, integration/star-map-communities-20261211, integration/preflight-compat-20261211, integration/time-priority-20261211, integration/multi-tools-20261211, integration/tool-array-20261211]
+    branches: [integration/chat-star-map-20261211, integration/star-map-global-coverage-20261211, integration/star-map-turn-focus-20261211, integration/star-map-single-turn-20261211, integration/star-map-communities-20261211, integration/preflight-compat-20261211, integration/time-priority-20261211, integration/multi-tools-20261211, integration/tool-array-20261211, integration/public-ad-filter-20261211]
 permissions:
   contents: read
 jobs:
@@ -17,7 +17,7 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install '.[rebuild,rebuild-concepts]'
-      - run: python -m unittest rebuild.test_cognition rebuild.test_ace_dispatch -v
+      - run: python -m unittest rebuild.test_cognition rebuild.test_ace_dispatch rebuild.test_search_convergence -v
       - run: python -m unittest discover -s rebuild/tests -p 'test_ma_*map.py' -v
       - run: python -m unittest discover -s rebuild/tests -p test_ma_chat_star_scope.py -v
       - run: python -m unittest rebuild.test_ma_advisor rebuild.test_ma_history_sync rebuild.test_admin_boundary -v
