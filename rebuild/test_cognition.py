@@ -257,6 +257,61 @@ class CognitionTests(unittest.TestCase):
                 self.assertEqual(chat.history("a",sid)[0]["answer"],"正常回复。")
                 self.assertEqual(len(ds.requests),1)
 
+
+    def test_preflight_compatible_envelopes(self):
+        args={"allow":True,"query":"2026年APEC会议 时间 地点 主题","source":"auto","read_article":False}
+        malformed='{"context":"","need":"web_lookup:{"allow":true,"query":"2026年APEC会议 时间 地点 主题","source":"auto","read_article":false}","evidence":[]}'
+        ordinary={"context":"","need":"","evidence":[],"web_lookup":args}
+        for raw in (malformed,json.dumps(ordinary),json.dumps(json.dumps(ordinary)),
+                    json.dumps({"need":"web_lookup:"+json.dumps(args)}),
+                    json.dumps({"need":{"web_lookup":args}}),
+                    json.dumps({"need":json.dumps({"web_lookup":args})}),
+                    json.dumps({"web_lookup":json.dumps(args)}),
+                    '\x60\x60\x60json\n'+json.dumps(ordinary)+'\n\x60\x60\x60'):
+            with self.subTest(raw=raw):
+                p=cognition.preflight_packet(cognition.preflight_object(raw))
+                self.assertIsNotNone(p)
+                self.assertEqual(p["web_lookup"],{k:v for k,v in args.items() if k!="allow"})
+                self.assertEqual(p["need"],"")
+        for raw in (
+            '{"need":"web_lookup:{"allow":true,"allow":false,"query":"APEC"}"}',
+            '{"need":"web_lookup:{"allow":true,"query":"APEC"}","web_lookup":{"allow":false}}',
+            '{"need":"web_lookup:{"allow":true,"query":"APEC"}","need":""}',
+            '{"need":"web_lookup:{"allow":true,"query":"APEC"}"} extra',
+            '{"need":"web_lookup:{"allow":true,"query":"APEC"}',
+            json.dumps({"need":{"web_lookup":args,"time_lookup":{}}}),
+            json.dumps({"need":"web_lookup: broken"}),
+            '{"web_lookup":{"allow":true,"allow":false,"query":"APEC"}}',
+        ):
+            with self.subTest(raw=raw):
+                self.assertIsNone(cognition.preflight_packet(cognition.preflight_object(raw)))
+        for bad in ({"allow":False,"query":"APEC"},{"query":"APEC"},
+                    {"allow":True,"query":"APEC","source":"unknown"}):
+            p=cognition.preflight_packet(cognition.preflight_object(json.dumps({"need":{"web_lookup":bad}})))
+            self.assertTrue(p["lookup_unavailable"])
+            self.assertNotIn("web_lookup",p)
+
+    def test_preflight_repaired_web_dispatch_respects_tool_availability(self):
+        raw='{"context":"","need":"web_lookup:{"allow":true,"query":"2026年APEC会议 时间 地点 主题","source":"auto","read_article":false}","evidence":[]}'
+        for enabled in (True,False):
+            with self.subTest(enabled=enabled),tempfile.TemporaryDirectory() as root:
+                ds=Sequence("DeepSeek","已收到。")
+                q=Sequence("Qwen",raw)
+                calls=[]
+                async def search(args):
+                    calls.append(args)
+                    return {"source":"test","status":"selected","results":[{"title":"APEC","url":"https://example.com/apec","excerpt":"公开测试资料"}]}
+                tools={"public_web_search":("搜索公开资料",search)} if enabled else {}
+                chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=False,cognitive_tools=tools)
+                ace.save_settings(chat.store,"owner","manual","B",False)
+                sid=chat.create("owner")
+                result=chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","查一下今年的APEC会议",web_allowed=enabled)
+                self.assertEqual(result["answer"],"已收到。")
+                self.assertEqual((len(ds.requests),len(q.requests)),(1,1))
+                self.assertEqual(len(calls),int(enabled))
+                if enabled:
+                    self.assertEqual(calls[0]["query"],"2026年APEC会议 时间 地点 主题")
+
     def test_flexible_protocol(self):
         self.assertEqual(cognition.demand("  \x60\x60\x60xml\n＜ 认知需求 ＞ 我想查天气 ＜/认知需求＞\n\x60\x60\x60"),"我想查天气")
         self.assertFalse(cognition.public_text("＜认知需求"))
