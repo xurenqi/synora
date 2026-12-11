@@ -71,7 +71,7 @@ def view(chat,owner,request=None):
             elif e["topic"]=="rebuild.ma.secondary_context":
                 refs=p.get("refs")
                 if isinstance(refs,list):
-                    secondary_context[byevent[p["chat_event"]]]={x for x in refs[:9] if isinstance(x,str)}
+                    secondary_context[byevent[p["chat_event"]]]={(x["ref"],x["quote_digest"]) for x in refs[:9] if isinstance(x,dict) and isinstance(x.get("ref"),str) and isinstance(x.get("quote_digest"),str)}
         # No model text or provider reasoning read. Only completion status.
         calls={}
         for r in db.execute("SELECT event_seq,provider,slot,status,created FROM model_calls WHERE event_seq IN ("+marks+") AND slot IN ('rebuild-chat','rebuild-chat-final','rebuild-cognition-preflight','rebuild-cognition-judge')",events):
@@ -81,7 +81,7 @@ def view(chat,owner,request=None):
             p=proposals.get(t["id"])
             record={"turn":t["id"],"created":t["created"],"state":t["state"],
                     "query":t["prompt"][:100] if ma_learning.safe(t["prompt"]) else None,
-                    "recorded":p is not None,"candidates":[],"candidate_count":0,"selection":"unknown",
+                    "recorded":p is not None,"primary_recorded":p is not None,"candidates":[],"candidate_count":0,"selection":"unknown",
                     "generation":"unknown"}
             if p is not None:
                 reason=p.get("reason")
@@ -150,7 +150,7 @@ def view(chat,owner,request=None):
                     c=live_candidate(db,owner,t,item) if attempt.get("cue_digest")==ma_advisor._digest(t["prompt"]) else None
                     if c:
                         c["returned"]=c["ref"] in returned
-                        c["context_retained"]=None if submitted is None else c["ref"] in submitted
+                        c["context_retained"]=None if submitted is None else (c["ref"],ma_advisor._digest(c["quote"])) in submitted
                         row["candidates"].append(c)
                 record["secondary"].append(row)
             record["recorded"]=record["recorded"] or at is not None or bool(record["secondary"])
