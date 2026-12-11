@@ -851,7 +851,7 @@ COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
     "跨会话事实缺依据且ma_lookup_available=true时用ma_lookup:{\"query\":\"完整语义线索\"}，保留人物对象时间，勿猜；不可用则need请求memory_search。新会话空不等于无记忆。"
     "本会话首尾/原话用history_lookup:{\"order\":\"oldest\",\"role\":\"user\",\"query\":\"\"}；order可为latest，role可为assistant/either，query为空或1至100字符关键词。"
     "连续查询加continue_lookup:true；高级检索交need。"
-    "物理世界时间用time_lookup:{}或{\"timezone\":\"Asia/Tokyo\"}，默认Asia/Shanghai，不用历史推测。"
+    "优先使用系统提供的时间信息，不足时再调用time_lookup:{}或{\"timezone\":\"Asia/Tokyo\"}，默认Asia/Shanghai，不用历史推测。"
     "只选必要查询1项；直查时need/context为空、evidence=[]；其余need≤600字符交规划。未选工具省略，闲聊不查。"
 )
 COMPACT_ACE=(
