@@ -26,7 +26,9 @@ def _digest(text):
 def _independent_text(text):
     # Raw digest remains authoritative for invalidation; this key only deduplicates
     # whitespace/case variants for reinforcement, not source identity.
-    return _digest(" ".join(text.casefold().split()))
+    normalized=" ".join(text.casefold().split())
+    normalized=re.sub(r"(?<=[\u3400-\u9fff])\s+|\s+(?=[\u3400-\u9fff])","",normalized)
+    return _digest(normalized)
 
 def _source_time(reference):
     if not isinstance(reference,datetime) or reference.utcoffset() is None:
