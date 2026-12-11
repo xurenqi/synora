@@ -6,7 +6,7 @@ from pathlib import Path
 from datetime import timedelta
 ROOT=Path(__file__).resolve().parents[3]
 sys.path[:0]=[str(ROOT),str(ROOT/'experiments/ma/concept_labels')]
-from eval_labels import build,evidence,BASE,la
+from eval_labels import build,evidence,timestamp,la
 from fresh_dialogue_cases import TEXTS, CASES, VISIBLE
 from labels import active_view,query_packet
 
@@ -14,7 +14,7 @@ from labels import active_view,query_packet
 def main(output):
  state,sources,cache,errors,_=build(TEXTS)
  assert not errors,errors
- ev=evidence(state); model=la.model(ev.rows); ref=BASE+timedelta(days=5);day=ref.timestamp()/86400
+ ev=evidence(state); model=la.model(ev.rows); ref=timestamp(len(TEXTS)-1)+timedelta(days=1);day=ref.timestamp()/86400
  active,states=active_view(state,sources,day)
  known={t['node'] for tags in active.values() for t in tags}
  cases=[]
