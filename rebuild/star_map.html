@@ -58,6 +58,15 @@ function receiptAvailability(){
  const allowed=canReceipts&&scope==='turn'&&!!graph;
  $('receiptButton').hidden=!allowed;$('receiptButton').disabled=!allowed||loadPending;
 }
+function receiptEvidence(parent,c,title,status){
+ const card=document.createElement('article');card.className='receipt-card';card.dataset.projected=String(c.projected===true||c.context_retained===true);parent.append(card);
+ receiptLine(card,'strong',title+' · '+status);
+ receiptLine(card,'p',typeof c.quote==='string'?c.quote:'原文不可用','receipt-quote');
+ const num=v=>typeof v==='number'&&Number.isFinite(v)?String(v):'未记录';
+ receiptLine(card,'p',(c.origin==='archive'?'历史归档':c.origin==='recent'?'近期历史':'来源范围未知')+' · 原始评分 '+num(c.score)+' · 增益 '+num(c.gain),'receipt-meta');
+ if(typeof c.similarity==='number'&&Number.isFinite(c.similarity))receiptLine(card,'p','二次召回相似度 '+num(c.similarity),'receipt-meta');
+ return card;
+}
 function showReceipt(record){
  const p=$('receiptPanel');p.replaceChildren();
  receiptLine(p,'h3','真实 MA 联想记录');
@@ -68,16 +77,26 @@ function showReceipt(record){
  if(Number.isInteger(d.history_events))receiptLine(p,'p','检索范围：'+d.history_events+' 个历史事件','receipt-meta');
  receiptLine(p,'p','筛选 · '+(Number.isInteger(record.offered_count)?'提交 '+record.offered_count+' 条候选':'提交数量未记录'),'receipt-stage');
  for(const [i,c] of (Array.isArray(record.candidates)?record.candidates.slice(0,3):[]).entries()){
-  const card=document.createElement('article');card.className='receipt-card';card.dataset.projected=String(c.projected===true);p.append(card);
   const status=c.projected===true?'已进入上下文':c.offered===true?'已提供给选择器':c.offered===false?'未提供给选择器':'筛选状态未知';
-  receiptLine(card,'strong','候选 '+(i+1)+' · '+status);
-  receiptLine(card,'p',typeof c.quote==='string'?c.quote:'原文不可用','receipt-quote');
-  const num=v=>typeof v==='number'&&Number.isFinite(v)?String(v):'未记录';
-  receiptLine(card,'p',(c.origin==='archive'?'历史归档':c.origin==='recent'?'近期历史':'来源范围未知')+' · 原始评分 '+num(c.score)+' · 增益 '+num(c.gain),'receipt-meta');
+  receiptEvidence(p,c,'候选 '+(i+1),status);
  }
  if(record.candidate_count>(record.candidates?.length||0))receiptLine(p,'p','部分候选原文已不可用或未通过来源校验，不显示。','receipt-meta');
  receiptLine(p,'p','采用 · '+(selectionText[record.selection]||selectionText.unknown),'receipt-stage');
  if(record.selection==='projected')receiptLine(p,'p',record.generation==='completed'?'后续模型调用已完成；不能证明回答使用了该记忆。':'后续模型调用未确认完成。','receipt-meta');
+ if(record.direct_projection){
+  const d=record.direct_projection;
+  receiptLine(p,'p','直接记忆投影 · '+(d.route||'路线未知')+' · '+(d.method==='literal'?'原话核验':d.method==='semantic'?'语义补充':'方式未知'),'receipt-stage');
+  if(d.candidate)receiptEvidence(p,{...d.candidate,projected:true},'实际投影来源','进入上下文');
+  else receiptLine(p,'p','原始来源已不可用或未通过版本校验。','receipt-meta');
+ }
+ for(const [i,a] of (Array.isArray(record.secondary)?record.secondary.slice(0,3):[]).entries()){
+  receiptLine(p,'p','二次语义召回 '+(i+1)+' · '+(a.status==='candidates'?'取得候选':a.status==='no_candidate'?'无候选':'未确认可用')+' · '+(a.candidate_count??0)+' 条候选','receipt-stage');
+  receiptLine(p,'p','通过来源校验 '+(a.returned_count??0)+' 条'+(Number.isInteger(a.statement_pool)?' · 语句池 '+a.statement_pool:'')+'；此评分与初次召回不可直接比较。','receipt-meta');
+  for(const [j,c] of (Array.isArray(a.candidates)?a.candidates.slice(0,3):[]).entries()){
+   const retained=c.context_retained===true?'本轮最终上下文包含同一来源':c.context_retained===false?'最终上下文未保留该来源':'最终上下文状态未记录';
+   receiptEvidence(p,c,'候选 '+(j+1),(c.returned?'返回证据':'未返回')+' · '+retained);
+  }
+ }
 }
 async function toggleReceipts(){
  if(receiptOpen){closeReceipts();syncPulse();return}
