@@ -213,7 +213,7 @@ def _apply(db,store,owner,t):
         rows=[r for r in records(db,owner) if r["layer"]==layer]
     active=[r for r in rows if r["active"]]
     if op=="ADD":
-        if any(r["body"]==body for r in active):return "done","duplicate"
+        if any((longterm.body_key(r["body"])==longterm.body_key(body) if layer=="L1" else r["body"]==body) for r in active):return "done","duplicate"
         if layer=="L1":
             if len(active)>=longterm.MAX_ACTIVE:return "pending","capacity"
             # Preserve prior forgotten record tombstones and dedup semantics.
