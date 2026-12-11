@@ -574,7 +574,12 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
         status="unavailable"
         return outcome
     finally:
-        _event(store,owner,event,"rebuild.cognition.result",{"status":status,"context":outcome})
+        # The secondary-recall handlers already record scoped source receipts.
+        # Do not duplicate historical excerpts into the planner result event.
+        logged=outcome
+        if ma_lookup is not None and isinstance(outcome,dict) and outcome.get("source") in ("ma_secondary_recall","preflight_multi_plan"):
+            logged="已完成有界补充检索；各工具结果见独立回执。"
+        _event(store,owner,event,"rebuild.cognition.result",{"status":status,"context":logged})
 
 async def classify(runtime, event, prompt, draft, recent, *, final=False, owner=None, selector=cp.DEFAULT_PROVIDER, prompts=None):
     """Resolve ambiguous drafts; not a permission grant or external reply writer."""
