@@ -73,22 +73,32 @@ for(const type of ['cycle','hub','dense','isolated'])test('600 node bounded puls
  tick(f,2500);assert.equal(f.queue.length,0);assert(f.stats().light<.001);assert(f.stats().energy<.001);
 });
 
-test('edge sweep has continuous onset, direction and bounded afterglow',()=>{
- const {trailShape}=ctx.SynoraStarMap;
+test('edge light rises and fades locally without hard discontinuities',()=>{
+ const {trailLightAt,mergeLight,playbackRate}=ctx.SynoraStarMap;
  const f=new PulseField(['a','b','c'].map(n),[{...e('a','b'),directed:true}],()=>.5);
  f.inject('a',1);f.step(false);
  assert.equal(f.trails.length,1);
  const p=f.trails[0];
  assert.equal(p.from,'a');assert.equal(p.to,'b');
- assert.equal(trailShape(p,p.start).alpha,0);
- assert(p.duration>=.28);assert(f.queue[0].at-p.start<.1);
- const first=trailShape(p,p.start+.04),mid=trailShape(p,p.start+.14),peak=trailShape(p,p.start+p.duration);
- assert(first.front>0&&first.front<mid.front&&mid.front<peak.front);
- assert(first.alpha<mid.alpha&&mid.alpha<=peak.alpha);
- assert.equal(peak.front,1);
- const tail=trailShape(p,p.start+p.duration+.4);
- assert(tail.alpha>0&&tail.alpha<peak.alpha);
- assert.equal(trailShape(p,p.start+p.duration+.86).alpha,0);
+ assert.equal(trailLightAt(p,p.start,0),0);
+ assert(p.duration>=.42);assert(f.queue[0].at-p.start<.1);
+ assert.equal(playbackRate,.42);
+ const early=p.start+.16;
+ assert(trailLightAt(p,early,0)>0);
+ assert.equal(trailLightAt(p,early,1),0);
+ const peak=p.start+p.duration+.24;
+ assert(trailLightAt(p,peak,1)>0);
+ assert(trailLightAt(p,peak+.6,1)<trailLightAt(p,peak,1));
+ assert.equal(trailLightAt(p,p.start+p.duration+1.27,1),0);
+ for(let u=0;u<=1;u+=.1){
+   let prev=0;
+   for(let k=0;k<250;k++){
+     const v=trailLightAt(p,p.start+k*.01,u);
+     assert(v>=0&&v<=1&&Math.abs(v-prev)<.07);
+     assert(mergeLight(v,v)>=v&&mergeLight(v,v)<=1);
+     prev=v;
+   }
+ }
  tick(f,200,false);assert.equal(f.trails.length,0);
 });
 test('visual trails do not exceed the budget or change arrivals',()=>{
