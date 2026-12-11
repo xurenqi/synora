@@ -40,8 +40,32 @@ class Tests(unittest.TestCase):
     def test_family_budget(self):
         c=[dict(value='a',weight=.2,family=1),dict(value='a',weight=.3,family=2),dict(value='b',weight=.4,family=2)]
         s,f,_=prepare(self.p,c,'raw')
-        self.assertEqual(dict(s),{'a':.3,'b':.4})
+        self.assertAlmostEqual(sum(dict(s).values()),.4)
+        self.assertAlmostEqual(dict(s)['a']/dict(s)['b'],.3/.4)
+        old,_,_=prepare(self.p,c,'raw',candidate_weights='budgeted')
+        self.assertEqual(dict(old),{'a':.3,'b':.4})
         self.assertEqual(f['a'],f['b'])
+    def test_raw_family_cap(self):
+        # Actual current export: each candidate retains its original weight.
+        c=[dict(value='a',weight=.6,family=1),dict(value='b',weight=.6,family=1),dict(value='x',weight=.6,family=2)]
+        s,_,_=prepare(self.p,c)
+        self.assertAlmostEqual(dict(s)['a']+dict(s)['b'],.5)
+        self.assertAlmostEqual(dict(s)['x'],.5)
+        s,_,_=prepare(self.p,c,'raw')
+        self.assertAlmostEqual(dict(s)['a']+dict(s)['b'],.6)
+    def test_unknown_alias_bridge(self):
+        c=[dict(value='a',weight=.5,family=0),dict(value='missing',weight=.7,family=0),dict(value='missing',weight=.7,family=1),dict(value='b',weight=.5,family=1)]
+        s,f,u=prepare(self.p,c,'raw')
+        self.assertEqual(f['a'],f['b'])
+        self.assertEqual(u,['missing'])
+        self.assertAlmostEqual(sum(dict(s).values()),.5)
+    def test_family_order(self):
+        c=[dict(value='a',weight=.2,family=1),dict(value='b',weight=.6,family=2),dict(value='a',weight=.3,family=2)]
+        a,_,_=prepare(self.p,c,'raw')
+        b,_,_=prepare(self.p,list(reversed(c)),'raw')
+        for k,v in a:self.assertAlmostEqual(v,dict(b)[k])
+    def test_bad_contract(self):
+        with self.assertRaises(ValueError):prepare(self.p,candidate_weights='other')
     def test_unknown(self):
         p,r,u=run(self.p,[dict(value='unknown',weight=.8,family=1)],**FROZEN)
         self.assertEqual((p,r.resonance_events,u),([],0,['unknown']))

@@ -60,12 +60,17 @@ class DirectedMA(NormalizedMemoryGraph):
         return ids, weights, G, D
 
 
-def prepare(packet, candidates=None, budget='sum1'):
+def prepare(packet, candidates=None, budget='sum1', *, candidate_weights='raw'):
     """Select known nodes; merge duplicate values by max and union their families.
     Candidate weights are already specificity-adjusted. No second IDF pass.
+    Current lexical export supplies raw weights: cap each family at its maximum
+    known member before global scaling. Older pre-budgeted inputs must explicitly
+    use candidate_weights='budgeted' to avoid applying the cap twice.
     """
     known = {n['node'] for n in packet['nodes']}
     items = packet['seeds'] if candidates is None else candidates
+    if candidate_weights not in ('raw', 'budgeted'):
+        raise ValueError('unknown candidate weight contract')
     parent, values, unknown = {}, {}, set()
     def root(x):
         parent.setdefault(x, x)
@@ -79,14 +84,24 @@ def prepare(packet, candidates=None, budget='sum1'):
             raise ValueError('invalid seed weight')
         if not w:
             continue
-        if node not in known:
-            unknown.add(node)
-            continue
         group = ('node', node) if candidates is None else ('family', item['family'])
         nr, gr = root(('node', node)), root(group)
         parent[nr] = gr
+        if node not in known:
+            unknown.add(node)
+            continue
         values[node] = max(values.get(node, 0.), w)
     families = {node: root(('node', node)) for node in values}
+    if candidates is not None and candidate_weights == 'raw':
+        groups = {}
+        for node, family in families.items():
+            groups.setdefault(family, []).append(node)
+        for members in groups.values():
+            total = sum(values[n] for n in members)
+            cap = max(values[n] for n in members)
+            if total > cap:
+                for n in members:
+                    values[n] *= cap / total
     if budget not in ('sum1', 'family_count', 'raw'):
         raise ValueError('unknown seed budget')
     total = sum(values.values())
@@ -101,8 +116,8 @@ def project(packet, mass):
     return sorted(((r,s) for r,s in rows if s > 0), key=lambda x: (-x[1], x[0]))
 
 
-def run(packet, candidates=None, budget='sum1', similarities=None, **params):
-    seeds, families, unknown = prepare(packet, candidates, budget)
+def run(packet, candidates=None, budget='sum1', similarities=None, *, candidate_weights='raw', **params):
+    seeds, families, unknown = prepare(packet, candidates, budget, candidate_weights=candidate_weights)
     graph = DirectedMA(packet, families, similarities)
     result = run_m2_coupled(graph, seeds, **params)
     # Original M2 excludes the seed nodes from its accumulated output;
