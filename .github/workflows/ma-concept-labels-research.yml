@@ -37,3 +37,9 @@ jobs:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
         run: python experiments/ma/concept_labels/eval_labels.py
+      - name: New directed graph holdout and M2 contract
+        env:
+          PYTHONUTF8: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python experiments/ma/concept_labels/eval_holdout.py
