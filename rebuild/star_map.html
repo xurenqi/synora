@@ -29,7 +29,7 @@ const $=id=>document.getElementById(id);
 const stateMessages={not_indexed:'尚未建立 MA 近期索引。',stale_index:'记忆已变化，等待正常索引刷新后再查看。',invalid_index:'索引暂不可用。',empty:'当前没有可显示的记忆线索。',concept_busy:'概念星图正在被其他请求计算，请稍后手动刷新。',concept_unavailable:'概念分词暂不可用，可切换明确关系或底层特征。'};
 const controls=['less','more','reset','zoomIn','zoomOut','low','nodeSelect','groupSelect'];
 let view=null,graph=null;
-const options=new URLSearchParams(location.search),session=options.get('session'),embedded=options.get('embed')==='1',personal=document.body.dataset.personal==='true';
+const options=new URLSearchParams(location.search),session=options.get('session'),turn=options.get('turn'),embedded=options.get('embed')==='1',personal=document.body.dataset.personal==='true';
 if(personal){$('mode').querySelector('option[value="raw"]').remove();}
 let scope=session?'current':'global',loadPending=false,refreshPending=false;
 if(embedded)document.body.classList.add('embedded');
@@ -42,8 +42,8 @@ function renderScope(){
 }
 function renderCoverage(data){
  const mode=$('mode').value,c=data?.coverage;
- if((mode==='concept'||mode==='semantic')&&c){
-  $('scopeNote').textContent=(scope==='current'?'当前会话':'跨会话')+' · 来源 '+c.selected_sessions+'/'+c.total_sessions+' 个会话 · '+c.selected_turns+'/'+c.total_turns+' 轮 · '+c.source_events+' 个可用消息事件'+(c.complete_source_selection?' · 来源轮次已全部选取':' · 有限采样，非完整历史');
+ if(c){
+  $('scopeNote').textContent=(scope==='current'?(c.as_of_turn?'当前会话 · 截至所选回复':'当前会话'):'跨会话')+' · 来源 '+c.selected_sessions+'/'+c.total_sessions+' 个会话 · '+c.selected_turns+'/'+c.total_turns+' 轮 · '+c.source_events+' 个可用消息事件'+(c.complete_source_selection?' · 来源轮次已全部选取':' · 有限采样，非完整历史');
  }else if(scope==='current'){
   $('scopeNote').textContent='仅当前会话近期已完成消息；'+(mode==='raw'?'临时重算特征，非实际激活。':'不包含其他会话来源。');
  }else{
@@ -81,7 +81,7 @@ async function load(){
  $('edgeKind').hidden=!concept;$('edgeLabel').hidden=!concept;$('edgeKind').disabled=true;
  $('legendLow').textContent=concept?'低 · 冷':semantic?'单条来源 · 冷':'弱关联 · 冷';$('legendKind').textContent=concept?'各边类型独立尺度（不可直接比较）':semantic?'来源条数（非置信度）':'固定尺度 MA 权重';$('legendHigh').textContent=concept?'高 · 暖':semantic?'多条来源 · 暖':'强关联 · 暖';
  try{
-  const response=await fetch((personal?'/api/star-map':'/api/ma/star-map')+'?mode='+$('mode').value+(concept&&$('edgeKind').value!=='all'?'&edges='+$('edgeKind').value:'')+(scope==='current'?'&scope=current&session='+encodeURIComponent(session):'&scope=global'),{credentials:'same-origin',cache:'no-store'});
+  const response=await fetch((personal?'/api/star-map':'/api/ma/star-map')+'?mode='+$('mode').value+(concept&&$('edgeKind').value!=='all'?'&edges='+$('edgeKind').value:'')+(scope==='current'?'&scope=current&session='+encodeURIComponent(session)+(turn?'&turn='+encodeURIComponent(turn):''):'&scope=global'),{credentials:'same-origin',cache:'no-store'});
   if(response.status===401||response.status===403){clear('当前登录已失效或无星图访问权限。');return}
   if(!response.ok)throw Error('request failed');
   const data=await response.json();
@@ -91,8 +91,13 @@ async function load(){
   graph=data;
   if(concept&&Array.isArray(data.groups)){for(const g of data.groups){const o=document.createElement('option');o.value=g.root;o.textContent=g.label+' · '+g.size+' 个词语';$('groupSelect').append(o)}$('clusters').hidden=!data.groups.length}
   for(const n of data.nodes){const o=document.createElement('option');o.value=n.id;o.textContent=n.label;$('nodeSelect').append(o)}
-  view.setData(data.nodes,data.edges,[],'ma-'+$('mode').value);
-  if(concept&&data.groups?.length)view.select(data.groups[0].root);
+  view.setData(data.nodes,data.edges,[],'ma-'+$('mode').value+'-'+scope);
+  const focus=concept&&scope==='current'&&Array.isArray(data.focus_nodes)?data.focus_nodes:[];
+  const focusLabels=focus.map(id=>data.nodes.find(n=>n.id===id)?.label).filter(Boolean);
+  if(focusLabels.length){
+   $('scopeNote').textContent+=' · '+(turn?'本轮':'最近可用消息')+'词语：'+focusLabels.slice(0,8).join('、');
+   view.select(focus[0]);
+  }else if(concept&&data.groups?.length)view.select(data.groups[0].root);
   view.setActivation(data.activation_status==='recorded'&&Array.isArray(data.activation)?data.activation:[]);
   $('status').textContent=(concept?'概念星图 · ':semantic?'语义候选 · ':(scope==='current'?'会话特征重算 · ':'近期索引 · '))+data.nodes.length+' / '+data.total_nodes+' 个节点 · '+data.edges.length+(concept?' 条关联 · '+data.groups.length+' 个星群':' 条有向关系');
   $('activation').textContent=data.activation_status==='recorded'?'显示已记录的激活路径。':'暂无可核实的激活路径，不生成模拟动画。';
