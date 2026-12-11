@@ -103,14 +103,35 @@ def _normalize_preflight(obj):
                 inner=_preflight_decode(value)
             except (ValueError,TypeError):
                 return None if any(k in value for k in _PREFLIGHT_FIELDS) else obj
-            if isinstance(inner,dict) and any(k in inner for k in _PREFLIGHT_FIELDS):
+            if isinstance(inner,dict) and any(k in inner for k in (*_PREFLIGHT_FIELDS,"lookups")):
                 wrapped=inner
     if wrapped is not None:
         keys=set(wrapped)
-        if len(keys)!=1 or not keys.issubset(_PREFLIGHT_FIELDS) or any(k in obj for k in _PREFLIGHT_FIELDS):
+        if len(keys)!=1 or not keys.issubset((*_PREFLIGHT_FIELDS,"lookups")) or any(k in obj for k in (*_PREFLIGHT_FIELDS,"lookups")):
             return None
         obj.update(wrapped)
         obj["need"]=""
+    if "lookups" in obj:
+        if any(k in obj for k in _PREFLIGHT_FIELDS):
+            return None
+        rows=obj["lookups"]
+        if isinstance(rows,str):
+            try: rows=_preflight_decode(rows.strip())
+            except (ValueError,TypeError): return None
+        if not isinstance(rows,list) or len(rows)>MAX_PREFLIGHT_LOOKUPS:
+            return None
+        normalized=[]
+        for row in rows:
+            if not isinstance(row,dict) or len(row)!=1 or not set(row).issubset(_PREFLIGHT_FIELDS):
+                return None
+            key,value=next(iter(row.items()))
+            if isinstance(value,str):
+                try: value=_preflight_decode(value.strip())
+                except (ValueError,TypeError): return None
+            if not isinstance(value,dict):
+                return None
+            normalized.append({key:value})
+        obj["lookups"]=normalized
     for key in _PREFLIGHT_FIELDS:
         if key in obj and isinstance(obj[key],str):
             try:
@@ -394,7 +415,7 @@ async def direct_web_lookup(runtime,owner,event,tools,name,args):
     _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",{"tool":name,"status":"unavailable","stage":stage,"reason":reason,"elapsed_ms":round((time.monotonic()-started)*1000)})
     return FAIL
 
-async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selector=cp.DEFAULT_PROVIDER, prompts=None):
+async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selector=cp.DEFAULT_PROVIDER, prompts=None, multi=False):
     """L-layer demand -> relevance check -> read-only lookup -> evidence selection.
 
     This is a limited protocol, not the model's hidden chain of thought.
@@ -411,10 +432,50 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
         specs={name:description for name,(description,_) in tools.items()}
         specs["session_history"]=HISTORY_DESCRIPTION
         specs["current_time"]=CLOCK_DESCRIPTION
+        instruction=cp.text(prompts,"plan")
+        if multi:
+            instruction+="\n有多项独立需求时改用 JSON {\"lookups\":[{\"allow\":true,\"tool\":\"名称\",\"args\":{}},...]}，最多3项，同工具不同参数分别列出。天气query只写城市名，资讯另查。"
         plan=packet((await _respond(aux,owner,selector,_messages(
-            cp.text(prompts,"plan"),
+            instruction,
             {"user_message":prompt,"recent_context":recent,"my_need":wish,"available_information":specs}),
             event_seq=event,slot="rebuild-cognition-plan",switch_prompts=prompts)).text)
+        if multi and "lookups" in plan:
+            rows=plan["lookups"]
+            if not isinstance(rows,list) or not 1<=len(rows)<=MAX_PREFLIGHT_LOOKUPS or "tool" in plan:
+                return outcome
+            converted=[]
+            unavailable=False
+            for row in rows:
+                if not isinstance(row,dict) or set(row)!={"allow","tool","args"} or row["allow"] is not True:
+                    unavailable=True
+                    continue
+                name,args=row["tool"],row["args"]
+                if not isinstance(name,str) or name not in specs or not isinstance(args,dict) or len(json.dumps(args,ensure_ascii=False))>1000:
+                    unavailable=True
+                    continue
+                if name==web.TOOL:
+                    if "allow" in args:
+                        unavailable=True
+                        continue
+                    converted.append({"web_lookup":{**args,"allow":True}})
+                elif name in direct_web.NAMES:
+                    converted.append({"tool_lookup":{"allow":True,"tool":name,"args":args}})
+                elif name=="current_time":
+                    converted.append({"time_lookup":args})
+                elif name=="session_history":
+                    converted.append({"history_lookup":args})
+                else:
+                    unavailable=True
+            p=preflight_packet({"lookups":converted})
+            if not p or not p["lookups"]:
+                return outcome
+            if unavailable:
+                p["lookup_unavailable"]=True
+            combined=await _preflight_batch(runtime,owner,event,prompt,[{"role":"user","content":prompt}],tools,p,
+                                             selector=selector,prompts=prompts,known_context={},ma_lookup=None)
+            status="selected" if combined.get("lookup")!=FAIL else "unavailable"
+            outcome={"source":"preflight_multi_plan","combined":combined}
+            return outcome
         name,args=plan.get("tool"),plan.get("args")
         if plan.get("allow") is not True or not isinstance(name,str) or name not in specs or not isinstance(args,dict):
             status="not_selected"
@@ -568,6 +629,27 @@ def ma_lookup_query(args):
 def preflight_packet(obj):
     obj=_normalize_preflight(obj)
     if obj is None: return None
+    if "lookups" in obj:
+        # Validate every item with the existing single-field validators.
+        result={"context":obj.get("context","") if isinstance(obj.get("context",""),str) else "",
+                "need":"","evidence":obj.get("evidence",[]),"lookups":[]}
+        result["context"]=result["context"].strip()[:1000]
+        seen=set()
+        for row in obj["lookups"]:
+            key=next(iter(row))
+            validated=preflight_packet({"context":"","need":"",**row})
+            if not validated or key not in validated:
+                result["lookup_unavailable"]=True
+                continue
+            args=validated[key]
+            sig=key,json.dumps(args,sort_keys=True,ensure_ascii=False)
+            if sig in seen:
+                continue
+            seen.add(sig)
+            result["lookups"].append({key:args})
+        if obj.get("continue_tools") is True and result["lookups"]:
+            result["continue_tools"]=True
+        return result
     # These fields are already inside a structured envelope. Nested formatting
     # is not a reason to discard a legitimate information need.
     context,need=obj.get("context"),obj.get("need")
@@ -809,7 +891,7 @@ SWITCH_TASKS = {
 }
 
 PREFLIGHT_WEB_RULES = ("\n当前检索日期（UTC+8）读取 known_context.current_search_date。最新、最近、今天等问题使用 auto，并填写合适 recency_days；历史查询不要附近期限制。"
-    "\n公开联网已获本轮用户许可。仅在确需公开资料且查询合适时输出 web_lookup：{\"allow\":true,\"query\":\"最少搜索关键词\",\"source\":\"从当前允许来源选择一个\",\"read_article\":false}。天气查询的 query 只写城市名（如 上海 或 Shanghai,CN），日期和天气需求保留在原问题中；天气结果自带当地日期和时区，不再同时填写 time_lookup。其他未选工具字段省略。不合适时省略，不联网，不以 need 重新申请同一禁止查询。")
+    "\n公开联网已获本轮用户许可。仅在确需公开资料且查询合适时输出 web_lookup：{\"allow\":true,\"query\":\"最少搜索关键词\",\"source\":\"从当前允许来源选择一个\",\"read_article\":false}。天气查询的 query 只写城市名（如 上海 或 Shanghai,CN），日期和天气需求保留在原问题中；天气结果自带当地日期和时区，不再重复查询时间。多项独立查询用 lookups 数组，每项一个工具字段及参数，天气与资讯分别查询。其他未选工具字段省略。不合适时省略，不联网，不以 need 重新申请同一禁止查询。")
 PREFLIGHT_DIRECT_PREFIX = "\n还可自主选择一个直接网页读取工具："
 PREFLIGHT_DIRECT_RULES = ("。已知准确公开URL且适合本轮查询时，输出 tool_lookup："
     +json.dumps({"allow":True,"tool":"browser_navigate","args":{"url":"https://example.org/page"}},ensure_ascii=False,separators=(",",":"))
@@ -849,7 +931,7 @@ COMPACT_PREFLIGHT=cp.TASK_PROTOCOL+"\n\n"+(
     "本会话首尾/原话用history_lookup:{\"order\":\"oldest\",\"role\":\"user\",\"query\":\"\"}；order可为latest，role可为assistant/either，query为空或1至100字符关键词。"
     "连续查询加continue_lookup:true；高级检索交need。"
     "优先使用系统提供的时间信息，不足时再调用time_lookup:{}或{\"timezone\":\"Asia/Tokyo\"}，默认Asia/Shanghai，不用历史推测。"
-    "最多3次必要查询，独立工具字段可同时输出；依赖结果的下一步加continue_tools:true。直查时need/context为空、evidence=[]；其余need≤600字符交规划。未选工具省略，闲聊不查。"
+    "最多3次必要查询；多项用lookups:[{工具字段:参数},{工具字段:参数}]，同一工具可用不同参数重复查询。依赖结果的下一步加continue_tools:true。直查时need/context为空、evidence=[]；其余need≤600字符交规划。未选工具省略，闲聊不查。"
 )
 COMPACT_ACE=(
     "\nACE教学：有task_runtime.ace_routes可输出ace_route（路线ID）。"
@@ -858,7 +940,7 @@ COMPACT_ACE=(
 )
 COMPACT_WEB=(
     "\n联网仅按程序提供的task_runtime权限：web_search存在时可用web_lookup:"
-    "{\"allow\":true,\"query\":\"最少公开关键词\",\"source\":\"auto\",\"read_article\":false}；天气用weather，query仅城市名，不同时查时间。"
+    "{\"allow\":true,\"query\":\"最少公开关键词\",\"source\":\"auto\",\"read_article\":false}；天气用weather，query仅城市名；例如查天气和资讯用lookups:[{\"web_lookup\":{\"allow\":true,\"query\":\"广州\",\"source\":\"weather\"}},{\"web_lookup\":{\"allow\":true,\"query\":\"英伟达新品\",\"source\":\"auto\"}}]；日期留原问题，不重复查时间。"
     "近期查询可按known_context.current_search_date选recency_days=1/7/30/90/365，历史不填。"
     "direct_tools存在时可用tool_lookup:{\"allow\":true,\"tool\":\"实际列出的名称\",\"args\":{\"url\":\"准确公开URL\"}}。"
     "复杂来源或参数交need规划；不查私人资料、凭据、违法危险内容、受限页面，不发送私密聊天，不以need绕过禁止查询。"
@@ -1217,7 +1299,7 @@ async def _preflight_batch(runtime,owner,event,prompt,messages,tools,p,*,selecto
     records=[]
     status=None
     def selected(packet):
-        return [(k,packet[k]) for k in _PREFLIGHT_FIELDS if k in packet]
+        return [(k,args) for row in packet["lookups"] for k,args in row.items()] if "lookups" in packet else [(k,packet[k]) for k in _PREFLIGHT_FIELDS if k in packet]
     def signature(k,args):
         return k,json.dumps(args,sort_keys=True,ensure_ascii=False)
     async def one(k,args):
@@ -1232,7 +1314,9 @@ async def _preflight_batch(runtime,owner,event,prompt,messages,tools,p,*,selecto
         records.extend({"tool":k,"args":args,"result":v} for (k,args),v in zip(choices,values))
     choices=selected(p)
     if not choices:
-        lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,_recent(messages),selector=selector,prompts=prompts) if p["need"] and not p.get("lookup_unavailable") else (FAIL if p.get("lookup_unavailable") else "")
+        lookup=await resolve(runtime,owner,event,prompt,p["need"],tools,_recent(messages),selector=selector,prompts=prompts,multi=True) if p["need"] and not p.get("lookup_unavailable") else (FAIL if p.get("lookup_unavailable") else "")
+        if isinstance(lookup,dict) and lookup.get("source")=="preflight_multi_plan":
+            return lookup["combined"]
         return {"lookup":lookup}
     await batch(choices)
     history=next((r for r in records if r["tool"]=="history_lookup"),None)
@@ -1320,7 +1404,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         first=_task_reply(await runtime.respond(provider,_dialogue_wire(_context_messages(messages,combined,final=True,preflight=True)),event_seq=event,slot="rebuild-chat"))
         # Ordinary preflight stays at two model calls; optional bounded
         # history exploration preserves all evidence and generates only once.
-        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or any(k in p for k in _PREFLIGHT_FIELDS))
+        return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or p.get("lookups") or any(k in p for k in _PREFLIGHT_FIELDS))
     if kind=="postjudge":
         first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"))
         controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
