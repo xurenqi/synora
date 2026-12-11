@@ -1,0 +1,19 @@
+name: Recall recovery regression
+on:
+  push:
+    branches: [integration/recall-trigger-20261211]
+permissions:
+  contents: read
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r rebuild/requirements.txt
+      - run: python -m unittest -v rebuild.test_ace_dispatch rebuild.test_cognition rebuild.test_cognitive_prompts rebuild.test_ma_observe rebuild.test_layers
