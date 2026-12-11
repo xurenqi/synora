@@ -37,8 +37,16 @@ jobs:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
         run: python experiments/ma/coupling_bridge/export_joint.py synthetic_joint.json
+      - name: Export frozen new dialogue suite
+        env:
+          PYTHONUTF8: '1'
+          OPENBLAS_NUM_THREADS: '1'
+          OMP_NUM_THREADS: '1'
+        run: python experiments/ma/coupling_bridge/export_fresh.py fresh_joint.json
       - uses: actions/upload-artifact@v4
         with:
           name: synthetic-joint-packet
-          path: synthetic_joint.json
+          path: |
+            synthetic_joint.json
+            fresh_joint.json
           retention-days: 3
