@@ -83,6 +83,39 @@ class DispatchTests(unittest.TestCase):
         answer,log,_,_,_=self.run_route("B",["recall/"],['{"context":"","need":""}'])
         self.assertEqual((answer,log),("我不知道。",["cognition-model","dialogue-model"]))
 
+    def test_a_explicit_demand_reuses_ma_and_single_final_reply(self):
+        from unittest.mock import patch
+        queries=[]
+        async def with_recall(*args,**kwargs):
+            kwargs["ma_lookup"]=lookup
+            return await original(*args,**kwargs)
+        def lookup(query):
+            queries.append(query)
+            return {"source":"ma_secondary_recall","evidence":[
+                {"source":"ma_historical_dialogue","ref":"fixture-history",
+                 "quote":"我买服务器是为了学习嵌入式。","role":"user"}]}
+        original=cognition.dispatch
+        plan=json.dumps({"allow":True,"tool":"ma_secondary_recall",
+                         "args":{"query":"购买服务器的原因"}},ensure_ascii=False)
+        with patch.object(cognition,"dispatch",with_recall):
+            answer,log,ds,q,snap=self.run_route("A",[
+                "<认知需求>查找购买服务器的原因</认知需求><表达>我不记得。</表达>",
+                "你是为了学习嵌入式。"],[plan],"我为什么买服务器？")
+            self.assertEqual(answer,"你是为了学习嵌入式。")
+            self.assertEqual(log,["dialogue-model","cognition-model","dialogue-model"])
+            self.assertEqual(queries,["购买服务器的原因"])
+            self.assertIn("ma_secondary_recall",q[0][-1]["content"])
+            self.assertIn("我买服务器是为了学习嵌入式。",cognitive_evidence(ds[-1]))
+            self.assertEqual(ds[-1][-1]["content"],"我为什么买服务器？")
+            answer,log,_,_,_=self.run_route("A",["你好。"],[])
+            self.assertEqual((answer,log),("你好。",["dialogue-model"]))
+            self.assertEqual(len(queries),1)
+
+    def test_a_recall_ma_unavailable_is_bounded(self):
+        plan='{"allow":true,"tool":"ma_secondary_recall","args":{"query":"服务器"}}'
+        answer,log,_,_,_=self.run_route("A",["<RECALL/>"],[plan],"之前的服务器呢？")
+        self.assertEqual((answer,log),("我不知道。",["dialogue-model","cognition-model"]))
+
     def test_a_direct_natural_question(self):
         answer,log,_,_,snap=self.run_route("A",["我想知道你喜欢什么。"],[])
         self.assertEqual(answer,"我想知道你喜欢什么。")
