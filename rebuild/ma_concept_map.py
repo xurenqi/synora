@@ -178,7 +178,7 @@ def collect(db, owner, *, now=None, session=None):
 
 
 
-def collect_scoped(db, owner, *, now=None, session=None, turn=None):
+def collect_scoped(db, owner, *, now=None, session=None, turn=None, single_turn=False):
     """Display-only source selection. Keep the retrieval/index window unchanged.
 
     Global uses round-robin depth across authorized sessions, so a busy
@@ -198,6 +198,8 @@ def collect_scoped(db, owner, *, now=None, session=None, turn=None):
         where+=" AND t.session=?"
         params+=(session,)
     join=" FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session WHERE "
+    if single_turn and (session is None or turn is None):
+        raise ValueError("single turn requires current session and turn")
     if turn is not None:
         if session is None:
             raise ValueError("turn requires current session")
@@ -205,8 +207,12 @@ def collect_scoped(db, owner, *, now=None, session=None, turn=None):
                           (*params,turn)).fetchone()
         if anchor is None:
             raise PermissionError("turn unavailable")
-        where+=" AND (t.created,t.event,t.id)<=(?,?,?)"
-        params+=tuple(anchor)
+        if single_turn:
+            where+=" AND t.id=?"
+            params+=(turn,)
+        else:
+            where+=" AND (t.created,t.event,t.id)<=(?,?,?)"
+            params+=tuple(anchor)
     total=db.execute("SELECT count(*),count(DISTINCT t.session)"+join+where,params).fetchone()
     # Within each session the chosen rows are a contiguous recent prefix.
     # Rank by depth first, then time, so no synthetic cross-session edges.
@@ -231,7 +237,7 @@ def collect_scoped(db, owner, *, now=None, session=None, turn=None):
             tails[row["session"]]=ref
     events=ma_history_sync.safe_events(events)
     selected_sessions=len({row["session"] for row in rows})
-    coverage=dict(scope="current" if session is not None else "global",
+    coverage=dict(scope="turn" if single_turn else "current" if session is not None else "global",
                   selected_turns=len(rows),total_turns=total[0],
                   selected_sessions=selected_sessions,total_sessions=total[1],
                   source_events=len(events),
