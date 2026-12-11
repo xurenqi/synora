@@ -2,7 +2,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
-const ctx=vm.createContext({});
+const ctx=vm.createContext({performance:{now:()=>0}});
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../../../rebuild/ma_runtime/star_map.mjs'),'utf8'),ctx);
 const {buildModel,thermal,rotatePoint,profiles}=ctx.SynoraStarMap;
 const n=id=>({id,label:id,weight:1}),e=(source,target,weight=1)=>({source,target,weight});
@@ -102,4 +102,14 @@ test('visual trails do not exceed the budget or change arrivals',()=>{
   assert(f.queue.length<=768);
  }
  tick(f,2500,false);assert.equal(f.trails.length,0);
+});
+
+test('zoom anchor stays fixed and zoom bounds are finite',()=>{
+ const v={width:400,height:500,zoom:1.25,panX:0,panY:0};
+ const zoom=ctx.SynoraStarMap.View.prototype.zoomAt;
+ zoom.call(v,2.5,250,300,260,320);
+ assert.equal(v.zoom,2.5);assert.equal(v.panX,-40);assert.equal(v.panY,-30);
+ zoom.call(v,100);assert.equal(v.zoom,10);
+ zoom.call(v,0);assert.equal(v.zoom,.35);
+ zoom.call(v,NaN);assert.equal(v.zoom,.35);
 });
