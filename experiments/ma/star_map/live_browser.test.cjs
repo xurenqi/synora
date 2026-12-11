@@ -40,6 +40,18 @@ const base='http://127.0.0.1:18769';
     assert.equal(await page.locator('#relationDetails').evaluate(e=>e.open),false);
     assert.equal(await page.evaluate(()=>view.pointers.size),0);
     await page.locator('#reset').click();
+    const beforeRotate=await page.evaluate(()=>view.orientation.slice());
+    await touch('touchStart',[{x:x+60,y,id:1}]);
+    await touch('touchMove',[{x:x+45,y:y+45,id:1}]);
+    await touch('touchMove',[{x,y:y+70,id:1}]);
+    await touch('touchEnd',[]);
+    const afterRotate=await page.evaluate(()=>({q:view.orientation.slice(),wake:view.wakeLevel,zoom:view.zoom,pointers:view.pointers.size}));
+    assert(Math.abs(afterRotate.q[3]-beforeRotate[3])>.03);
+    assert(Math.abs(Math.hypot(...afterRotate.q)-1)<1e-9);
+    assert(afterRotate.wake>0);assert.equal(afterRotate.zoom,1.25);assert.equal(afterRotate.pointers,0);
+    await page.waitForFunction(()=>Number(document.querySelector('#map').dataset.wake)>0);
+    await page.waitForFunction(()=>Number(document.querySelector('#map').dataset.wake)===0);
+    assert.equal(await page.locator('#relationDetails').evaluate(e=>e.open),false);
    }
    const words=await page.locator('#nodeSelect option').allTextContents();
    assert(words.includes('橘子'));assert(words.includes('水果'));assert(!words.includes('钢琴'));assert(!words.includes('我喜'));
