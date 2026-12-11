@@ -610,14 +610,19 @@ class Chat:
                         ma_snapshot_ms=round((snapshot_finished-ma_started)*1000,2),
                         ma_propose_ms=round((time.perf_counter()-snapshot_finished)*1000,2))
                 effective_dispatch, effective_messages = dispatch, messages
+                direct_receipt=None
                 with self.store.transaction(write=ma_persist or bool(unified and ma_consume)) as db:
                     if unified and ma_consume:
                         projected = ma_unified.projection(db,owner,request_id,prompt,proposal,messages)
+                        exact_ref=proposal["diagnostics"].pop("_projection_ref",None)
                         effective_dispatch = ma_unified.finalize(db,owner,request_id,dispatch,proposal["diagnostics"],
                                                        selector in runtime.providers,web_allowed)
                         if projected and effective_dispatch.get("mode")=="auto" and not web_allowed and effective_dispatch.get("route") in ("A","C"):
                             effective_messages = projected
                             effective_dispatch = {**effective_dispatch,"ma_projection":proposal["candidates"][0]}
+                            item=next((v for v in proposal["candidates"] if v["ref"]==exact_ref),None)
+                            if item is not None:
+                                direct_receipt={"ref":exact_ref,"digest":item["digest"],"method":"literal","route":effective_dispatch["route"]}
                             db.execute("UPDATE rebuild_ace_dispatch SET decision=? WHERE owner=? AND turn=?",
                                        (json.dumps(effective_dispatch),owner,request_id))
                         elif not projected:
@@ -625,6 +630,7 @@ class Chat:
                                                                       messages,effective_dispatch,web=web_allowed)
                             if semantic:
                                 effective_messages, source = semantic
+                                direct_receipt={"ref":source["ref"],"digest":source["digest"],"method":"semantic","route":effective_dispatch["route"]}
                                 effective_dispatch = {**effective_dispatch,"ma_projection":source}
                                 db.execute("UPDATE rebuild_ace_dispatch SET decision=? WHERE owner=? AND turn=?",
                                            (json.dumps(effective_dispatch),owner,request_id))
@@ -647,13 +653,16 @@ class Chat:
                         if ma_previews:
                             ma_trial=(request_id,proposal)
                 dispatch,messages = effective_dispatch,effective_messages
+                if direct_receipt is not None:
+                    cognition._diagnostic(self.store,owner,event,"rebuild.ma.direct_projection",direct_receipt)
                 if unified and ma_consume and dispatch.get("kind")=="preflight" and not ma_unified.verbatim(prompt):
                     # Internal, turn-scoped capability. No account, time range,
                     # archive permission or source identifier can be supplied
                     # by the selector.
                     def ma_lookup(query):
                         return ma_unified.secondary_recall(self.store,owner,request_id,query,
-                            before=sampled_at,visible=visible_ids,archive=ma_archive_enabled)
+                            before=sampled_at,visible=visible_ids,archive=ma_archive_enabled,
+                            observe=lambda payload:cognition._diagnostic(self.store,owner,event,"rebuild.ma.secondary",payload))
                 self.store.emit("rebuild.ma.shadow",{
                     "turn":request_id,"route":proposal["route"],"reason":proposal["reason"],
                     "mode":"consume" if ma_consume else "shadow","archive":ma_archive_enabled,
