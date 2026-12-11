@@ -33,7 +33,7 @@ class Selector:
         data=json.loads(messages[1]["content"])
         candidates=data["known_context"].get("ma_candidates",[])
         ev=[]
-        if self.choice=="accept":
+        if self.choice in ("accept","complement"):
             found=next((x for x in candidates if x["quote"]==MEM),None)
             if found: ev=[{"source":found["source"],"quote":MEM}]
         elif self.choice=="fabricate":
@@ -42,6 +42,7 @@ class Selector:
             ev=[{"source":"ma:unknown:ai","quote":MEM}]
         if self.before_return: self.before_return()
         packet={"context":"","need":"","evidence":ev}
+        if self.choice=="complement": packet["time_lookup"]={}
         if self.route=="C":
             packet.update(decision="revise" if ev else "pass",reply="" if ev else data["my_draft"])
         return Reply(json.dumps(packet,ensure_ascii=False),{})
@@ -83,6 +84,13 @@ class MAConsumptionTests(unittest.TestCase):
         self.assertEqual(final[-1]["content"],CUE)
         self.assertIn("ma_historical_dialogue",final[-2]["content"])
         self.assertIn("historical_dialogue_not_verified_fact",final[-2]["content"])
+    def test_b_complementary_lookup_and_primary_quote(self):
+        self.q.choice="complement"
+        self.assertEqual(self.run_turn(),("记得："+MEM,(1,1)))
+        final=self.ds.requests[-1]
+        self.assertIn("server_clock",final[-2]["content"])
+        self.assertIn(MEM,final[-2]["content"])
+        self.assertIn("ma_historical_dialogue",final[-2]["content"])
     def test_b_reject(self):
         self.q.choice="reject"
         self.assertEqual(self.run_turn(),("我不知道。",(1,1)))
