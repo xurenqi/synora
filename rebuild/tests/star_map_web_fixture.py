@@ -14,7 +14,9 @@ from rebuild import ma_advisor, ma_history_sync, ma_persistent
 from rebuild.ma_runtime import relation_candidates as rc
 # Independent same-owner conversation, with no shared words or transitions.
 db.execute("INSERT INTO rebuild_sessions VALUES(?,?)",("c"*32,"owner-a"))
-db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,?,?)",("c1","c"*32,"灯塔 海鸥","",fixture.NOW-1,99,"done"))
+db.executemany("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,?,?)",[
+    ("1"*32,"c"*32,"灯塔 海鸥","",fixture.NOW-2,98,"done"),
+    ("2"*32,"c"*32,"钢琴 小提琴","",fixture.NOW-1,99,"done")])
 for ref,session,body,offset in [('a3','a','我喜欢橘子',4),('a4','a','橘子属于水果',3),('b2','b','我拥有钢琴',2)]:
     db.execute('INSERT INTO rebuild_turns VALUES(?,?,?,?,?,?,?)',(ref,session,body,'知道了',fixture.NOW-offset,10+offset,'done'))
 for owner in ('owner-a','owner-b'):
