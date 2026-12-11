@@ -63,9 +63,49 @@ def date_status(item,today,days):
     age=(today-d).days
     return "future" if age<0 else "recent" if age<days else "old"
 
+# Conservative, local filtering: a commercial subject is not an ad.
+_AD_LABEL=re.compile(r"^\s*(?:[\[【(（]\s*(?:广告|赞助内容|商业推广|推广广告|advertisement|sponsored(?: content)?|paid promotion)\s*[\]】)）]|(?:广告|赞助内容|商业推广|推广广告|advertisement|sponsored(?: content)?|paid promotion)\s*[:：|｜])",re.I)
+_AD_CTA=re.compile(r"^\s*(?:立即(?:购买|下单|抢购|订阅|注册|领取优惠券|领取折扣)|点击(?:购买|下单|领取优惠券|领取折扣)|扫码(?:购买|下单|领取优惠券)|限时抢购|(?:buy|shop|order|subscribe|sign up)\s+now\b|(?:use|enter)\s+(?:our\s+)?(?:promo|coupon|discount)\s+code\b|claim\s+(?:your\s+)?(?:coupon|discount)\b|click\s+here\s+to\s+(?:buy|shop|subscribe)\b)",re.I)
+_DISCLOSURE=re.compile(r"^\s*(?:本文(?:含有|包含)联盟营销链接|本文(?:可能)?含有推广链接|we may earn (?:a )?commission\b|this (?:article|page) contains affiliate links\b)",re.I)
+
+def strip_promotion(text):
+    """Remove explicit, standalone solicitation/disclosure fragments only.
+    Preserve factual sentences, prices, reported speech and source attribution.
+    """
+    if not isinstance(text,str):return text
+    parts=re.split(r"(?<=[。！？!?])\s*|(?<=\.)\s+|\n+",text)
+    kept=[]
+    for part in parts:
+        part=part.strip()
+        if not part:continue
+        if _AD_CTA.match(part) or _DISCLOSURE.match(part):continue
+        if _AD_LABEL.match(part):
+            # A labelled promotion is not independent evidence.
+            continue
+        kept.append(part)
+    return " ".join(kept)
+
+def filter_result(item):
+    if not isinstance(item,dict):return None
+    title=item.get("title","")
+    if isinstance(title,str) and _AD_LABEL.match(title):return None
+    # Provider flags, when present, are more reliable than keyword guesses.
+    if any(item.get(k) is True for k in ("is_ad","is_sponsored","sponsored")):return None
+    result=dict(item)
+    for field in ("excerpt","article_excerpt"):
+        if isinstance(result.get(field),str):
+            old=result[field]
+            new=strip_promotion(old)
+            if new:result[field]=new
+            elif field=="article_excerpt":result.pop(field,None)
+            elif old.strip():return None
+    return result
+
+
 def rank(query,raw,url_parser,*,today=None,days=None):
     q=terms(query); seen=set(); matches=[]; titles=set()
     for i,item in enumerate(raw[:CANDIDATES*(2 if days else 1)]):
+        item=filter_result(item)
         if not item or not url_parser(item.get("url")):continue
         k=key(item["url"])
         t=norm(item.get("title",""))
@@ -171,7 +211,7 @@ def extract(raw):
     p.feed(raw.decode("utf-8",errors="replace"))
     title=" ".join(p.title).casefold()
     if re.search(r"captcha|access denied|verify (?:you|human)|just a moment|访问受限|安全验证|人机验证",title):return None
-    body=" ".join(p.blocks).strip()
+    body=" ".join(strip_promotion(block) for block in p.blocks).strip()
     if re.search(r"verify (?:that )?you are human|complete the security check|请完成安全验证|请进行人机验证|访问被拒绝",body[:400],re.I):return None
     return body[:600] if len(body)>=80 else None
 
@@ -274,7 +314,9 @@ def execute(query,read_article,deadline,gate,discover,https,url_parser,*,days=No
             for f in done:
                 try:
                     body=f.result()
-                    if body:pending[f]["article_excerpt"]=body
+                    if body:
+                        body=strip_promotion(body)
+                        if body:pending[f]["article_excerpt"]=body
                 except Exception:pass
         result=(items,count,meta)
         task.set_result(result)
