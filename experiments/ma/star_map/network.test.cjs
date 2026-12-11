@@ -32,3 +32,43 @@ test('directed activation cannot reverse a one-way edge',()=>{
  ctx.SynoraStarMap.View.prototype.setActivation.call(view,[{source:'a',target:'b',strength:.5},{source:'b',target:'a',strength:.5}]);
  assert.equal(view.trace.length,1);assert.equal(view.trace[0].source,'a');
 });
+
+const {PulseField}=ctx.SynoraStarMap;
+function rng(seed=123){return ()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}}
+const tick=(f,k,input=false)=>{for(let i=0;i<k;i++)f.step(input)};
+test('pulse direction, duplicate edges and invalid weights',()=>{
+ const f=new PulseField(['a','b','c'].map(n),[{...e('a','b'),directed:true},{...e('a','b',.5),directed:true},e('a','a'),e('b','c',NaN),e('c','b',-1)],rng());
+ assert.equal(f.nodes[0].links.length,1);assert.equal(f.nodes[1].links.length,0);
+ f.inject('a',1);tick(f,15);assert(f.brightness('b')>.1);assert.equal(f.brightness('c'),0);
+ assert(f.sent===1);assert(f.queue.length===0);
+});
+test('strong paths arrive sooner than weak ones',()=>{
+ const f=new PulseField(['a','b','c'].map(n),[e('a','b',1),e('a','c',.25)],()=>.5);
+ f.inject('a',1);f.step(false);
+ assert(f.queue.find(p=>p.to===1).at<f.queue.find(p=>p.to===2).at);
+ assert(f.queue.reduce((a,p)=>a+p.energy,0)<=.78+1e-10);
+});
+test('fixed time step and hidden-tab catch-up cap',()=>{
+ const a=new PulseField([n('a')],[],rng()),b=new PulseField([n('a')],[],rng());
+ for(let i=0;i<100;i++)a.advance(.02);for(let i=0;i<50;i++)b.advance(.04);
+ assert.equal(a.fired,b.fired);assert(Math.abs(a.brightness('a')-b.brightness('a'))<1e-9);
+ const start=a.time;a.advance(1000);assert(a.time-start<.121);
+});
+test('empty and singleton fields stay finite',()=>{
+ const a=new PulseField([],[],rng());tick(a,300,true);assert.equal(a.stats().light,0);
+ const b=new PulseField([n('a')],[],rng());b.inject('a',Infinity);b.inject('a',-1);tick(b,200,true);
+ assert(Number.isFinite(b.brightness('a')));
+});
+for(const type of ['cycle','hub','dense','isolated'])test('600 node bounded pulse field: '+type,()=>{
+ const ns=Array.from({length:600},(_,i)=>({...n(String(i)),group_id:String(i%12)}));
+ const es=[];
+ if(type==='cycle')for(let i=0;i<600;i++)es.push(e(String(i),String((i+1)%600)));
+ if(type==='hub')for(let i=1;i<600;i++)es.push(e('0',String(i)));
+ if(type==='dense')for(let i=0;i<600;i++)for(let j=1;j<=4;j++)es.push(e(String(i),String((i+j)%600)));
+ const f=new PulseField(ns,es,rng());
+ for(let i=0;i<600;i++){if(i%20===0)for(const v of ns)f.inject(v.id,1);f.step(false);
+  const stat=f.stats();assert(stat.queued<=768);assert(stat.light<=144+1e-8);assert(stat.global>=0&&stat.global<=1);
+  assert(f.nodes.every(v=>Number.isFinite(v.energy)&&v.energy>=0&&v.energy<=1&&v.light>=0&&v.light<=1));
+ }
+ tick(f,2500);assert.equal(f.queue.length,0);assert(f.stats().light<.001);assert(f.stats().energy<.001);
+});
