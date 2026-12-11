@@ -1403,7 +1403,8 @@ def _observe_secondary_context(store,owner,event,combined):
     try:
         lookups=[combined.get("lookup")]
         lookups.extend(row.get("result") for row in combined.get("additional_lookups",[]) if isinstance(row,dict))
-        refs=[];observed=False
+        from .ma_advisor import _digest
+        refs=[];seen=set();observed=False
         for result in lookups:
             if not isinstance(result,dict) or result.get("source")!="ma_secondary_recall":
                 continue
@@ -1411,9 +1412,11 @@ def _observe_secondary_context(store,owner,event,combined):
             for item in result.get("evidence",[])[:3]:
                 if not isinstance(item,dict) or item.get("source")!="ma_historical_dialogue":
                     continue
-                ref=item.get("ref")
-                if isinstance(ref,str) and len(ref)<=80 and ref not in refs:
-                    refs.append(ref)
+                ref,quote=item.get("ref"),item.get("quote")
+                if isinstance(ref,str) and len(ref)<=80 and isinstance(quote,str) and 0<len(quote)<=360:
+                    key=(ref,_digest(quote))
+                    if key not in seen:
+                        seen.add(key);refs.append({"ref":ref,"quote_digest":key[1]})
         if observed:
             _diagnostic(store,owner,event,"rebuild.ma.secondary_context",{"refs":refs[:9]})
     except Exception:
