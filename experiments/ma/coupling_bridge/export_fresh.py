@@ -27,7 +27,8 @@ def main(output):
   bm=sorted((k for k,v in bm.items() if v>0 and k not in visible),key=lambda k:(-bm[k],k))
   cases.append(dict(id=i,targets=target,visible=visible,cues=la.cues(model,q),seeds=[{k:x[k] for k in ('node','value','weight','family','mapped')} for x in p['seeds']],bm25=bm))
  payload=dict(snapshot=state,active=active,day=day,cases=cases)
- r=subprocess.run(['node',str(Path(__file__).with_suffix('.mjs'))],input=json.dumps(payload,ensure_ascii=False),capture_output=True,text=True,check=True)
+ r=subprocess.run(['node',str(Path(__file__).with_name('export_joint.mjs'))],input=json.dumps(payload,ensure_ascii=False),capture_output=True,text=True)
+ if r.returncode:raise RuntimeError(r.stderr)
  result=json.loads(r.stdout)
  for c in result['cases']:
   assert all(s['mapped']==(s['node'] in {n['node'] for n in result['expanded']['nodes']}) for s in c['seeds'])
