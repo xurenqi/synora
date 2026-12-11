@@ -88,7 +88,9 @@ const base='http://127.0.0.1:18769';
    await page.route('**/api/ma/observation/*',route=>route.fulfill({json:{records:[{
       turn:'1'.repeat(32),recorded:true,reason:'calibrated_candidate',candidate_count:2,offered_count:1,
       diagnostics:{history_events:24},selection:'projected',generation:'completed',
-      candidates:[{quote:'测试原文 <script>text</script>',score:1.23,gain:0.44,origin:'recent',offered:true,projected:true}]
+      candidates:[{quote:'测试原文 <script>text</script>',score:1.23,gain:0.44,origin:'recent',offered:true,projected:true}],
+      direct_projection:{route:'A',method:'semantic',candidate:{quote:'直接证据',score:null,gain:null}},
+      secondary:[{status:'candidates',candidate_count:2,returned_count:2,statement_pool:18,candidates:[{quote:'最终保留的语句',score:.71,gain:0,similarity:.82,returned:true,context_retained:true},{quote:'未保留语句',score:.42,gain:0,similarity:.6,returned:true,context_retained:false}]}]
    }]}}));
    await frame.locator('#receiptButton').click();
    await frame.locator('#receiptPanel').getByText('真实 MA 联想记录').waitFor();
@@ -96,6 +98,13 @@ const base='http://127.0.0.1:18769';
    assert((await frame.locator('#receiptPanel').innerText()).includes('部分候选原文已不可用'));
    assert((await frame.locator('#receiptPanel').innerText()).includes('不能证明回答使用了该记忆'));
    assert.equal(await frame.locator('#receiptPanel script').count(),0);
+   assert((await frame.locator('#receiptPanel').innerText()).includes('二次召回相似度 0.82'));
+   assert((await frame.locator('#receiptPanel').innerText()).includes('本轮最终上下文包含同一版本原文'));
+   assert.equal(await frame.locator('#receiptPanel .receipt-star').count(),4);
+   assert.equal(await frame.locator('#receiptPanel .receipt-star[data-retained="true"]').count(),3);
+   await frame.getByRole('button',{name:'回放证据激活'}).click();
+   assert.equal(await frame.locator('#receiptPanel svg.receipt-replaying').count(),1);
+   assert.equal(await frame.locator('#receiptPanel .receipt-star').first().evaluate(e=>getComputedStyle(e).animationName),'receiptLight');
    assert.equal(await frame.locator('#map').getAttribute('data-simulation'),'off');
    await frame.locator('#receiptButton').click();
    assert(!(await frame.locator('#receiptPanel').isVisible()));
