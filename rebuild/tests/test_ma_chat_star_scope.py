@@ -82,4 +82,34 @@ class ScopeTests(unittest.TestCase):
         self.assertIn("frame-ancestors 'self'",h[1]["Content-Security-Policy"])
         h,html=self.request("",friend,path="/")
         self.assertIn("frame-src 'self'",h[1]["Content-Security-Policy"])
+
+    def test_clicked_turn_changes_current_graph(self):
+        old,new,foreign="1"*32,"2"*32,"3"*32
+        self.db.executemany("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,?,?)",[
+            (old,self.sid,"灯塔 海鸥","海边",NOW-8,40,"done"),
+            (new,self.sid,"钢琴 小提琴","乐器",NOW-7,41,"done"),
+            (foreign,self.other,"火车","车站",NOW-6,42,"done")])
+        self.db.commit()
+        self.db.execute("PRAGMA query_only=ON")
+        for principal,path in [(("owner-a",True),"/api/ma/star-map"),
+                               (("owner-a",False),"/api/star-map")]:
+            base="scope=current&mode=concept&session="+self.sid+"&turn="
+            h,a=self.request(base+old,principal,path)
+            h2,b=self.request(base+new,principal,path)
+            self.assertEqual(h[0],h2[0])
+            self.assertEqual(h[0],"200 OK")
+            self.assertEqual(a["status"],"ready",a)
+            self.assertEqual(b["status"],"ready",b)
+            labels={n["id"]:n["label"] for n in a["nodes"]}
+            later={n["id"]:n["label"] for n in b["nodes"]}
+            self.assertIn("灯塔",labels.values())
+            self.assertNotIn("钢琴",labels.values())
+            self.assertIn("钢琴",later.values())
+            self.assertIn("钢琴",{later[k] for k in b["focus_nodes"]})
+            self.assertNotIn("海鸥",{later[k] for k in b["focus_nodes"]})
+            self.assertEqual(a["coverage"]["total_turns"]+1,b["coverage"]["total_turns"])
+            self.assertTrue(b["coverage"]["as_of_turn"])
+            self.assertEqual(b["activation_status"],"not_recorded")
+            self.assertEqual(self.request(base+foreign,principal,path)[0][0],"403 Forbidden")
+            self.assertEqual(self.request("scope=global&mode=concept&turn="+old,principal,path)[0][0],"400 Bad Request")
 if __name__=="__main__":unittest.main()
