@@ -858,6 +858,11 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                             raise PermissionError("session unavailable")
                 elif "scope" in query and query["scope"]!=["global"]:
                     raise ValueError("invalid scope")
+                turn=None
+                if "turn" in query:
+                    turn=query["turn"][0]
+                    if session is None or len(query["turn"])!=1 or not ID.fullmatch(turn):
+                        raise ValueError("invalid star map turn")
                 mode="mode="+query.get("mode",["concept" if path=="/api/star-map" else "raw"])[0]
                 if path=="/api/star-map" and mode not in ("mode=concept","mode=semantic"):
                     raise ValueError("invalid personal graph mode")
@@ -867,22 +872,24 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 if mode in concept_modes:
                     from . import ma_concept_map
                     with chat.store.transaction(write=False) as db:
-                        events,day,coverage=ma_concept_map.collect_scoped(db,owner,session=session)
-                    result=ma_concept_map.isolated(events,day=day,edge_kind=concept_modes[mode])
+                        events,day,coverage=ma_concept_map.collect_scoped(db,owner,session=session,turn=turn)
+                    focus_turn=turn or (events[-1]["id"].rsplit(":",1)[0] if session is not None and events else None)
+                    focus_refs=[e["id"] for e in events if focus_turn and e["id"].rsplit(":",1)[0]==focus_turn]
+                    result=ma_concept_map.isolated(events,day=day,edge_kind=concept_modes[mode],focus_refs=focus_refs)
                     return response("200 OK",{**result,"coverage":coverage})
                 if session is not None and mode not in ("mode=raw","mode=semantic"):
                     raise ValueError("invalid session projection")
                 if session is not None and mode=="mode=raw":
                     from . import ma_concept_map
                     with chat.store.transaction(write=False) as db:
-                        events,day=ma_concept_map.collect(db,owner,session=session)
-                    return response("200 OK",ma_concept_map.isolated(events,day=day,mode="raw"))
+                        events,day,coverage=ma_concept_map.collect_scoped(db,owner,session=session,turn=turn)
+                    return response("200 OK",{**ma_concept_map.isolated(events,day=day,mode="raw"),"coverage":coverage})
                 with chat.store.transaction(write=False) as db:
                     if mode!="mode=semantic":
                         result=ma_star_map.view(db,owner)
                     else:
                         from . import ma_concept_map
-                        events,day,coverage=ma_concept_map.collect_scoped(db,owner,session=session)
+                        events,day,coverage=ma_concept_map.collect_scoped(db,owner,session=session,turn=turn)
                         result=ma_star_map.semantic_view(db,owner,session=session,scoped_events=events)
                         result["coverage"]=coverage
                     return response("200 OK",result)
