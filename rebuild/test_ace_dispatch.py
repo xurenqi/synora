@@ -116,6 +116,38 @@ class DispatchTests(unittest.TestCase):
         answer,log,_,_,_=self.run_route("A",["<RECALL/>"],[plan],"之前的服务器呢？")
         self.assertEqual((answer,log),("我不知道。",["dialogue-model","cognition-model"]))
 
+    def test_recovery_receipt_is_not_a_training_label(self):
+        plan='{"allow":true,"tool":"current_time","args":{}}'
+        with tempfile.TemporaryDirectory() as root:
+            log=[]
+            ds=Recorder("dialogue-model",["<RECALL/>","现在时间已确认。","你好。"],log)
+            q=Recorder("cognition-model",[plan],log)
+            chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=False)
+            from rebuild import cognitive_prompts as cp
+            owner="a";session=chat.create(owner)
+            cp.set_role(chat.store,owner,q.name,chat.runtime.providers)
+            ace.save_settings(chat.store,owner,"manual","A",False)
+            first,second=tid(),tid()
+            self.assertEqual(chat.send(owner,session,first,ds.name,"现在几点？")["state"],"done")
+            self.assertEqual(chat.send(owner,session,second,ds.name,"你好")["state"],"done")
+            with chat.store.transaction(write=False) as db:
+                event=db.execute("SELECT event FROM rebuild_turns WHERE id=?",(second,)).fetchone()[0]
+                rows=ace.teaching_window(db,owner,session,event,q.name)
+                self.assertEqual(rows[0]["recovery"],{"route":"A","result":"returned"})
+                self.assertNotIn("recovery",rows[1])
+                self.assertEqual(db.execute("SELECT count(*) FROM rebuild_ace_labels WHERE owner=?",(owner,)).fetchone()[0],0)
+            self.assertEqual(log,["dialogue-model","cognition-model","dialogue-model","dialogue-model"])
+
+    def test_recovery_result_distinguishes_empty_and_partial(self):
+        empty={"source":"ma_secondary_recall","status":"no_candidate","evidence":[]}
+        good={"source":"ma_secondary_recall","status":"candidates","evidence":[{"quote":"合成记录"}]}
+        self.assertEqual(cognition._recovery_result(empty,"unavailable"),"empty")
+        self.assertEqual(cognition._recovery_result(good,"selected"),"returned")
+        self.assertEqual(cognition._recovery_result(cognition.FAIL,"unavailable"),"unavailable")
+        combo={"source":"preflight_multi_plan","combined":{"lookup":good,
+            "additional_lookups":[{"result":cognition.FAIL}]}}
+        self.assertEqual(cognition._recovery_result(combo,"selected"),"partial")
+
     def test_a_direct_natural_question(self):
         answer,log,_,_,snap=self.run_route("A",["我想知道你喜欢什么。"],[])
         self.assertEqual(answer,"我想知道你喜欢什么。")
