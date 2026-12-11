@@ -95,8 +95,10 @@ def view(chat,owner,request=None):
                     for key in ("intent","gate_accepted","gate_probability","evidence_validity","conflict","sufficient","explanation_required"):
                         if key in diag:
                             record["diagnostics"][key]=diag[key]
+                if isinstance(diag,dict) and isinstance(diag.get("m2"),dict):
+                    record["diagnostics"]["m2"]={k:v for k,v in diag["m2"].items() if k in ("state","seeds","edges","nodes","steps","events","offered","ms","error")}
                 raw=p.get("candidates",[])
-                raw=[x for x in raw[:3] if isinstance(x,dict)] if isinstance(raw,list) else []
+                raw=[x for x in raw[:5] if isinstance(x,dict)] if isinstance(raw,list) else []
                 record["candidate_count"]=len(raw)
                 # Existing offers validate source ownership, deletion, digest and sensitive content.
                 safe={x["ref"]:x for x in ma_learning.options(db,owner,t["id"])} if raw else {}
@@ -115,6 +117,7 @@ def view(chat,owner,request=None):
                     option=safe[ref]
                     record["candidates"].append({"ref":ref,"role":option["role"],"quote":option["quote"],"rating":option["rating"],
                         "score":number(item.get("score")),"gain":number(item.get("gain")),
+                        "retriever":"M2" if item.get("retriever")=="M2" else "primary",
                         "origin":item.get("origin") if item.get("origin") in ("recent","archive") else None,
                         "offered":ref in offered if isinstance(offered,list) else None,
                         "projected":status=="projected" and selected.get("ref")==ref})

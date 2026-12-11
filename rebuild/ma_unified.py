@@ -479,6 +479,60 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         except Exception:
             report["evidence_policy_shadow"]={"state":"unavailable"}
             report["combined_evidence_shadow"]={"state":"unavailable"}
+    # Independent v3 channel. Only tentative extra original statements, never
+    # alter the existing rank, gate, route, correction pair or direct projection.
+    if (os.environ.get("SYNORA_MA_M2_MODE","review") in ("review","shadow")
+            and proposal["candidates"] and not literal and not visible_hit
+            and temporal not in ("historical","cred_verify")
+            and intent not in ("direct_correction","prior_statement_check","user_self_correction")
+            and report.get("conflict") in ("unknown","not_applicable")
+            and (dispatch.get("route")=="B" or
+                 (dispatch.get("route")=="A" and report.get("review_required")))):
+        try:
+            from .ma_runtime.m2_recall import recall
+            from .ma_runtime.retrieval import query_subject_intent, candidate_subject_profile
+            from .ma_runtime.structured_labels import explicit_values
+            # Exact structured values already have their own verified review.
+            if not explicit_values(query):
+                q_self,q_other,_=query_subject_intent(query)
+                excluded={x["ref"] for x in proposal["candidates"]}|visible_refs
+                norm=lambda t:re.sub(r"[\s。，！？、；：,.!?;:]+","",t).casefold()
+                seen={norm(by_id[x["ref"]]["text"]) for x in proposal["candidates"] if x["ref"] in by_id}
+                eligible={}
+                for ref,r in by_id.items():
+                    if (ref in excluded or not ref.endswith(":user") or
+                        ref.rsplit(":",1)[0]==request or r["day"]>day or
+                        not _statement_body(r["text"]) or links.get(ref) or
+                        any(f.get("source")=="user" and f.get("reward")==-2
+                            for f in feedback.get(ref,[])) or norm(r["text"]) in seen):
+                        continue
+                    p=by_id.get(r["parent"],{})
+                    a,b,_=candidate_subject_profile(r["text"],p.get("text",""))
+                    if (q_self and b) or (q_other and a):continue
+                    eligible[ref]=r
+                if eligible:
+                    with _LOCK:
+                        encoder,_=_models(configured())
+                        encoder.begin_history(owner,rows)
+                        try:
+                            extra_scores,diag=recall(rows,raw,query,day,encoder,eligible,excluded)
+                        finally:
+                            encoder.end_history()
+                    report["m2"]=diag
+                    if os.environ.get("SYNORA_MA_M2_MODE","review")=="review":
+                        added=[]
+                        for ref,score in extra_scores:
+                            r=eligible[ref];key=norm(r["text"])
+                            if key in seen:continue
+                            seen.add(key)
+                            added.append(dict(ref=ref,turn=ref.rsplit(":",1)[0],role="user",
+                                score=score,gain=0.,digest=ma_advisor._digest(r["text"]),
+                                origin="archive" if ref in archived else "recent",
+                                confidence="tentative",retriever="M2"))
+                        proposal["candidates"].extend(added[:2])
+                        report["m2"]["offered"]=len(added[:2])
+        except Exception as exc:
+            report["m2"]={"state":"unavailable","error":type(exc).__name__}
     return proposal
 
 

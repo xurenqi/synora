@@ -144,7 +144,7 @@ def decide(db, owner, request, proposal, selected=None):
 
 
 def previews(db, owner, request, proposal):
-    """At most three short original excerpts for the existing ACE selector."""
+    """Original excerpts: up to three primary and two optional M2 leads."""
     from . import ace_memory_tasks as mt, longterm
     out=[]
     for item in proposal["candidates"]:
@@ -155,6 +155,7 @@ def previews(db, owner, request, proposal):
         out.append({"source":"ma:"+item["ref"],"role":item["role"],"quote":body,
                     "status":"historical_dialogue_not_verified_fact",
                     **({"confidence":item["confidence"]} if item.get("confidence") else {}),
+                    **({"retriever":"M2"} if item.get("retriever")=="M2" else {}),
                     **({"supersedes":"ma:"+item["supersedes"],"old_quote":item["old_quote"],
                         "new_quote":item["new_quote"]} if item.get("supersedes") else {})})
     return out
