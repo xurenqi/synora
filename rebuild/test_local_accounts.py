@@ -23,11 +23,14 @@ class LocalAccountTests(unittest.TestCase):
         native=make_app(self.chat,lambda e:None,LOCAL,verified_principal=accounts.authenticate,account_ui="native")
         return mount(existing,native,accounts,principal,ADMIN,LOCAL)
 
-    def call(self,path,body=None,*,host=LOCAL,origin=None,admin=False,friend=False,session=None):
+    def call(self,path,body=None,*,host=LOCAL,origin=None,admin=False,friend=False,session=None,omit_origin=False,referer=None,fetch_site=None):
         data=json.dumps(body).encode() if body is not None else b""
         env={"PATH_INFO":path,"REQUEST_METHOD":"POST" if body is not None else "GET","HTTP_HOST":host.split("://")[1],
             "HTTP_ORIGIN":host if origin is None else origin,"CONTENT_TYPE":"application/json",
             "CONTENT_LENGTH":str(len(data)),"wsgi.input":io.BytesIO(data),"test_admin":admin,"test_friend":friend}
+        if omit_origin:env.pop("HTTP_ORIGIN",None)
+        if referer is not None:env["HTTP_REFERER"]=referer
+        if fetch_site is not None:env["HTTP_SEC_FETCH_SITE"]=fetch_site
         if session:env["HTTP_COOKIE"]=session
         result=[]
         raw=b"".join(self.app(env,lambda s,h:result.append((s,dict(h)))))
@@ -60,6 +63,25 @@ class LocalAccountTests(unittest.TestCase):
         self.assertNotIn("verifier",self.call("/api/admin/accounts",host=ADMIN,admin=True)[2])
         self.assertEqual(self.call("/api/admin/accounts",{"action":"create","username":"friend-one","password":PW},host=ADMIN,admin=True)[0],400)
         self.assertEqual(self.call("/api/account/login",{"username":"friend-one","password":PW},origin="https://bad.test")[0],403)
+
+    def test_native_login_verified_referer_fallback(self):
+        self.create()
+        body={"username":"friend-one","password":PW}
+        path="/api/account/login"
+        self.assertEqual(self.call("/login")[1]["Referrer-Policy"],"same-origin")
+        self.assertEqual(self.call("/admin/accounts",host=ADMIN,admin=True)[1]["Referrer-Policy"],"no-referrer")
+        for ref in (LOCAL+"/login",LOCAL+":443/"):
+            self.assertEqual(self.call(path,body,omit_origin=True,referer=ref)[0],200)
+        for ref in (None,"",LOCAL+".evil.test/", "http://local.example.test/",LOCAL+":444/",LOCAL+":0/", "https://evil.test/?next="+LOCAL,"https://user@local.example.test/",LOCAL+"/#bad",LOCAL+"\\@evil.test/"):
+            self.assertEqual(self.call(path,body,omit_origin=True,referer=ref)[0],403,ref)
+        for origin in ("null","","https://evil.test"):
+            self.assertEqual(self.call(path,body,origin=origin,referer=LOCAL+"/login")[0],403)
+        for site in ("cross-site","same-site"):
+            self.assertEqual(self.call(path,body,omit_origin=True,referer=LOCAL+"/login",fetch_site=site)[0],403)
+        token=self.login()
+        self.assertEqual(self.call("/api/account/logout",{},session=token,omit_origin=True,referer=LOCAL+"/account")[0],403)
+        self.assertEqual(self.call("/api/admin/accounts",{"action":"reset","username":"friend-one","password":RESET},host=ADMIN,admin=True,omit_origin=True,referer=ADMIN+"/admin/accounts")[0],403)
+        self.assertEqual(self.call(path,body,omit_origin=True,referer=LOCAL+"/login",fetch_site="same-origin")[0],200)
 
     def test_isolation_and_existing_identity(self):
         self.create("friend-one");self.create("friend-two")
