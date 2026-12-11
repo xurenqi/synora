@@ -1,4 +1,4 @@
-import io,json,tempfile,unittest
+import io,json,re,tempfile,unittest
 from rebuild.chat import Chat,make_app
 from rebuild.local_accounts import LocalAccounts,mount,COOKIE
 
@@ -82,6 +82,29 @@ class LocalAccountTests(unittest.TestCase):
         self.assertEqual(self.call("/api/account/logout",{},session=token,omit_origin=True,referer=LOCAL+"/account")[0],403)
         self.assertEqual(self.call("/api/admin/accounts",{"action":"reset","username":"friend-one","password":RESET},host=ADMIN,admin=True,omit_origin=True,referer=ADMIN+"/admin/accounts")[0],403)
         self.assertEqual(self.call(path,body,omit_origin=True,referer=LOCAL+"/login",fetch_site="same-origin")[0],200)
+
+    def test_browser_bound_login_page_token(self):
+        self.create()
+        status,headers,html=self.call("/login")
+        self.assertEqual(status,200)
+        csrf=re.search(r'name="csrf" value="([a-f0-9]{64})"',html).group(1)
+        cookie=headers["Set-Cookie"]
+        self.assertIn("__Host-synora_login_csrf="+csrf,cookie)
+        for attr in ("Secure","HttpOnly","SameSite=Strict","Path=/","Max-Age=600"):
+            self.assertIn(attr,cookie)
+        session=cookie.split(";")[0]
+        body={"username":"friend-one","password":PW,"csrf":csrf}
+        path="/api/account/login"
+        self.assertEqual(self.call(path,body,omit_origin=True,session=session)[0],200)
+        self.assertEqual(self.call(path,body,origin="null",session=session)[0],200)
+        self.assertEqual(self.call(path,body,origin="",session=session)[0],200)
+        self.assertEqual(self.call(path,body,omit_origin=True)[0],403)
+        self.assertEqual(self.call(path,{**body,"csrf":"0"*64},omit_origin=True,session=session)[0],403)
+        self.assertEqual(self.call(path,body,origin="https://evil.test",session=session)[0],403)
+        self.assertEqual(self.call(path,body,omit_origin=True,referer="https://evil.test/",session=session)[0],403)
+        self.assertEqual(self.call(path,body,omit_origin=True,fetch_site="cross-site",session=session)[0],403)
+        self.assertEqual(self.call("/api/admin/accounts",{"action":"reset","username":"friend-one","password":RESET,"csrf":csrf},host=ADMIN,admin=True,omit_origin=True,session=session)[0],403)
+        self.assertEqual(self.call("/api/account/logout",{"csrf":csrf},omit_origin=True,session=session)[0],403)
 
     def test_isolation_and_existing_identity(self):
         self.create("friend-one");self.create("friend-two")
