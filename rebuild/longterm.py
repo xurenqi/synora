@@ -68,6 +68,10 @@ def validate(proposal,prompt):
         return None
     return body,quote
 
+def body_key(body):
+    return re.sub(r"\s+","",body).casefold()
+
+
 def promote(db,store,owner,turn,proposal):
     candidate=validate(proposal,turn["prompt"])
     if not candidate:
@@ -75,10 +79,13 @@ def promote(db,store,owner,turn,proposal):
     body,quote=candidate
     tid=turn["id"]
     # Never recreate a forgotten entry, even if proposed again from another turn.
-    digest=hashlib.sha256(re.sub(r"\s+","",body).casefold().encode()).hexdigest()[:32]
+    digest=hashlib.sha256(body_key(body).encode()).hexdigest()[:32]
     if db.execute("SELECT 1 FROM rebuild_l1_entries WHERE owner=? AND id=?",(owner,digest)).fetchone():
         return False
-    if sum(bool(r["active"]) for r in _rows(db,owner))>=MAX_ACTIVE:
+    rows=_rows(db,owner)
+    if any(r["active"] and body_key(r["body"])==body_key(body) for r in rows):
+        return False
+    if sum(bool(r["active"]) for r in rows)>=MAX_ACTIVE:
         return False
     if db.execute("SELECT 1 FROM rebuild_l1_entries WHERE owner=? AND source_turn=? AND origin='automatic'",(owner,tid)).fetchone():
         return False
