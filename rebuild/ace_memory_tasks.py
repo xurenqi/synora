@@ -171,6 +171,31 @@ def records(db,owner):
         WHERE x.owner=m.owner AND x.layer=m.layer AND x.id=m.id) AND m.active=1
         ORDER BY m.layer,m.id""",(owner,))]
 
+def pending_longterm(db,owner):
+    """Bounded current ACO proposals for memory coordination, not user evidence."""
+    rows=db.execute("""SELECT q.op,q.target,q.body FROM rebuild_ace_memory_tasks q
+        JOIN rebuild_turns t ON t.id=q.turn AND t.session=q.session
+        JOIN rebuild_sessions s ON s.id=q.session
+        LEFT JOIN rebuild_session_options o ON o.session=s.id
+        WHERE q.owner=? AND s.owner=? AND o.deleted_at IS NULL
+        AND t.state='done' AND q.layer='L1' AND q.state='pending'
+        AND q.op IN ('ADD','REPLACE') ORDER BY q.event DESC,q.ordinal DESC LIMIT 24""",
+        (owner,owner)).fetchall()
+    out=[];seen=set();cost=0
+    for r in rows:
+        body=r["body"]
+        if not isinstance(body,str) or not 1<=len(body)<=BODY_LIMIT or longterm.SENSITIVE.search(body) or isolate(body)[1]:
+            continue
+        key=(r["op"],r["target"],l1_id(body))
+        if key in seen:continue
+        item={"op":r["op"],"body":body}
+        if r["target"]:item["target"]=r["target"]
+        size=len(json.dumps(item,ensure_ascii=False,separators=(",",":")))
+        if cost+size>1200 or len(out)>=8:break
+        out.append(item);seen.add(key);cost+=size
+    return out
+
+
 def context(db,owner):
     groups={}
     for r in records(db,owner):
