@@ -47,6 +47,7 @@ jobs:
           OPENBLAS_NUM_THREADS: '1'
           OMP_NUM_THREADS: '1'
         run: |
+          python -m unittest rebuild.test_structured_labels -v
           python experiments/ma/concept_labels/eval_closeout.py
           python experiments/ma/coupling_bridge/native_eval.py native_bge.json
       - uses: actions/upload-artifact@v4

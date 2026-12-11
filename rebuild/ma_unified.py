@@ -356,6 +356,28 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
                 ranked.remove(fact)
                 ranked.insert(0,fact)
                 report["primary_reranked_for_evidence"]=True
+    # Narrow exact-structure evidence: only resolve a competing complete
+    # value, never globally privilege tags or promote them to verified facts.
+    structure_mode=os.environ.get("SYNORA_MA_STRUCTURED_LABELS","off")
+    structure_unmatched=False
+    if (structure_mode in ("shadow","review") and ranked and not literal
+            and temporal not in ("historical","cred_verify")
+            and intent not in ("direct_correction","prior_statement_check","accuse_omission")):
+        from .ma_runtime.structured_labels import decision
+        protected={c["id"] for c in ranked if links.get(c["id"]) or any(
+            f.get("reward")==-2 for f in feedback.get(c["id"],[]))}
+        lead,state=decision(query,ranked,protected=protected,eligible=answer_like)
+        report["structured_label_state"]=state
+        if structure_mode=="review":
+            structure_unmatched=state=="unmatched_competing_value"
+            if lead is not None:
+                ranked.remove(lead)
+                ranked.insert(0,lead)
+                report["structured_label_reranked"]=True
+            if structure_unmatched:
+                accepted=False
+                report["gate_accepted"]=False
+                report["gate_probability_basis"]="before_structure_mismatch"
     if ranked and ranked[0]["id"] != original_top:
         accepted = False
         report["gate_accepted"] = False
@@ -437,7 +459,7 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         report["review_required"] = bool(
             not report.get("sufficient")
             and not report.get("semantic_context_eligible")
-            and (max(relevance(lead) for lead in ranked) >= 0.45 or report["recall_cue"] or literal or c["q_hist"]
+            and (structure_unmatched or max(relevance(lead) for lead in ranked) >= 0.45 or report["recall_cue"] or literal or c["q_hist"]
                  or intent in ("prior_statement_check", "accuse_omission",
                                "direct_correction", "uncertain_tentative"))
         )

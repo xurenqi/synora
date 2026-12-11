@@ -11,6 +11,7 @@ import json
 import math
 import re
 from english_candidates import english_tokens, runs
+from rebuild.ma_runtime.structured_labels import DOTTED, ABS, TECH
 
 @dataclass(frozen=True)
 class Seed:
@@ -71,10 +72,7 @@ class PhraseCache:
                     if j-i>1: yield r[i][0],r[j-1][1],' '.join(parts)
                     i=j
 
-DOTTED = re.compile(r'(?<![A-Za-z0-9_.])v?\d+(?:\.\d+)+(?:[-+][A-Za-z0-9.]+)?(?![0-9.])',re.I)
-ABS = re.compile(r'(?<!\d)\d{4}(?:年\d{1,2}月\d{1,2}[日号]|[-/]\d{1,2}[-/]\d{1,2})(?!\d)|(?<!\d)\d{1,2}:\d{2}(?!\d)')
 REL = re.compile(r'大后天|大前天|昨天|今天|明天|后天|前天|上周|下周|tomorrow|yesterday|today',re.I)
-TECH = re.compile(r'(?<![A-Za-z0-9_])[A-Za-z][A-Za-z0-9_]*(?:\+{1,2}|#)(?![A-Za-z0-9_+#])')
 
 def propose(text, reference, history, cache, lexical, bm25, limit=32, *, append_only=False, raw_candidates=False, specificity_provider=None):
     """lexical(text) yields (start,end,value) using the existing MA adapter.
