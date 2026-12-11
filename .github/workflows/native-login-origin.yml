@@ -1,0 +1,17 @@
+name: Native login origin regression
+on:
+  push:
+    branches: [integration/native-login-origin-20261211]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install '.[rebuild,rebuild-concepts]'
+      - run: python -m unittest rebuild.test_local_accounts rebuild.test_admin_boundary -v
