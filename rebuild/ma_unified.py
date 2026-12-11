@@ -361,12 +361,12 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
     structure_mode=os.environ.get("SYNORA_MA_STRUCTURED_LABELS","off")
     structure_unmatched=False
     if (structure_mode in ("shadow","review") and ranked and not literal
-            and temporal not in ("historical","cred_verify")
-            and intent not in ("direct_correction","prior_statement_check","accuse_omission")):
-        from .ma_runtime.structured_labels import decision
+            and temporal not in ("historical","cred_verify")):
+        from .ma_runtime.structured_labels import decision, review_allowed
         protected={c["id"] for c in ranked if links.get(c["id"]) or any(
             f.get("reward")==-2 for f in feedback.get(c["id"],[]))}
-        lead,state=decision(query,ranked,protected=protected,eligible=answer_like)
+        allowed=review_allowed(query,intent,accepted,dispatch.get("route"),bool(protected))
+        lead,state=decision(query,ranked,protected=protected,eligible=answer_like) if allowed else (None,"protected_intent")
         report["structured_label_state"]=state
         if structure_mode=="review":
             structure_unmatched=state=="unmatched_competing_value"

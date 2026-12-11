@@ -45,7 +45,7 @@ def main(output):
         with patch.dict(os.environ,{"SYNORA_MA_STRUCTURED_LABELS":"review"}):
             reviewed=ma_unified.propose(snapshot,'synthetic',request,q,{'route':'B'},ref.timestamp(),visible)
         second=ma_unified.secondary_proposal(snapshot,'synthetic','new-query',q,ref.timestamp(),visible)
-        c['native']=dict(reviewed=refs(reviewed),review_state=reviewed['diagnostics'].get('structured_label_state'),review_gate=reviewed['diagnostics'].get('gate_accepted',False),original=refs(original),projected_base=refs(projected_base),tagged=refs(tagged),secondary=refs(second),gate_original=original['diagnostics'].get('gate_accepted',False),gate_tagged=tagged['diagnostics'].get('gate_accepted',False),semantic_original=original['diagnostics'].get('semantic_context_eligible',False),semantic_tagged=tagged['diagnostics'].get('semantic_context_eligible',False))
+        c['native']=dict(reviewed=refs(reviewed),review_state=reviewed['diagnostics'].get('structured_label_state'),review_intent=reviewed['diagnostics'].get('intent'),review_gate=reviewed['diagnostics'].get('gate_accepted',False),original=refs(original),projected_base=refs(projected_base),tagged=refs(tagged),secondary=refs(second),gate_original=original['diagnostics'].get('gate_accepted',False),gate_tagged=tagged['diagnostics'].get('gate_accepted',False),semantic_original=original['diagnostics'].get('semantic_context_eligible',False),semantic_tagged=tagged['diagnostics'].get('semantic_context_eligible',False))
         # Real BGE pairwise cosine; never embed synthetic typed node syntax.
         known_seeds={s['node']:s['value'] for s in c['seeds'] if s['mapped']}
         ids=list(known_seeds)

@@ -1,5 +1,5 @@
 import unittest
-from rebuild.ma_runtime.structured_labels import explicit_values,decision
+from rebuild.ma_runtime.structured_labels import explicit_values,decision,review_allowed
 
 def row(ref,text):return dict(id=ref,text=text)
 
@@ -38,3 +38,11 @@ class StructureTests(unittest.TestCase):
         self.assertFalse(explicit_values('x192.0.2.74'))
         self.assertFalse(explicit_values('192.0.2.74.1'))
         self.assertFalse(explicit_values('C++X'))
+    def test_rejected_review_not_intent_override(self):
+        q='192.0.2.74用于什么？'
+        for intent in ('prior_statement_check','direct_correction','accuse_omission','user_self_correction'):
+            self.assertTrue(review_allowed(q,intent,False,'B',False))
+            self.assertFalse(review_allowed(q,intent,True,'B',False))
+            self.assertFalse(review_allowed(q,intent,False,'A',False))
+            self.assertFalse(review_allowed(q,intent,False,'B',True))
+            self.assertFalse(review_allowed('你记错了，'+q,intent,False,'B',False))

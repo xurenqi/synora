@@ -8,7 +8,6 @@ ranking; it cannot certify that the statement answers the user.
 import ipaddress
 import re
 from datetime import date
-from functools import lru_cache
 
 DOTTED = re.compile(r'(?<![A-Za-z0-9_.])v?\d+(?:\.\d+)+(?:[-+][A-Za-z0-9.]+)?(?![0-9.])',re.I)
 ABS = re.compile(r'(?<!\d)\d{4}(?:年\d{1,2}月\d{1,2}[日号]|[-/]\d{1,2}[-/]\d{1,2})(?!\d)|(?<!\d)\d{1,2}:\d{2}(?!\d)')
@@ -48,6 +47,20 @@ def explicit_values(text):
             out.add(('version','.'.join(str(int(x)) for x in raw.lower().lstrip('v').split('.'))))
     for m in TECH.finditer(text):out.add(('identifier',m.group().casefold()))
     return frozenset(out)
+
+_PROTECTED_INTENT={"direct_correction","prior_statement_check","accuse_omission","user_self_correction"}
+_CORRECTION_TEXT=re.compile(r"纠正|说过|原话|你忘了|不对|记错|我说的是|改成|更正|不是|以前|之前|曾经|verify|correction|remember|forgot|correct me",re.I)
+
+def review_allowed(query,intent,accepted,route,has_protected):
+    # The R3 classifier can mistake a bare literal question for a correction.
+    # In an already-rejected B review only, allow a competing literal to be
+    # compared without altering intent or the gate. Real corrections remain
+    # protected by both source evidence and explicit language.
+    if _CORRECTION_TEXT.search(query):return False
+    if intent not in _PROTECTED_INTENT:return True
+    return (not accepted and route=="B" and not has_protected
+            and query.rstrip().endswith(("？","?"))
+            and len(explicit_values(query))==1)
 
 def decision(query,ranked,*,protected=(),eligible=None):
     """Return a competing-literal decision, never an unconditional priority.
