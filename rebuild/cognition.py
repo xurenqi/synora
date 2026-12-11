@@ -442,7 +442,7 @@ async def direct_web_lookup(runtime,owner,event,tools,name,args):
     _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",{"tool":name,"lookup_id":lookup_id,"status":"unavailable","stage":stage,"reason":reason,"elapsed_ms":round((time.monotonic()-started)*1000)})
     return FAIL
 
-async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selector=cp.DEFAULT_PROVIDER, prompts=None, multi=False):
+async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selector=cp.DEFAULT_PROVIDER, prompts=None, multi=False, ma_lookup=None, messages=None):
     """L-layer demand -> relevance check -> read-only lookup -> evidence selection.
 
     This is a limited protocol, not the model's hidden chain of thought.
@@ -460,6 +460,8 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
         specs["session_history"]=HISTORY_DESCRIPTION
         specs["current_time"]=CLOCK_DESCRIPTION
         instruction=cp.text(prompts,"plan")
+        if ma_lookup is not None:
+            specs["ma_secondary_recall"]="跨会话个人事实的本地语义检索。query为2至200字符完整语义线索，保留人物、对象、时间；仅在历史依据不足时使用。"
         if multi:
             instruction+="\n有多项独立需求时改用 JSON {\"lookups\":[{\"allow\":true,\"tool\":\"名称\",\"args\":{}},...]}，最多3项，同工具不同参数分别列出。天气query只写城市名，资讯另查。"
         plan=packet((await _respond(aux,owner,selector,_messages(
@@ -491,6 +493,8 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
                     converted.append({"time_lookup":args})
                 elif name=="session_history":
                     converted.append({"history_lookup":args})
+                elif name=="ma_secondary_recall" and ma_lookup is not None:
+                    converted.append({"ma_lookup":args})
                 else:
                     unavailable=True
             p=preflight_packet({"lookups":converted})
@@ -498,8 +502,8 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
                 return outcome
             if unavailable:
                 p["lookup_unavailable"]=True
-            combined=await _preflight_batch(runtime,owner,event,prompt,[{"role":"user","content":prompt}],tools,p,
-                                             selector=selector,prompts=prompts,known_context={},ma_lookup=None)
+            combined=await _preflight_batch(runtime,owner,event,prompt,messages or [{"role":"user","content":prompt}],tools,p,
+                                             selector=selector,prompts=prompts,known_context={},ma_lookup=ma_lookup)
             status="selected" if combined.get("lookup")!=FAIL else "unavailable"
             outcome={"source":"preflight_multi_plan","combined":combined}
             return outcome
@@ -509,6 +513,14 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
             return outcome
         if len(json.dumps(args,ensure_ascii=False))>1000:
             status="invalid_arguments"
+            return outcome
+        if name=="ma_secondary_recall" and ma_lookup is not None:
+            query=ma_lookup_query(args)
+            if query is None:
+                status="invalid_arguments"
+                return outcome
+            outcome=await _preflight_tool(runtime,owner,event,prompt,messages or [{"role":"user","content":prompt}],tools,"ma_lookup",query,ma_lookup)
+            status="selected" if isinstance(outcome,dict) and outcome.get("evidence") else "unavailable"
             return outcome
         if name==web.TOOL:
             outcome=await public_web_lookup(runtime,owner,event,tools,args,prompt=prompt)
@@ -590,7 +602,7 @@ def _task_reply(reply):
     from . import ace_memory_tasks
     return ace_memory_tasks.clean_reply(reply)
 
-async def _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,*,selector,prompts):
+async def _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,*,selector,prompts,ma_lookup=None,multi=False):
     signal=fmt.control_signal(first.text)
     if not signal:return None
     _diagnostic(runtime.store,owner,event,"rebuild.cognition.control",{"signal":signal})
@@ -599,16 +611,24 @@ async def _control_reply(runtime,owner,event,provider,messages,prompt,tools,firs
     if selector not in runtime.providers or selector==provider:return "我不知道。",True
     context=FAIL
     try:
-        context=await resolve(runtime,owner,event,prompt,"我需要回忆与本轮问题有关的历史资料。",tools,_recent(messages),selector=selector,prompts=prompts)
+        context=await resolve(runtime,owner,event,prompt,"我需要回忆与本轮问题有关的历史资料。",tools,_recent(messages),selector=selector,prompts=prompts,ma_lookup=ma_lookup,messages=messages,multi=multi)
     except Exception:
         pass
     if context==FAIL:return "我不知道。",True
-    answer=await _regenerate(runtime,owner,event,provider,messages,prompt,{"lookup":context},selector,prompts)
+    combined=_demand_context(context)
+    _observe_secondary_context(runtime.store,owner,event,combined)
+    answer=await _regenerate(runtime,owner,event,provider,messages,prompt,combined,selector,prompts)
     return answer,True
 
-async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, selector=cp.DEFAULT_PROVIDER, prompts=None, first=None):
+def _demand_context(context):
+    if isinstance(context,dict) and context.get("source")=="preflight_multi_plan":
+        return context["combined"]
+    return {"lookup":context}
+
+
+async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, selector=cp.DEFAULT_PROVIDER, prompts=None, first=None, ma_lookup=None, multi=False):
     if first is None: first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"))
-    controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
+    controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts,ma_lookup=ma_lookup,multi=multi)
     if controlled is not None:return controlled
     parts=fmt.inspect(first.text,packet)
     if parts.mode=="plain":
@@ -627,11 +647,13 @@ async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, 
     context=FAIL if wish or parts.mode=="ambiguous" else ""
     if wish:
         try:
-            context=await resolve(runtime,owner,event,prompt,wish,tools,recent,selector=selector,prompts=prompts)
+            context=await resolve(runtime,owner,event,prompt,wish,tools,recent,selector=selector,prompts=prompts,ma_lookup=ma_lookup,messages=messages,multi=multi)
         except Exception:
             pass
     # No internal output is delivered. The original user turn stays last.
-    final_messages=_context_messages(messages,{"lookup":context})
+    combined=_demand_context(context)
+    _observe_secondary_context(runtime.store,owner,event,combined)
+    final_messages=_context_messages(messages,combined)
     try:
         final=_task_reply(await model_runtime(runtime,provider,limit=2048,timeout=25).respond(provider,_dialogue_wire(final_messages),event_seq=event,slot="rebuild-chat-final"))
         output=final_text(final.text)
@@ -1429,14 +1451,14 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts)
     if kind=="direct":
         first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"))
-        controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
+        controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts,ma_lookup=ma_lookup,multi=True)
         if controlled is not None:return controlled
         output=_direct_public(first.text)
         if output is not None: return output,False
         # Explicit internal envelope is never shown; reuse the already billed
         # initial generation in the established bounded query path.
         _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"explicit_internal_output"})
-        return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts,first=first)
+        return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts,first=first,ma_lookup=ma_lookup,multi=True)
     recent=_recent(messages)
     if kind=="preflight":
         try:
