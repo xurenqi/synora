@@ -371,6 +371,47 @@ class CognitionTests(unittest.TestCase):
             self.assertIn("公开资料",json.dumps(data,ensure_ascii=False))
             self.assertIn("server_clock",json.dumps(data))
 
+    def test_repeated_tool_array_and_validation(self):
+        a={"allow":True,"query":"广州","source":"weather"}
+        b={"allow":True,"query":"英伟达新品","source":"auto"}
+        raw={"lookups":[{"web_lookup":a},{"web_lookup":b},{"web_lookup":a}]}
+        p=cognition.preflight_packet(cognition.preflight_object(json.dumps(raw)))
+        self.assertEqual([r["web_lookup"]["source"] for r in p["lookups"]],["weather","auto"])
+        self.assertIsNone(cognition.preflight_packet({**raw,"time_lookup":{}}))
+        self.assertIsNone(cognition.preflight_packet({"lookups":raw["lookups"]+[{"time_lookup":{}}]}))
+        self.assertIsNone(cognition.preflight_packet({"lookups":[{"web_lookup":a,"time_lookup":{}}]}))
+        p=cognition.preflight_packet({"lookups":[{"web_lookup":{**a,"allow":False}},{"web_lookup":b}]})
+        self.assertTrue(p["lookup_unavailable"])
+        self.assertEqual(len(p["lookups"]),1)
+
+    def test_repeated_web_lookup_direct_and_planner(self):
+        for planner in (False,True):
+            for enabled in (False,True):
+                with self.subTest(planner=planner,enabled=enabled),tempfile.TemporaryDirectory() as root:
+                    args=[{"query":"广州","source":"weather"},{"query":"英伟达新品","source":"auto"}]
+                    direct={"lookups":[{"web_lookup":{"allow":True,**a}} for a in args]}
+                    plan={"lookups":[{"allow":True,"tool":"public_web_search","args":a} for a in args]}
+                    q=Sequence("Qwen",*([json.dumps({"context":"","need":"查天气和资讯"}),json.dumps(plan)] if planner else [json.dumps(direct)]))
+                    ds=Sequence("DeepSeek","已收到。")
+                    calls=[]
+                    async def search(a):
+                        calls.append(a)
+                        return {"source":a["source"],"status":"selected","results":[{"title":a["query"],"url":"https://example.com","excerpt":a["query"]}]}
+                    chat=Chat(root,[ds,q],independent_environment=True,automatic_feedback=False,
+                              cognitive_tools={"public_web_search":("公开查询",search)})
+                    ace.save_settings(chat.store,"owner","manual","B",False)
+                    sid=chat.create("owner")
+                    answer=chat.send("owner",sid,uuid.uuid4().hex,"DeepSeek","明天广州会下雨吗？最近英伟达发布了什么新产品？",web_allowed=enabled)
+                    self.assertEqual(answer["answer"],"已收到。")
+                    self.assertEqual((len(ds.requests),len(q.requests)),(1,2 if planner else 1))
+                    self.assertEqual({a["source"] for a in calls},{"weather","auto"} if enabled else set())
+                    data=json.loads(cognitive_evidence(ds.requests[0]).split("\n",1)[1])
+                    if enabled:
+                        self.assertEqual(data["lookup"]["source"],"weather")
+                        self.assertEqual(data["additional_lookups"][0]["result"]["source"],"auto")
+                    else:
+                        self.assertEqual(data["lookup"],cognition.FAIL)
+
     def test_flexible_protocol(self):
         self.assertEqual(cognition.demand("  \x60\x60\x60xml\n＜ 认知需求 ＞ 我想查天气 ＜/认知需求＞\n\x60\x60\x60"),"我想查天气")
         self.assertFalse(cognition.public_text("＜认知需求"))
