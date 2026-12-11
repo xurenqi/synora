@@ -64,6 +64,35 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
     return { x, y: p.y * cp - z * sp, z: p.y * sp + z * cp }
   }
 
+  // Screen-space virtual trackball, unit quaternion orientation.
+  const qUnit=q=>{const n=Math.hypot(...q);return n>1e-12&&Number.isFinite(n)?q.map(v=>v/n):[1,0,0,0]}
+  const qMul=(a,b)=>[a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0]]
+  const qAxis=(x,y,z,a)=>[Math.cos(a/2),x*Math.sin(a/2),y*Math.sin(a/2),z*Math.sin(a/2)]
+  const defaultOrientation=()=>qUnit(qMul(qAxis(1,0,0,.24),qAxis(0,1,0,-.4)))
+  function qPoint(p,q){
+    const v={x:q[1],y:q[2],z:q[3]},t=cross(v,p),u=cross(v,t)
+    return {x:p.x+2*(q[0]*t.x+u.x),y:p.y+2*(q[0]*t.y+u.y),z:p.z+2*(q[0]*t.z+u.z)}
+  }
+  function ballPoint(p,cx,cy,r){
+    const x=(p.x-cx)/r,y=(p.y-cy)/r,d=Math.hypot(x,y)
+    // Hyperbolic skirt remains responsive outside the virtual sphere.
+    return normalize({x,y,z:d<Math.SQRT1_2?Math.sqrt(1-d*d):.5/Math.max(d,1e-9)})
+  }
+  function ballDelta(a,b){
+    const dot=clamp(a.x*b.x+a.y*b.y+a.z*b.z,-1,1),v=cross(a,b)
+    if(dot<-.999999){const u=normalize(cross(a,Math.abs(a.x)<.8?{x:1,y:0,z:0}:{x:0,y:1,z:0}));return [0,u.x,u.y,u.z]}
+    return qUnit([1+dot,v.x,v.y,v.z])
+  }
+  const smooth01=x=>{x=clamp(x,0,1);return x*x*(3-2*x)}
+  // Visual-only visibility: loading glow, actual simulated light and manual
+  // rotation wake. Dormant nodes reach zero without changing field state.
+  function starVisibility(light,age,wake){
+    const opening=.52*(1-smooth01(number(age)/12))
+    const active=clamp(Math.sqrt(Math.max(0,number(light)-.003))*1.85,0,1)
+    return clamp(Math.max(opening,active,number(wake)*.20),0,1)
+  }
+  function wakeVisibility(age){return 1-smooth01(Math.max(0,number(age)) / 1.8)}
+
   function cleanGraph(nodes, edges) {
     const byId = new Map()
     for (const n of nodes || []) if (n?.id != null && !byId.has(String(n.id))) {
@@ -309,7 +338,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
     constructor(canvas, onSelect) {
       this.canvas = canvas; this.ctx = canvas.getContext('2d'); this.onSelect = onSelect
       this.rawNodes = []; this.rawEdges = []; this.memories = []; this.nodes = []; this.edges = []
-      this.selected = ''; this.hover = ''; this.zoom = 1.25; this.panX=0; this.panY=0; this.pointers=new Map(); this.pinch=null; this.yaw = -.4; this.pitch = .24
+      this.selected = ''; this.hover = ''; this.zoom = 1.25; this.panX=0; this.panY=0; this.pointers=new Map(); this.pinch=null; this.orientation=defaultOrientation();this.wakeAt=-Infinity;this.wakeLevel=0;this.visualOpacity=new Map()
       this.reducedMotion = typeof matchMedia==='function'?matchMedia('(prefers-reduced-motion: reduce)'):{matches:false}
       this.paused = this.reducedMotion.matches; this.dirty = true; this.lastFrame = 0; this.wave = null
       this.layoutAt = 0; this.signature = ''; this.visible = true; this.drag = null
@@ -327,10 +356,10 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         const active=this.simulated&&!this.reducedMotion.matches&&this.visible&&!document.hidden&&this.width&&this.height
         if(!active)this.simWall=0
         if (this.visible && this.width && this.height && !document.hidden &&
-            (this.dirty || active || (!this.lowPower && (!this.paused || this.wave || this.growth || this.trace.length || (!this.reducedMotion.matches && this.nodes.length))) || now - this.layoutAt < 600) &&
+            (this.dirty || active || (!this.lowPower && (!this.paused || this.wave || this.growth || this.trace.length || (!this.reducedMotion.matches && this.nodes.length))) || now - this.layoutAt < 600 || now-this.wakeAt<2000) &&
             (this.dirty || now - this.lastFrame >= 1000/(this.lowPower?20:30))) {
           if(active&&this.field){this.field.advance(this.simWall?Math.min(.12,(now-this.simWall)/1000):0);this.simWall=now}
-          if (!this.lowPower && !this.paused && !this.drag && now - (this.lastInteraction || 0) > 1600) this.yaw += dt * .00009
+          if (!this.lowPower && !this.paused && !this.drag && now - (this.lastInteraction || 0) > 1600) this.orientation=qUnit(qMul(qAxis(0,1,0,dt*.00009),this.orientation))
           this.draw(now); this.dirty = false; this.lastFrame = now
         }
         this.animation = requestAnimationFrame(tick)
@@ -344,7 +373,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       this.ctx.setTransform(ratio, 0, 0, ratio, 0, 0); this.dirty = true
     }
     setData(nodes, edges, memories = [], context = '') {
-      if(context!==this.context){this.context=context;this.zoom=1.25;this.panX=0;this.panY=0;this.signature='';this.nodes=[];this.edges=[];this.model=null;this.rawNodes=[];this.rawEdges=[];this.selected='';this.stage=0;this.lastChange=null;this.growth=null;this.wave=null;this.trace=[];this.labelHits=[]}
+      if(context!==this.context){this.context=context;this.orientation=defaultOrientation();this.wakeAt=-Infinity;this.wakeLevel=0;this.zoom=1.25;this.panX=0;this.panY=0;this.signature='';this.nodes=[];this.edges=[];this.model=null;this.rawNodes=[];this.rawEdges=[];this.selected='';this.stage=0;this.lastChange=null;this.growth=null;this.wave=null;this.trace=[];this.labelHits=[]}
       const signature = JSON.stringify([nodes, edges, memories.map(m => [m.id, m.pinned, m.importance, m.stability, m.archived, m.semantic])])
       const initialized=!!this.signature,delta=diffGraph({nodes:this.rawNodes,edges:this.rawEdges},{nodes,edges})
       this.rawNodes = nodes; this.rawEdges = edges; this.memories = memories
@@ -370,7 +399,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       this.edges = this.model.edges; this.layoutAt = now; this.dirty = true
       if(this.simulated)this.rebuildPulseField()
       this.hover='';this.labelHits=[];document.getElementById('graphTooltip').hidden=true
-      this.canvas.setAttribute('aria-label', `三维星光差序联想图，当前中心 ${this.nodes.find(n => n.id === this.selected)?.label || '暂无'}。拖动观察前后球层，双指或滚轮缩放，方向键旋转，点击星光或词语向三维空间扩散。`)
+      this.canvas.setAttribute('aria-label', `三维星光差序联想图，当前中心 ${this.nodes.find(n => n.id === this.selected)?.label || '暂无'}。单指自由旋转，双指或滚轮缩放，方向键旋转，点击星光或词语向三维空间扩散。`)
     }
     position(n, now) {
       const t = this.reducedMotion.matches ? 1 : clamp((now - this.layoutAt) / 520, 0, 1), ease = 1 - Math.pow(1 - t, 3)
@@ -378,13 +407,13 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
     }
     project(p) {
       const t=this.reducedMotion?.matches?1:clamp((performance.now()-(this.layoutAt||0))/520,0,1),extent=(this.fromExtent||1)+((this.extent||1)-(this.fromExtent||1))*(1-Math.pow(1-t,3))
-      const rotated = rotatePoint({x:p.x/extent,y:p.y/extent,z:p.z/extent}, this.yaw, this.pitch), perspective = 3.4 / (3.4 - rotated.z)
+      const rotated = qPoint({x:p.x/extent,y:p.y/extent,z:p.z/extent}, this.orientation), perspective = 3.4 / (3.4 - rotated.z)
       const scale = Math.min(this.width * .39, this.height * .37) * this.zoom
       return { x: this.width / 2 + this.panX + rotated.x * scale * perspective, y: this.height / 2 + this.panY + rotated.y * scale * perspective, depth: rotated.z, scale: perspective }
     }
     point(n, now = performance.now()) { return this.project(this.position(n, now)) }
     at(x, y) {
-      const hits = this.nodes.map(n => ({ n, p: this.point(n) })).filter(({ n, p }) => Math.hypot(p.x - x, p.y - y) < (n.level === 0 ? 26 : Math.max(12,14*p.scale)))
+      const hits = this.nodes.filter(n=>!this.simulated||(this.visualOpacity.get(n.id)||0)>.06).map(n => ({ n, p: this.point(n) })).filter(({ n, p }) => Math.hypot(p.x - x, p.y - y) < (n.level === 0 ? 26 : Math.max(12,14*p.scale)))
       const dot = hits.sort((a, b) => b.p.depth - a.p.depth)[0]?.n
       if (dot) return dot
       const label = this.labelHits.find(b => x >= b.x && x <= b.x + b.w && y >= b.y && y <= b.y + b.h)
@@ -415,10 +444,25 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
     setLowPower(on) {this.lowPower=!!on;this.resize();this.dirty=true}
     // An explicit, directed activation trace supplied by the caller. No synthesized path.
     setActivation(trace=[]) { const ids=new Set(this.rawNodes.map(n=>String(n.id))); const links=new Set(this.rawEdges.flatMap(e=>e.directed===true?[directedKey(e)]:[directedKey(e),directedKey({source:e.target,target:e.source})])); this.trace=Array.isArray(trace)?trace.filter(t=>t&&ids.has(String(t.source))&&ids.has(String(t.target))&&links.has(directedKey(t))&&Number.isFinite(t.strength)&&t.strength>0).slice(0,600).map(t=>({source:String(t.source),target:String(t.target),strength:clamp(t.strength,0,1)})):[];this.dirty=true }
-    rotate(dx, dy = 0) { this.yaw += dx; this.pitch = clamp(this.pitch + dy, -1.45, 1.45); this.lastInteraction = performance.now(); this.dirty = true }
+    wake(){
+      const now=performance.now();if(this.reducedMotion.matches)return
+      // Repeated motion holds the glow; no energy injection or extra pulses.
+      this.wakeLevel=Math.min(1,this.wakeLevel*wakeVisibility((now-this.wakeAt)/1000)+.32)
+      this.wakeAt=now;this.dirty=true
+    }
+    rotate(dx, dy = 0) {
+      this.orientation=qUnit(qMul(qMul(qAxis(1,0,0,dy),qAxis(0,1,0,dx)),this.orientation))
+      this.lastInteraction=performance.now();this.wake();this.dirty=true
+    }
+    dragRotate(a,b){
+      const r=Math.max(32,Math.min(this.width,this.height)*.45),cx=this.width/2+this.panX,cy=this.height/2+this.panY
+      const delta=ballDelta(ballPoint(a,cx,cy,r),ballPoint(b,cx,cy,r))
+      this.orientation=qUnit(qMul(delta,this.orientation))
+      this.lastInteraction=performance.now();this.wake();this.dirty=true
+    }
     expand() { if(this.stage>=PROFILES.length-1)return;this.stage++;this.arrange(this.selected,true,true);this.onSelect?.(this.nodes.find(n=>n.id===this.selected)||null) }
     collapse() { this.stage=0;this.arrange(this.selected,true,true);this.onSelect?.(this.nodes.find(n=>n.id===this.selected)||null) }
-    reset() { this.zoom = 1.25; this.panX=0;this.panY=0; this.yaw = -.4; this.pitch = .24; this.stage=0;this.arrange(this.model?.defaultRootId,true);this.select(this.selected) }
+    reset() { this.zoom = 1.25; this.panX=0;this.panY=0; this.orientation=defaultOrientation();this.wakeAt=-Infinity;this.wakeLevel=0;this.stage=0;this.arrange(this.model?.defaultRootId,true);this.select(this.selected) }
     togglePause() { this.paused = !this.paused; this.dirty = true; return this.paused }
     zoomAt(value, fromX=this.width/2, fromY=this.height/2, toX=fromX, toY=fromY) {
       if(![value,fromX,fromY,toX,toY].every(Number.isFinite)||!this.width||!this.height)return
@@ -444,7 +488,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
           if(this.pointers.size===2){const next=pair(),prev=this.pinch;this.zoomAt(this.zoom*next.d/prev.d,prev.x,prev.y,next.x,next.y);this.pinch=next;return}
           const d=this.drag;if(!d||e.pointerId!==d.id)return
           if(Math.hypot(p.x-d.start.x,p.y-d.start.y)>4)d.moved=true
-          if(d.moved)this.rotate((p.x-d.last.x)*.009,(p.y-d.last.y)*.006)
+          if(d.moved&&(p.x!==d.last.x||p.y!==d.last.y))this.dragRotate(d.last,p)
           d.last=p;return
         }
         if(this.pointers.size||e.pointerType==='touch')return
@@ -510,7 +554,11 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       if(this.growth&&growthAge>this.growth.duration)this.growth=null
       const growthPulse=this.growth?1-growthAge/this.growth.duration:0
       const points = new Map(this.nodes.map(n => [n.id, this.point(n, now)])), byId = new Map(this.nodes.map(n => [n.id, n]))
-      const color = level => (sim?['#c5a7ff','#92b9f2','#afa3ee','#82a0d2']:['#c99249', '#d89a73', '#b7a271', '#ae9cbe'])[Math.min(3,level)]
+      const color = level => (sim?['#e0caff','#b9dcff','#cec0ff','#abc9ff']:['#c99249', '#d89a73', '#b7a271', '#ae9cbe'])[Math.min(3,level)]
+      const wake=Number.isFinite(this.wakeAt)?this.wakeLevel*wakeVisibility((now-this.wakeAt)/1000):0
+      this.visualOpacity=new Map(this.nodes.map(n=>[n.id,sim?starVisibility(sim.brightness(n.id),sim.time,wake):1]))
+      const rest=sim?(.085*(1-smooth01(sim.time/12))+.075*wake):0
+      this.canvas.dataset.wake=wake.toFixed(3)
       for (const edge of this.edges) {
         const a = points.get(edge.source), b = points.get(edge.target), na = byId.get(edge.source), nb = byId.get(edge.target)
         const level = Math.max(na.level, nb.level), hovered = edge.source === this.hover || edge.target === this.hover
@@ -518,7 +566,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         const edgeDepth = clamp(.8 + (a.depth+b.depth)*.27,.3,1.2)
         const baseAlpha=level<4?[1,.42,.27,.17][level]:.17*Math.pow(.78,level-3),strength=Math.min(1,.45+edge.weight/4)
         ctx.globalAlpha = hovered ? .76 : growing ? .2+growthPulse*.6 : (edge.tree ? Math.max(.28,baseAlpha) : .13) * edgeDepth * strength
-        if(sim)ctx.globalAlpha=hovered?.26:.045
+        if(sim)ctx.globalAlpha=hovered?.26:rest
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = sim?'#a6a0e9':thermal(edge.weight); ctx.lineWidth = (edge.tree?0.85:0.55)+2.1*clamp(edge.weight,0,1); ctx.stroke()
         if (!sim && edge.tree && this.wave && !this.reducedMotion.matches) {
           const child = na.parent === nb.id ? na : nb, parent = child === na ? nb : na
@@ -550,7 +598,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
           glow.addColorStop(.65,'rgba(189,169,255,.82)')
           glow.addColorStop(.9,'rgba(226,211,255,.95)')
           glow.addColorStop(1,'rgba(189,169,255,.18)')
-          ctx.globalAlpha=alpha*.72;ctx.strokeStyle=glow;ctx.lineWidth=this.lowPower?1.4:2.1
+          ctx.globalAlpha=alpha*.95;ctx.strokeStyle=glow;ctx.lineWidth=this.lowPower?1.6:2.3
           ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(x,y);ctx.stroke()
         }
       }
@@ -575,12 +623,14 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         const opacity=(isCore?1:n.level<4?[1,.96,.83,.68][n.level]:Math.max(.3,.68*Math.pow(.83,n.level-3))) * clamp(.82+p.depth*.28,.5,1) * (born?clamp(growthAge/450,.08,1):1)
         ctx.save();ctx.translate(p.x,p.y)
         if(sim){
-          const halo=r*(2.1+light*4.5)
-          if(light>.015){
-            if(this.lowPower){ctx.globalAlpha=light*.13;ctx.fillStyle=color(n.level);ctx.beginPath();ctx.arc(0,0,halo*.72,0,TAU);ctx.fill()}
-            else{const glow=ctx.createRadialGradient(0,0,0,0,0,halo);glow.addColorStop(0,color(n.level)+'af');glow.addColorStop(1,color(n.level)+'00');ctx.globalAlpha=light*.8;ctx.fillStyle=glow;ctx.fillRect(-halo,-halo,halo*2,halo*2)}
+          const visible=isHover?Math.max(.65,this.visualOpacity.get(n.id)):this.visualOpacity.get(n.id)
+          if(visible<=.001){ctx.restore();continue}
+          const halo=r*(2.4+visible*4.8)
+          if(visible>.015){
+            if(this.lowPower){ctx.globalAlpha=visible*.22;ctx.fillStyle=color(n.level);ctx.beginPath();ctx.arc(0,0,halo*.72,0,TAU);ctx.fill()}
+            else{const glow=ctx.createRadialGradient(0,0,0,0,0,halo);glow.addColorStop(0,color(n.level)+'af');glow.addColorStop(1,color(n.level)+'00');ctx.globalAlpha=visible*.85;ctx.fillStyle=glow;ctx.fillRect(-halo,-halo,halo*2,halo*2)}
           }
-          ctx.globalAlpha=isHover?1:.16+.84*light;ctx.fillStyle=light>.65?'#f4eaff':color(n.level);ctx.beginPath();ctx.arc(0,0,r*(.7+.5*light),0,TAU);ctx.fill();ctx.restore();continue
+          ctx.globalAlpha=visible;ctx.fillStyle=visible>.65?'#fff5ff':color(n.level);ctx.beginPath();ctx.arc(0,0,r*(.85+.55*visible),0,TAU);ctx.fill();ctx.restore();continue
         }
         if(this.lowPower){ctx.globalAlpha=opacity;ctx.fillStyle=color(n.level);ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();ctx.restore();continue}
         // A tiny light source with feathered bloom, not an outlined star symbol.
@@ -607,21 +657,23 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       const boxes = [], labels = [...this.nodes].sort((a, b) => (b.id === this.hover) - (a.id === this.hover) || a.level - b.level || b.score - a.score)
       for (const n of labels) {
         const p = points.get(n.id), core = n.level === 0, hover = n.id === this.hover
+        const labelOpacity=sim?(hover?1:this.visualOpacity.get(n.id)||0):1
+        if(labelOpacity<.08)continue
         const text = n.label.length > 11 ? n.label.slice(0, 10) + '…' : n.label
         ctx.font = `${core || hover ? '600' : '400'} ${core ? 16 : 12}px "Microsoft YaHei",sans-serif`
         const width = ctx.measureText(text).width + 14, y = p.y + (core ? 31 : 20), box = { x: p.x - width / 2, y: y - 13, w: width, h: 21 }
         if (!core && !hover && (boxes.some(b => box.x < b.x + b.w + 3 && box.x + box.w + 3 > b.x && box.y < b.y + b.h + 2 && box.y + box.h + 2 > b.y) || box.x < 3 || box.x + box.w > w - 3 || box.y + box.h > h - 8)) continue
-        boxes.push(box); this.labelHits.push({ ...box, id: n.id }); ctx.fillStyle = sim ? (core?'#352c51ed':'#202638dc') : core ? '#fff3dfed' : '#fffaf1d9'; ctx.beginPath(); if(ctx.roundRect)ctx.roundRect(box.x, box.y, box.w, box.h, 7);else ctx.rect(box.x,box.y,box.w,box.h); ctx.fill()
-        ctx.globalAlpha = core || hover ? 1 : clamp(.85+p.depth*.2,.58,1)
+        boxes.push(box); this.labelHits.push({ ...box, id: n.id }); ctx.globalAlpha=labelOpacity;ctx.fillStyle = sim ? (core?'#352c51ed':'#202638dc') : core ? '#fff3dfed' : '#fffaf1d9'; ctx.beginPath(); if(ctx.roundRect)ctx.roundRect(box.x, box.y, box.w, box.h, 7);else ctx.rect(box.x,box.y,box.w,box.h); ctx.fill()
+        ctx.globalAlpha = labelOpacity*(core || hover ? 1 : clamp(.85+p.depth*.2,.58,1))
         ctx.fillStyle = sim ? (core||hover?'#eee4ff':'#aab1d1') : core ? '#9d603c' : hover ? '#975a37' : n.level >= 3 ? '#9a8c7d' : '#876d55'; ctx.textAlign = 'center'; ctx.fillText(text, p.x, y + 2)
         ctx.globalAlpha = 1
       }
-      this.canvas.dataset.zoom=String(this.zoom);this.canvas.dataset.rotation = `${this.yaw.toFixed(3)},${this.pitch.toFixed(3)}`
+      this.canvas.dataset.zoom=String(this.zoom);this.canvas.dataset.rotation = this.orientation.map(v=>v.toFixed(5)).join(',')
       this.canvas.dataset.center = this.selected
       this.canvas.dataset.wave = this.wave ? 'active' : 'idle'
       this.canvas.dataset.layout = 'spherical-3d'
       this.canvas.dataset.growth = this.growth ? 'active' : 'idle'
     }
   }
-  globalThis.SynoraStarMap = { buildModel, View, PulseField, trailShape, rotatePoint, diffGraph,wordKey,thermal,profiles:PROFILES.map(p=>({...p})),ringGain: [...RING_GAIN] }
+  globalThis.SynoraStarMap = { buildModel, View, PulseField, trailShape, rotatePoint, qUnit,qMul,qAxis,qPoint,ballPoint,ballDelta,starVisibility,wakeVisibility, diffGraph,wordKey,thermal,profiles:PROFILES.map(p=>({...p})),ringGain: [...RING_GAIN] }
 })()
