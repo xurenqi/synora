@@ -64,7 +64,7 @@ class PromptTests(unittest.TestCase):
             with chat.store.transaction(write=False) as db:
                 suffix=ace.call_teaching_prompt(ace.routes(db,"a"))
             self.assertEqual([x[0]["content"] for x in q.requests],
-                [cp.TASK_PROTOCOL+"\n\n"+"custom-"+task+suffix for task in ("classify","plan","review")])
+                [cp.TASK_PROTOCOL+"\n\n"+"custom-"+task+("\n本次只允许一项工具，禁止lookups数组。" if task=="plan" else "")+suffix for task in ("classify","plan","review")])
             for request in q.requests:
                 self.assertNotIn("task_runtime",json.loads(request[1]["content"]))
             snap=observe.snapshot(chat,"a",s,tid)
