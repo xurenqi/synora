@@ -1396,6 +1396,29 @@ async def _preflight_batch(runtime,owner,event,prompt,messages,tools,p,*,selecto
     return combined
 
 
+def _observe_secondary_context(store,owner,event,combined):
+    """Record only secondary excerpts actually retained in the final context.
+    Never log raw search cues or duplicate historical text here.
+    """
+    try:
+        lookups=[combined.get("lookup")]
+        lookups.extend(row.get("result") for row in combined.get("additional_lookups",[]) if isinstance(row,dict))
+        refs=[]
+        for result in lookups:
+            if not isinstance(result,dict) or result.get("source")!="ma_secondary_recall":
+                continue
+            for item in result.get("evidence",[])[:3]:
+                if not isinstance(item,dict) or item.get("source")!="ma_historical_dialogue":
+                    continue
+                ref=item.get("ref")
+                if isinstance(ref,str) and len(ref)<=80 and ref not in refs:
+                    refs.append(ref)
+        if refs:
+            _diagnostic(store,owner,event,"rebuild.ma.secondary_context",{"refs":refs[:9]})
+    except Exception:
+        pass
+
+
 async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*,selector,prompts,known_context=None,ma_trial=None,ma_lookup=None):
     kind=decision.get("kind","legacy")
     if kind=="legacy":
@@ -1430,7 +1453,9 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
         except Exception:
             _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"evidence_unavailable"})
             combined={"lookup":FAIL,"history_scope":(known_context or {}).get("history_scope")}
-        first=_task_reply(await runtime.respond(provider,_dialogue_wire(_context_messages(messages,combined,final=True,preflight=True)),event_seq=event,slot="rebuild-chat"))
+        final_messages=_dialogue_wire(_context_messages(messages,combined,final=True,preflight=True))
+        _observe_secondary_context(runtime.store,owner,event,combined)
+        first=_task_reply(await runtime.respond(provider,final_messages,event_seq=event,slot="rebuild-chat"))
         # Ordinary preflight stays at two model calls; optional bounded
         # history exploration preserves all evidence and generates only once.
         return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or p.get("lookups") or any(k in p for k in _PREFLIGHT_FIELDS))
