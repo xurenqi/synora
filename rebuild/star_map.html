@@ -14,18 +14,19 @@ button[aria-pressed=true]{background:#e4d6fa}button:focus-visible,canvas:focus-v
 .labels{display:flex;justify-content:space-between;font-size:12px;color:#686273;margin:6px 0}
 #selected{font-size:14px;min-height:24px}footer{font-size:12px;color:#686273;margin-top:14px}
 select{max-width:100%;font:inherit;padding:6px;border:1px solid #ded3e9;border-radius:8px}#relations{font-size:13px;line-height:1.8;overflow-wrap:anywhere}#relations p{margin-bottom:5px}a{color:#655383}button:disabled{opacity:.45;cursor:default}
-#scope{display:inline-flex;align-items:center;gap:6px}#scope[hidden]{display:none}#scope svg{width:19px;height:19px}.scope-note{font-size:12px;color:#81768d;margin:0 0 8px}.embedded main{padding:8px}.embedded header,.embedded footer,.embedded #backChat{display:none}.embedded .panel{border:0;border-radius:10px}.embedded .stage{height:clamp(300px,50vh,570px)}
+#scope{display:inline-flex;align-items:center;gap:6px}#scope[hidden]{display:none}#scope svg{width:19px;height:19px}.scope-note{font-size:12px;color:#81768d;margin:0 0 8px}.embedded main{padding:8px}.embedded header,.embedded footer,.embedded #backChat{display:none}.embedded .panel{border:0;border-radius:10px}.embedded .stage{height:clamp(340px,65vh,650px)}
 .stage:has(canvas[data-simulation="active"]){border-radius:14px;overflow:hidden;background:#101525}.stage:has(canvas[data-simulation="active"]) #graphTooltip{color:#312d39}
 #receiptPanel{margin:12px 0;padding:14px;border:1px solid #ded3e9;border-radius:14px;background:#faf7fd}#receiptPanel[hidden],#receiptButton[hidden]{display:none}#receiptPanel h3{font-size:15px;margin:0 0 8px}#receiptPanel p{margin:5px 0}.receipt-card{background:#fff;border:1px solid #e4dcea;border-radius:10px;padding:10px;margin:8px 0}.receipt-card[data-projected="true"]{border-color:#9e85d2;background:#f4edff}.receipt-quote{white-space:pre-wrap;overflow-wrap:anywhere}.receipt-meta{font-size:12px;color:#77668c}.receipt-stage{border-left:3px solid #b3a0d3;padding-left:10px;margin:8px 0}
 .receipt-replay{background:#151729;border:1px solid #332b4a;border-radius:12px;padding:10px;margin:10px 0;color:#eae0ff}.receipt-replay svg{display:block;width:100%;height:auto}.receipt-replay button{font-size:12px;color:#e9dfff;background:#2b2540;border-color:#6a558d}.receipt-replay .receipt-meta{color:#b5accd}.receipt-star,.receipt-link{opacity:.65}.receipt-star[data-retained=true]{opacity:1}.receipt-replaying .receipt-star,.receipt-replaying .receipt-link{animation:receiptLight 2.5s ease-out both;animation-delay:var(--delay,0s)}@keyframes receiptLight{0%,100%{opacity:var(--rest,.28)}32%{opacity:var(--strength,.8)}65%{opacity:var(--strength,.8)}}@media(prefers-reduced-motion:reduce){.receipt-replaying .receipt-star,.receipt-replaying .receipt-link{animation:none}}
-</style></head><body><main><header><small>SYNORA / MEMORY OBSERVATORY</small><h1>记忆星图</h1><p>完整词语联想 · 拖动旋转，选择星群探索。</p></header>
+#relationDetails{margin-top:12px;border-top:1px solid #e6dfe9;padding-top:9px}#relationDetails summary{cursor:pointer;font-size:14px;color:#655383;padding:6px 0}#relationDetails[hidden]{display:none}@media(pointer:coarse){#zoomIn,#zoomOut{display:none}}
+</style></head><body><main><header><small>SYNORA / MEMORY OBSERVATORY</small><h1>记忆星图</h1><p>完整词语联想 · 单指拖动旋转，双指缩放，选择星群探索。</p></header>
 <section class="panel"><div class="controls"><button id="scope" type="button" hidden aria-label="切换星图范围"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path id="scopeIcon"/></svg><span id="scopeText"></span></button><label for="mode">星图模式</label><select id="mode"><option value="concept">概念星图</option><option value="semantic">明确关系候选</option><option value="raw">底层特征（调试）</option></select>
 <label for="edgeKind" id="edgeLabel">关联类型</label><select id="edgeKind"><option value="all">全部</option><option value="cooccurrence">同句共现</option><option value="concept_transition">词语转移</option></select><button id="less">收起</button><button id="more">展开</button><button id="reset">复位</button>
 <button id="zoomIn">放大</button><button id="zoomOut">缩小</button>
 <button id="low" aria-pressed="false">轻量模式</button><button id="pulse" aria-pressed="false" disabled>星群律动</button><button id="receiptButton" type="button" hidden disabled aria-expanded="false" aria-controls="receiptPanel">真实联想</button><button id="refresh">刷新数据</button><a id="backChat" href="/">返回聊天</a>
 </div><p id="scopeNote" class="scope-note"></p><p id="status" role="status">正在读取记忆索引…</p><div id="clusters" hidden><label for="groupSelect">星群 · 关联分组</label> <select id="groupSelect"></select></div><div class="stage"><canvas id="map" tabindex="0" aria-label="记忆星图"></canvas><div id="graphTooltip" hidden></div></div>
 <div class="legend"></div><div class="labels"><span id="legendLow">单条来源 · 冷</span><span id="legendKind">来源条数（非置信度）</span><span id="legendHigh">多条来源 · 暖</span></div>
-<div id="selected" aria-live="polite"></div><label for="nodeSelect">选择任意线索</label> <select id="nodeSelect" aria-label="选择线索"></select><div id="relations"></div><p id="activation">暂无可核实的激活路径。</p><section id="receiptPanel" hidden aria-live="polite"></section></section><footer>原生 Canvas 2D · 只读 · 概念模式展示按所选范围采样的消息词语、同句共现及词语层重新计算的转移关系；它不是实体身份、事实、原始 MA 权重或真实激活。星群按关联紧密程度分组，组间仍可关联，不代表已确认的语义主题。明确关系候选与底层模式保留原有含义。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
+<div id="selected" aria-live="polite"></div><label for="nodeSelect">选择任意线索</label> <select id="nodeSelect" aria-label="选择线索"></select><details id="relationDetails" hidden><summary id="relationSummary">关联详情</summary><div id="relations"></div></details><p id="activation">暂无可核实的激活路径。</p><section id="receiptPanel" hidden aria-live="polite"></section></section><footer>原生 Canvas 2D · 只读 · 概念模式展示按所选范围采样的消息词语、同句共现及词语层重新计算的转移关系；它不是实体身份、事实、原始 MA 权重或真实激活。星群按关联紧密程度分组，组间仍可关联，不代表已确认的语义主题。明确关系候选与底层模式保留原有含义。关系布局改编自 MIT 许可的 DSH-Memory。</footer></main>
 <script>/* STAR_MAP_RENDERER */</script><script>
 'use strict';
 const $=id=>document.getElementById(id);
@@ -169,24 +170,25 @@ function renderCoverage(data){
 }
 renderScope();
 const predicates={likes:"喜欢",visits:"爱去",owns:"拥有",category:"属于",located_in:"位于"};
-function showSelection(n){
+function showSelection(n,reveal=false){
  $('selected').textContent=n?'探索中心：'+n.label+' · 显示 '+view.nodes.length+' / '+graph.nodes.length+' 个线索':'暂无线索';
  $('nodeSelect').value=n?.id||'';
  if(n&&graph?.groups){const group=graph.groups.find(g=>g.root===n.group_id);if(group){$('groupSelect').value=group.root;$('selected').textContent+=' · 星群 '+group.label}}
 
- const area=$('relations');area.replaceChildren();
- if(!n||!graph)return;
+ const area=$('relations'),details=$('relationDetails');area.replaceChildren();details.hidden=!n||!graph;
+ if(!n||!graph){details.open=false;return}
+ if(reveal)details.open=true;
  const labels=new Map(graph.nodes.map(v=>[v.id,v.label]));
  const semantic=graph.mode==="semantic",concept=graph.mode==="concept";
  const links=graph.edges.filter(e=>e.source===n.id||e.target===n.id).sort((a,b)=>b.weight-a.weight);
- const title=document.createElement('p');title.textContent=(concept?'词语关联':semantic?'未审核关系候选':'真实有向关联')+' · '+links.length+' 条（最多展示 30 条）';area.append(title);
+ $('relationSummary').textContent=(concept?'关联详情':semantic?'未审核关系候选':'真实有向关联')+' · '+links.length+' 条'+(links.length>30?'（显示前 30 条）':'');
  for(const e of links.slice(0,30)){
   const line=document.createElement('div');line.textContent=concept?(labels.get(e.source)+(e.kind==='cooccurrence'?' ↔ ':' → ')+labels.get(e.target)+' · '+(e.kind==='cooccurrence'?'同句共现 '+e.source_count+' 次':'词语转移')+' · '+e.weight.toFixed(4)):semantic?labels.get(e.source)+' — '+(e.polarity<0?'不':'')+(predicates[e.predicate]||e.predicate)+' → '+labels.get(e.target)+' · '+e.source_count+' 条来源'+(e.conflict?' · 有相反记录':''):labels.get(e.source)+' → '+labels.get(e.target)+' · '+e.raw_weight.toFixed(6);area.append(line);
  }
 }
 function clear(message){
  closeReceipts();graph=null;syncPulse();receiptAvailability();view?.setData([],[],[],'ma-live');view?.setActivation([]);
- $('selected').textContent='暂无线索';$('relations').replaceChildren();$('nodeSelect').replaceChildren();$('groupSelect').replaceChildren();$('clusters').hidden=true;
+ $('selected').textContent='暂无线索';$('relations').replaceChildren();$('relationDetails').open=false;$('relationDetails').hidden=true;$('nodeSelect').replaceChildren();$('groupSelect').replaceChildren();$('clusters').hidden=true;
  $('activation').textContent='暂无可核实的激活路径。';$('status').textContent=message;
  controls.forEach(id=>$(id).disabled=true);
 }
@@ -229,16 +231,16 @@ if(!$('map').getContext('2d')){clear('当前浏览器不支持 Canvas 2D。');$(
 else{
  view=new SynoraStarMap.View($('map'),showSelection);
  $('more').onclick=()=>view.expand();$('less').onclick=()=>view.collapse();$('reset').onclick=()=>view.reset();
- $('zoomIn').onclick=()=>{view.zoom=Math.min(2.2,view.zoom+.15);view.dirty=true};
- $('zoomOut').onclick=()=>{view.zoom=Math.max(.6,view.zoom-.15);view.dirty=true};
+ $('zoomIn').onclick=()=>{view.zoomAt(view.zoom*1.2)};
+ $('zoomOut').onclick=()=>{view.zoomAt(view.zoom/1.2)};
  let low=(typeof matchMedia==='function'&&matchMedia('(prefers-reduced-motion: reduce)').matches)||window.innerWidth<600;
  const setLow=()=>{view.setLowPower(low);$('low').setAttribute('aria-pressed',String(low))};setLow();
  $('low').onclick=()=>{low=!low;setLow()};
  $('receiptButton').onclick=toggleReceipts;
  $('pulse').onclick=()=>{pulseWanted=!pulseWanted;syncPulse()};
  if(view.reducedMotion.addEventListener)view.reducedMotion.addEventListener('change',syncPulse);
- $('nodeSelect').onchange=()=>view.select($('nodeSelect').value);
- $('groupSelect').onchange=()=>view.select($('groupSelect').value);$('edgeKind').onchange=load;
+ $('nodeSelect').onchange=()=>view.select($('nodeSelect').value,true);
+ $('groupSelect').onchange=()=>view.select($('groupSelect').value);$('relationDetails').open=false;$('edgeKind').onchange=load;
  $('refresh').onclick=load;$('mode').onchange=load;
  $('scope').onclick=()=>{scope=scope==='turn'?'current':scope==='current'?'global':turn?'turn':'current';renderScope();load()};
  if(embedded)window.addEventListener('message',e=>{if(e.origin===location.origin&&e.source===parent&&e.data?.type==='synora-star-refresh')load()});
