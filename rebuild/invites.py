@@ -131,3 +131,37 @@ class InviteList:
             self._sync(s,token)
             atomic(self.path,s)
             return self.view()
+
+class BlockList:
+    """Default allow for verified Access email identities; owner-only blocks.
+    
+    Keep legacy invitations untouched; do not treat a missing old invitation
+    as a block or let the old Cloudflare sync rewrite the open edge policy.
+    """
+    def __init__(self,root,owner):
+        self.root=Path(root);self.root.mkdir(mode=0o700,parents=True,exist_ok=True)
+        self.owner=email(owner);self.path=self.root/"guest-blocklist.json"
+        self.lock=FileLock(str(self.root/"guest-blocklist.lock"),timeout=20,mode=0o600)
+        with self.lock:
+            if not self.path.exists():atomic(self.path,{"blocked":[]})
+    def _blocked(self):
+        state=read(self.path,None)
+        if not isinstance(state,dict) or not isinstance(state.get("blocked"),list):
+            raise ValueError("invalid blocklist")
+        return {email(x) for x in state["blocked"]}-{self.owner}
+    def allows(self,value):
+        value=email(value)
+        return value==self.owner or value not in self._blocked()
+    def view(self):
+        return {"mode":"blocklist","blocked":sorted(self._blocked())}
+    def update(self,body):
+        action=body.get("action")
+        if action not in ("block","unblock"):raise ValueError("invalid blocklist action")
+        value=email(body.get("email"))
+        if value==self.owner:raise ValueError("owner cannot be changed")
+        with self.lock:
+            blocked=self._blocked()
+            if action=="block":blocked.add(value)
+            else:blocked.discard(value)
+            atomic(self.path,{"blocked":sorted(blocked)})
+            return self.view()
