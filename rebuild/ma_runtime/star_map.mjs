@@ -83,7 +83,6 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
     if(dot<-.999999){const u=normalize(cross(a,Math.abs(a.x)<.8?{x:1,y:0,z:0}:{x:0,y:1,z:0}));return [0,u.x,u.y,u.z]}
     return qUnit([1+dot,v.x,v.y,v.z])
   }
-  const smooth01=x=>{x=clamp(x,0,1);return x*x*(3-2*x)}
   // Visual-only visibility: loading glow, actual simulated light and manual
   // rotation wake. Dormant nodes reach zero without changing field state.
   function starVisibility(light,age,wake){
