@@ -3,7 +3,7 @@ import unittest
 import sqlite3
 import time
 import resource
-from rebuild.ma_concept_map import concepts,project,isolated,collect_scoped
+from rebuild.ma_concept_map import concepts,project,isolated,collect_scoped,communities
 
 DAY=100
 DATA=[
@@ -67,6 +67,33 @@ class ConceptMapTests(unittest.TestCase):
         g=isolated(EVENTS,day=DAY)
         self.assertEqual(g,project(EVENTS,day=DAY))
         self.assertEqual(isolated(EVENTS,day=DAY,python="/no/such/executable")["status"],"concept_unavailable")
+
+
+    def test_weighted_communities_weak_bridge(self):
+        labels=["橘子","草莓","水果","果汁","电机","驱动器","控制器","转速","是"]
+        nodes=[dict(id=w,label=w,weight=30 if w=="是" else 5) for w in labels]
+        from itertools import combinations
+        edges=[dict(source=a,target=b,weight=.8,kind="cooccurrence")
+               for cluster in (labels[:4],labels[4:8]) for a,b in combinations(cluster,2)]
+        edges.extend(dict(source="是",target=w,weight=.15,kind="cooccurrence") for w in labels[:8])
+        groups,membership=communities(nodes,edges,30)
+        self.assertEqual(len({membership[w] for w in labels[:4]}),1)
+        self.assertEqual(len({membership[w] for w in labels[4:8]}),1)
+        self.assertNotEqual(membership["水果"],membership["电机"])
+        self.assertNotIn("是",{g["root"] for g in groups if g["size"]>1})
+        self.assertEqual(sum(g["size"] for g in groups),len(nodes))
+        self.assertEqual((groups,membership),communities(list(reversed(nodes)),list(reversed(edges)),30))
+        single,_=communities(nodes,edges,2)
+        self.assertEqual(len(single),1)
+
+    def test_group_membership_and_edges(self):
+        graph=project(EVENTS,day=DAY)
+        nodes={n["id"]:n for n in graph["nodes"]}
+        for g in graph["groups"]:
+            self.assertEqual(nodes[g["root"]]["group_id"],g["root"])
+            self.assertEqual(g["size"],sum(n["group_id"]==g["root"] for n in nodes.values()))
+        self.assertEqual(graph["group_method"],"weighted_modularity_v1")
+        self.assertEqual(graph["activation"],[])
 
     def test_empty(self):
         self.assertEqual(project([],day=DAY)["status"],"empty")
