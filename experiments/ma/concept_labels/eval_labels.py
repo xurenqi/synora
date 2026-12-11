@@ -72,11 +72,13 @@ def timestamp(i):
     # Two identical relative expressions are deliberately on different days.
     return BASE+timedelta(days=(i//7),minutes=i)
 
-def build():
+def build(texts=TEXTS):
     os.environ["SYNORA_MA_TOKENIZER"]="lexical"
     state=blank(); sources={}; cache=PhraseCache(); errors={}; write_ms=[]
-    for i,(_,text) in enumerate(TEXTS):
-        ref=timestamp(i); row=dict(id=str(i),text=text,parent="",day=ref.timestamp()/86400)
+    parents={}
+    for i,(session,text) in enumerate(texts):
+        ref=timestamp(i); row=dict(id=str(i),text=text,parent=parents.get(session,""),day=ref.timestamp()/86400)
+        parents[session]=str(i)
         ev=evidence(state); m=la.model(ev.rows)
         start=time.perf_counter()
         new=ma_persistent.invoke("sync",state,events=state["rows"]+[row])["state"]
@@ -94,6 +96,7 @@ def project(state,active,query,cues,nodes,day,visible=()):
 
 def report():
     state,sources,cache,errors,write_ms=build()
+    assert sum(len(v) for _,v in state["index"]["pairs"])>0
     ev=evidence(state);m=la.model(ev.rows)
     reference=BASE+timedelta(days=6);day=reference.timestamp()/86400
     active,states=active_view(state,sources,day)
@@ -145,9 +148,10 @@ def report():
       ("negative","2027-02-29",set(),"mentioned"),
     ]
     rows=[];query_ms=[];last=None
+    known={k for k,v in states.items() if v["status"] in {"observed","reinforced"}}
     for category,q,targets,role in cases:
         start=time.perf_counter()
-        cs,err=query_nodes(q,reference,ev,cache,m,date_role=role)
+        cs,err=query_nodes(q,reference,ev,cache,m,date_role=role,known_nodes=known)
         nodes=[t["node"] for t in cs if t["node"] in states and states[t["node"]]["status"] in {"observed","reinforced"}]
         r=project(state,active,q,la.cues(m,q),nodes,day)
         query_ms.append((time.perf_counter()-start)*1000)
@@ -162,6 +166,14 @@ def report():
     assert any(t["node"]==node_id("message-date","2027-03-05") for t in meta)
     assert not any(t["node"]==node_id("message-date","2027-03-05") for t in mention)
     assert node_id("date","2027-03-05")!=node_id("message-date","2027-03-05")
+    assert live(1,node_id("name","lunar quartz beacon")) and live(10,node_id("name","lunar quartz beacon"))
+    assert states[node_id("name","lunar quartz beacon")]["distinct_sources"]>=2
+    # Force retrieval from another session using the real existing visibility filter.
+    cross=project(state,active,"Lunar Quartz Beacon",la.cues(m,"Lunar Quartz Beacon"),[node_id("name","lunar quartz beacon")],day,visible=[str(i) for i,(ss,_) in enumerate(TEXTS) if ss!="s1"])
+    assert any(x["id"] in {"1","2","3","4","5"} for x in cross["expanded"]["B"][:5])
+    assert all(int(x["id"])<9 for x in cross["expanded"]["B"])
+    meta_result=project(state,active,"2027-03-05",[],[node_id("message-date","2027-03-05")],day)
+    assert set(x["id"] for x in meta_result["expanded"]["B"])=={str(i) for i in range(len(TEXTS)) if timestamp(i).date().isoformat()=="2027-03-05"}
     def metrics(side,mode):
         pos=[r for r in rows if r["targets"]];neg=[r for r in rows if not r["targets"]]
         return dict(top1=sum(bool(set(r[side][mode][:1])&set(r["targets"])) for r in pos),recall5=sum(bool(set(r[side][mode])&set(r["targets"])) for r in pos),positive=len(pos),
@@ -174,5 +186,5 @@ def report():
         active_name_sources=[i for i in active if live(i,node_id("name","zevrix"))],
         learned_chinese_sources=[i for i in active if live(i,node_id("name","栖羽璃舟"))],
         write_p50_ms=statistics.median(write_ms),query_p50_ms=statistics.median(query_ms),provider_errors=errors,
-        checks=["relative-date-roles","ambiguity","invalid-date","correction","deletion","decay","family-members","original-index-immutable"]),ensure_ascii=False))
+        checks=["relative-date-roles","ambiguity","invalid-date","correction","deletion","decay","family-members","original-index-immutable","cross-session-visible-exclusion","metadata-only-retrieval","first-title-reinforced"]),ensure_ascii=False))
 if __name__=="__main__":report()
