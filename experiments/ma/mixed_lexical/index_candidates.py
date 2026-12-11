@@ -9,7 +9,7 @@ from datetime import timedelta
 from math import log, sqrt
 import json
 import re
-from seed_candidates import propose, PhraseCache
+from seed_candidates import propose, PhraseCache, ABS
 
 class IndexEvidence:
     def __init__(self, snapshot, bm25):
@@ -39,7 +39,10 @@ class IndexEvidence:
         self.memo[value]=result
         return result
     def specificity(self,value,kind,temporal):
-        return self.term(value)["specificity"]
+        from rebuild.ma_runtime.encoder import _BM25_STOP
+        spec=self.term(value)["specificity"]
+        # Existing stop-word evidence is a soft penalty, not a hard filter.
+        return .75*spec if kind=='lexical' and value in _BM25_STOP else spec
 
 def ma_provider(model,text):
     """Use real MA primary cut. Preserve repeated offsets and long text.
@@ -47,7 +50,7 @@ def ma_provider(model,text):
     For long unbroken runs, retain the existing 128-character segmentation
     boundary wherever possible (no claim of long-range word recognition).
     """
-    from rebuild.ma_runtime.lexical_adapter import STOP, MAX_TEXT
+    from rebuild.ma_runtime.lexical_adapter import STOP, MAX_TEXT, features_from_primary
     from rebuild.ma_runtime.lexical_adaptive import RUN
     def valid(w):return w.isalnum() and w not in STOP and (len(w)>1 or model.meaningful(w))
     chunks=[]; start=0
@@ -61,30 +64,52 @@ def ma_provider(model,text):
         # Skip very long runs of punctuation with no tokens without changing offsets.
         for off in range(a,b,MAX_TEXT):
             part=text[off:min(off+MAX_TEXT,b)]; cursor=0
-            for w in model.cut(part):
+            primary=model.cut(part)
+            _,extra=features_from_primary(model,primary)
+            for w in primary:
                 pos=part.find(w,cursor)
                 if pos<0:raise ValueError("MA cut span mismatch")
                 cursor=pos+len(w)
                 if valid(w.lower()):yield off+pos,off+cursor,w.lower()
+                # Restore exactly the bounded constituent vocabulary of existing MA.
+                for v in extra:
+                    if v==w.lower():continue
+                    for m in re.finditer(re.escape(v),w.lower()):
+                        yield off+pos+m.start(),off+pos+m.end(),v
 
 REL_DAY={"大前天":-3,"前天":-2,"昨天":-1,"今天":0,"明天":1,"后天":2,"大后天":3,
          "yesterday":-1,"today":0,"tomorrow":1}
 
-def normalize_dates(rows,reference):
-    """Normalize only unambiguous calendar days; preserve parser detail/ranges.
-    The small fallback uses stdlib timedelta for literal day deictics only.
-    JioNLP remains the independent provider for complex Chinese expressions.
+def normalize_dates(rows,reference,text):
+    """Keep parser ranges, canonicalize exact days and reject partial repairs
+    of explicit invalid absolute spans. Literal relative days use civil date
+    arithmetic only. All normalization retains original weight lookup keys.
     """
-    out=list(rows)
+    explicit=[m.span() for m in ABS.finditer(text)]
+    valid={(x.start,x.end) for x in rows if "dateutil" in x.sources}
+    out=[]
     for x in rows:
         if "jionlp" in x.sources:
+            # A provider may recognize just '2027-02' in invalid '2027-02-29'.
+            # Validate the candidate against the whole observed explicit span.
+            if any(x.start<b and a<x.end and ((a,b) not in valid or
+                   (a<=x.start and x.end<=b and (x.start,x.end)!=(a,b)))
+                   for a,b in explicit):
+                continue
             try:
                 detail=json.loads(x.value); times=detail["time"]
-                if detail["type"]=="time_point" and isinstance(times,list) and len(times)==2 and all(isinstance(v,str) for v in times) and times[0][:10]==times[1][:10] and times[0][11:]=="00:00:00" and times[1][11:]=="23:59:59":
-                    out.append(replace(x,value=times[0][:10],kind="date"))
-            except (ValueError,KeyError,TypeError):pass
+                kind=detail["type"]
+                if kind=="time_point" and isinstance(times,list) and len(times)==2 and all(isinstance(v,str) for v in times):
+                    if times[0][:10]==times[1][:10] and times[0][11:]=="00:00:00" and times[1][11:]=="23:59:59":
+                        out.append(replace(x,value=times[0][:10],kind="date",weight_key=x.value))
+                    else:out.append(replace(x,kind="datetime"))
+                elif kind in {"time_span","time_delta","time_period"}:
+                    out.append(replace(x,kind={"time_span":"date-range","time_delta":"duration","time_period":"periodic"}[kind]))
+                else:out.append(x)
+            except (ValueError,KeyError,TypeError):out.append(x)
+        else:out.append(x)
         if x.kind=="relative-cue" and x.value in REL_DAY:
-            out.append(replace(x,value=(reference.date()+timedelta(days=REL_DAY[x.value])).isoformat(),kind="date",sources=("calendar-day",)))
+            out.append(replace(x,value=(reference.date()+timedelta(days=REL_DAY[x.value])).isoformat(),kind="date",sources=("calendar-day",),weight_key=x.value))
     return out
 
 def group_candidates(rows, aliases=(), limit=32):
@@ -118,6 +143,7 @@ def group_candidates(rows, aliases=(), limit=32):
         item=asdict(best);item["family"]=root(i)
         item["occurrences"]=sorted({(r.start,r.end,r.raw) for r in xs})
         item["sources"]=sorted({s for r in xs for s in r.sources})
+        item["evidence"]=[asdict(r) for r in xs]
         output.append(item)
     # Reserve one slot for each family before correlated alternatives.
     output.sort(key=lambda r:(-r["weight"],r["start"],r["kind"],r["value"]))
@@ -133,11 +159,12 @@ def from_index(text,reference,evidence,cache,*,aliases=(),limit=32,model=None):
     raw,errors=propose(text,reference,[r["text"] for r in evidence.rows],cache,
         lambda t:ma_provider(m,t),evidence.bm25,raw_candidates=True,
         specificity_provider=evidence.specificity)
-    rows=normalize_dates(raw,reference)
+    rows=normalize_dates(raw,reference,text)
     result=group_candidates(rows,aliases,limit)
     for x in result:
         # Existing IDF is descriptive metadata, not multiplied in this interface.
         # Calendar-derived rows retain the original recognition weight.
-        info=evidence.term(x["value"])
+        # No IDF recomputation at export: lookup the original memoized basis.
+        info=evidence.memo[x["weight_key"] or x["value"]]
         x.update(df=info["df"],idf=info["idf"],df_source=info["df_source"])
     return result,errors
