@@ -101,7 +101,7 @@ async function load(){
    view.select(focus[0]);
   }else if(concept&&data.groups?.length)view.select(data.groups[0].root);
   view.setActivation(data.activation_status==='recorded'&&Array.isArray(data.activation)?data.activation:[]);
-  $('status').textContent=(concept?'概念星图 · ':semantic?'语义候选 · ':(scope!=='global'?'局部特征重算 · ':'近期索引 · '))+data.nodes.length+' / '+data.total_nodes+' 个节点 · '+data.edges.length+(concept?' 条关联 · '+data.groups.length+' 个星群':' 条有向关系');
+  $('status').textContent=(concept?'概念星图 · ':semantic?'语义候选 · ':(scope==='turn'?'本轮特征重算 · ':scope==='current'?'会话特征重算 · ':'近期索引 · '))+data.nodes.length+' / '+data.total_nodes+' 个节点 · '+data.edges.length+(concept?' 条关联 · '+data.groups.length+' 个星群':' 条有向关系');
   $('activation').textContent=data.activation_status==='recorded'?'显示已记录的激活路径。':'暂无可核实的激活路径，不生成模拟动画。';
   showSelection(view.nodes.find(n=>n.id===view.selected));
   controls.forEach(id=>$(id).disabled=!data.nodes.length);
