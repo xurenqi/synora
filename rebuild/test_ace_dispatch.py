@@ -148,6 +148,34 @@ class DispatchTests(unittest.TestCase):
             "additional_lookups":[{"result":cognition.FAIL}]}}
         self.assertEqual(cognition._recovery_result(combo,"selected"),"partial")
 
+    def test_ma_complementary_evidence_keeps_lookup_and_budget(self):
+        from unittest.mock import Mock, patch
+        candidate={"source":"ma_historical_dialogue","ref":"fixture:user",
+                   "role":"user","quote":"我买了一台服务器。",
+                   "status":"historical_dialogue_not_verified_fact"}
+        other={"source":"ma_historical_dialogue","ref":"other:user",
+               "role":"user","quote":"我想训练模型。"}
+        messages=[{"role":"system","content":"base"},{"role":"user","content":"我为什么买服务器？"}]
+        known={"ma_candidates":[{"source":"ma:fixture:user","quote":candidate["quote"]}]}
+        proposal={"candidates":[{"ref":"fixture:user","digest":"fixture-digest"}]}
+        selected=[{"source":"ma:fixture:user","quote":candidate["quote"]}]
+        combined={"lookup":{"source":"ma_secondary_recall","evidence":[other]},"evidence":[]}
+        runtime=Mock()
+        with patch("rebuild.ma_advisor.select_evidence",return_value=(candidate,"selected")),patch.object(cognition,"_diagnostic") as receipt:
+            result=cognition._attach_ma(runtime,"owner",1,messages,known,("request",proposal),selected,combined)
+            self.assertEqual(result["evidence"],[candidate])
+            self.assertEqual(result["lookup"],combined["lookup"])
+            self.assertEqual(receipt.call_args.args[-1]["status"],"projected")
+            duplicate={"lookup":combined["lookup"],"additional_lookups":[{"result":{"evidence":[candidate]}}],"evidence":[]}
+            result=cognition._attach_ma(runtime,"owner",1,messages,known,("request",proposal),selected,duplicate)
+            self.assertEqual(result,duplicate)
+            self.assertEqual(receipt.call_args.args[-1]["status"],"duplicate_evidence")
+            with patch("rebuild.layers.BUDGET",1):
+                result=cognition._attach_ma(runtime,"owner",1,messages,known,("request",proposal),selected,combined)
+                self.assertEqual(result,combined)
+                self.assertEqual(receipt.call_args.args[-1]["status"],"context_budget")
+            self.assertFalse(cognition._duplicate_ma_excerpt(candidate,{"lookup":{"query":candidate["quote"]}}))
+
     def test_a_direct_natural_question(self):
         answer,log,_,_,snap=self.run_route("A",["我想知道你喜欢什么。"],[])
         self.assertEqual(answer,"我想知道你喜欢什么。")
