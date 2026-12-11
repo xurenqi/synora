@@ -45,7 +45,7 @@ def reason_label(reason):
     return "未取得资料"
 
 def tool_label(name,source=None,*,public=False):
-    if name=="public_web_search" and source in SOURCE_LABELS:
+    if name=="public_web_search" and isinstance(source,str) and source in SOURCE_LABELS:
         if public:
             return "查询天气" if source=="weather" else "搜索公开网络"
         return SOURCE_LABELS[source]
@@ -134,11 +134,11 @@ def snapshot(chat,owner,session,turn):
                 duration=f" · {elapsed/1000:.2f} 秒" if type(elapsed) is int and 0<=elapsed<=120000 else ""
                 requested=data.get("source")
                 actual=data.get("actual_source")
-                display=tool_label(name,actual if actual in SOURCE_LABELS else requested)
+                display=tool_label(name,actual if isinstance(actual,str) and actual in SOURCE_LABELS else requested)
                 reason=reason_label(data.get("reason")) if status=="unavailable" else ""
                 attempts=[]
                 for attempt in data.get("source_attempts",[])[:2] if isinstance(data.get("source_attempts"),list) else []:
-                    if not isinstance(attempt,dict) or attempt.get("source") not in SOURCE_LABELS or attempt.get("status") not in ("selected","unavailable"):continue
+                    if not isinstance(attempt,dict) or not isinstance(attempt.get("source"),str) or attempt.get("source") not in SOURCE_LABELS or attempt.get("status") not in ("selected","unavailable"):continue
                     message=SOURCE_LABELS[attempt["source"]]+" · "+("成功" if attempt["status"]=="selected" else "失败："+reason_label(attempt.get("reason")))
                     ms=attempt.get("elapsed_ms")
                     if type(ms) is int and 0<=ms<=120000:message+=f" · {ms/1000:.2f} 秒"
