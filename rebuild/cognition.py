@@ -1403,17 +1403,18 @@ def _observe_secondary_context(store,owner,event,combined):
     try:
         lookups=[combined.get("lookup")]
         lookups.extend(row.get("result") for row in combined.get("additional_lookups",[]) if isinstance(row,dict))
-        refs=[]
+        refs=[];observed=False
         for result in lookups:
             if not isinstance(result,dict) or result.get("source")!="ma_secondary_recall":
                 continue
+            observed=True
             for item in result.get("evidence",[])[:3]:
                 if not isinstance(item,dict) or item.get("source")!="ma_historical_dialogue":
                     continue
                 ref=item.get("ref")
                 if isinstance(ref,str) and len(ref)<=80 and ref not in refs:
                     refs.append(ref)
-        if refs:
+        if observed:
             _diagnostic(store,owner,event,"rebuild.ma.secondary_context",{"refs":refs[:9]})
     except Exception:
         pass
