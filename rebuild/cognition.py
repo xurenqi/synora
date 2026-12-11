@@ -308,13 +308,16 @@ def memory_search(store, owner, query):
 def local_history_lookup(store,owner,event,args):
     # Reuse the existing lookup receipts. No planner or review model call is
     # needed for a deterministic, scoped, parameterized local history query.
-    _event(store,owner,event,"rebuild.cognition.lookup",{"tool":"session_history","args":args})
+    started=time.monotonic()
+    lookup_id=_event(store,owner,event,"rebuild.cognition.lookup",{"tool":"session_history","args":args})
     try:
         result=session_history(store,owner,event,args)
-        _event(store,owner,event,"rebuild.cognition.observed",{"tool":"session_history","result":result})
+        _event(store,owner,event,"rebuild.cognition.observed",{"tool":"session_history","lookup_id":lookup_id,"result":result})
+        _event(store,owner,event,"rebuild.cognition.lookup.finished",{"tool":"session_history","lookup_id":lookup_id,"status":"selected","elapsed_ms":round((time.monotonic()-started)*1000)})
         _event(store,owner,event,"rebuild.cognition.result",{"status":"selected","context":"已取得本会话历史的有序原始记录。"})
         return result
-    except Exception:
+    except Exception as exc:
+        _event(store,owner,event,"rebuild.cognition.lookup.finished",{"tool":"session_history","lookup_id":lookup_id,"status":"unavailable","reason":web.failure_reason(exc),"elapsed_ms":round((time.monotonic()-started)*1000)})
         _event(store,owner,event,"rebuild.cognition.result",{"status":"unavailable","context":FAIL})
         return FAIL
 
@@ -340,13 +343,16 @@ def current_time(args):
             "utc":now.isoformat(timespec="seconds")}
 
 def local_time_lookup(store,owner,event,args):
-    _event(store,owner,event,"rebuild.cognition.lookup",{"tool":"current_time","args":args})
+    started=time.monotonic()
+    lookup_id=_event(store,owner,event,"rebuild.cognition.lookup",{"tool":"current_time","args":args})
     try:
         result=current_time(args)
-        _event(store,owner,event,"rebuild.cognition.observed",{"tool":"current_time","result":result})
+        _event(store,owner,event,"rebuild.cognition.observed",{"tool":"current_time","lookup_id":lookup_id,"result":result})
+        _event(store,owner,event,"rebuild.cognition.lookup.finished",{"tool":"current_time","lookup_id":lookup_id,"status":"selected","elapsed_ms":round((time.monotonic()-started)*1000)})
         _event(store,owner,event,"rebuild.cognition.result",{"status":"selected","context":"已读取真实服务器时间。"})
         return result
-    except Exception:
+    except Exception as exc:
+        _event(store,owner,event,"rebuild.cognition.lookup.finished",{"tool":"current_time","lookup_id":lookup_id,"status":"unavailable","reason":web.failure_reason(exc),"elapsed_ms":round((time.monotonic()-started)*1000)})
         _event(store,owner,event,"rebuild.cognition.result",{"status":"unavailable","context":FAIL})
         return FAIL
 
@@ -373,7 +379,7 @@ async def public_web_lookup(runtime,owner,event,tools,args,*,prompt=None):
             if isinstance(result.get("source_attempts"),list):payload["source_attempts"]=result["source_attempts"][:2]
             if status=="selected":
                 payload["result_count"]=len(result["results"]) if isinstance(result.get("results"),list) else None
-                payload["result_chars"]=len(json.dumps(result,ensure_ascii=False))
+                payload["result_chars"]=len(json.dumps({k:v for k,v in result.items() if k!="source_attempts"},ensure_ascii=False))
         _event(runtime.store,owner,event,"rebuild.cognition.lookup.finished",payload)
     if requested is None:
         finished("unavailable","invalid_arguments")
