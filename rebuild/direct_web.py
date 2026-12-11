@@ -29,6 +29,8 @@ def clean(args):
     return value
 
 def _result(url,source,text):
+    text=convergence.strip_promotion(text)
+    if not text:return {"source":source,"status":"unavailable","stage":"document","reason":"no_static_text"}
     return {"source":source,"status":"selected","retrieved_at":datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "results":[{"url":url,"article_excerpt":text[:1600]}]}
 
