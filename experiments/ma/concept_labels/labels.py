@@ -35,6 +35,8 @@ def _named(rows,text,model,known_nodes=()):
         if x.kind!="lexical" or len(x.value)<2:continue
         before=text[max(0,x.start-12):x.start]
         explicit=bool(re.search(r'(?:代号|项目名|名称|命名为|叫做|叫)\s*[:：]?\s*$',before))
+        if explicit and x.value.isascii() and re.match(r'[^\S\r\n]+[A-Za-z][A-Za-z0-9]*',text[x.end:]):
+            explicit=False  # do not promote the first word of a full designation
         unknown=all("\u3400"<=c<="\u9fff" for c in x.value) and not model.prior.count(x.value)
         historical=False
         if unknown:
@@ -87,7 +89,7 @@ def _known_and_explicit_english(text,known_nodes,evidence):
                     spec=evidence.specificity(v,k,False)
                     yield Seed(a,b,text[a:b],v,k,("indexed-label",),.72,spec,.72*spec,-1)
 
-def recognize(text,reference,evidence,cache,model,*,known_nodes=()):
+def recognize(text,reference,evidence,cache,model,*,known_nodes=(),include_grouped=False):
     """Reuse the already tested mixed providers; no new DF, no weight rescaling."""
     from seed_candidates import propose
     from index_candidates import ma_provider,normalize_dates,group_candidates
@@ -125,7 +127,8 @@ def recognize(text,reference,evidence,cache,model,*,known_nodes=()):
             members=sorted({(r["value"],r["start"],r["end"]) for r in members}),
             ambiguous=ambiguous,evidence=x["evidence"]))
     result.sort(key=lambda x:(x["ambiguous"],-x["confidence"],-len(x["value"]),x["node"]))
-    return result[:MAX_LABELS-1],errors
+    result=result[:MAX_LABELS-1]
+    return (result,errors,grouped) if include_grouped else (result,errors)
 
 def observe(snapshot,row,reference,evidence,cache,model,previous=None):
     """Return derived annotations attached to the existing snapshot, not a new DB.
@@ -214,3 +217,24 @@ def query_nodes(text,reference,evidence,cache,model,*,date_role="mentioned",know
             t={**t,"node":node_id("message-date",t["value"]),"kind":"message-date"}
         nodes.append(t)
     return nodes,errors
+
+
+def query_packet(text,reference,evidence,cache,model,active_nodes,*,date_role="mentioned"):
+    """M2 handoff only: typed node IDs and original candidate weights.
+    No weight normalization, no additional IDF, no inference of synonyms.
+    Family IDs are local to this ONE query. Include ordinary and tag proposals
+    with matching IDs even if a node is not present in the current graph.
+    """
+    if date_role not in {"mentioned","message-date"}:raise ValueError("explicit date role required")
+    tags,errors,grouped=recognize(text,reference,evidence,cache,model,
+        known_nodes=active_nodes,include_grouped=True)
+    seeds=[]
+    for r in grouped:
+        if r["kind"]!="lexical":continue
+        seeds.append({**r,"node":r["value"],"mapped":r["value"] in evidence.ma_df})
+    for t in tags:
+        if t["ambiguous"]:continue
+        if date_role=="message-date" and t["kind"]=="date":
+            t={**t,"kind":"message-date","node":node_id("message-date",t["value"])}
+        seeds.append({**t,"mapped":t["node"] in active_nodes})
+    return dict(seeds=seeds,errors=errors,scale="raw",family_scope="query")
