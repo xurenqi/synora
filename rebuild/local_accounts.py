@@ -181,11 +181,11 @@ def origin_host(value):
         raise ValueError("HTTPS origin required")
     return u.netloc.lower()
 
-def respond(start,status,body,*,page=False,extra=()):
+def respond(start,status,body,*,page=False,extra=(),referrer_policy="no-referrer"):
     data=body.encode("utf-8") if page else json.dumps(body,ensure_ascii=False).encode("utf-8")
     start(status,[("Content-Type","text/html; charset=utf-8" if page else "application/json; charset=utf-8"),
         ("Content-Length",str(len(data))),("Cache-Control","no-store"),("X-Content-Type-Options","nosniff"),
-        ("Referrer-Policy","no-referrer"),("Content-Security-Policy",
+        ("Referrer-Policy",referrer_policy),("Content-Security-Policy",
         "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"),*extra])
     return [data]
 
@@ -206,8 +206,24 @@ def mount(existing,native,accounts,access_principal,access_origin,local_origin):
         "bind('change',async d=>{await post('/api/account/change',d);location.replace('/login');});bind('logout',async()=>{await post('/api/account/logout',{});location.replace('/login');});")
     admin=page("账号密码管理",'<a href="/admin">返回后台</a><p>创建普通账号，不需要邮箱。初始密码请私下交给朋友；密码不可查看，只能重置。</p><form method="post" id="create">'+field("username","账号")+field("password","初始密码（至少12字符）","password","new-password")+'<button>创建账号</button></form><hr><h2>已有账号</h2><ul id="list"></ul><form method="post" id="reset">'+field("resetname","要重置的账号")+field("resetpassword","新密码（至少12字符）","password","new-password")+'<button>重置密码</button></form><p>密码重置后原会话失效。</p><a href="'+html.escape(local_origin,quote=True)+'/login">朋友密码登录入口</a>',
         "async function refresh(){let r=await fetch('/api/admin/accounts');let d=await r.json();if(!r.ok)throw Error(d.error||'请求失败');let list=document.getElementById('list');list.replaceChildren();for(let a of d.accounts){let li=document.createElement('li');li.textContent=a.username;list.append(li);}}refresh().catch(e=>status.textContent=e.message);bind('create',async(d,f)=>{await post('/api/admin/accounts',{action:'create',...d});status.textContent='账号已创建';f.reset();await refresh();});bind('reset',async(d,f)=>{await post('/api/admin/accounts',{action:'reset',username:d.resetname,password:d.resetpassword});status.textContent='密码已重置';f.reset();});")
-    def request(env,expected):
-        if env.get("HTTP_ORIGIN")!=expected:raise PermissionError("请求来源不正确")
+    def request(env,expected,*,login=False):
+        origin=env.get("HTTP_ORIGIN")
+        valid=origin==expected
+        # Only native login gets a same-origin Referer fallback. Explicitly
+        # invalid or opaque Origin values must never be rescued by Referer.
+        if login and origin is None:
+            referer=env.get("HTTP_REFERER","")
+            try:
+                u=urlsplit(referer)
+                target=urlsplit(expected)
+                valid=(not any(ord(c)<=32 or ord(c)==127 or c==chr(92) for c in referer)
+                       and u.scheme==target.scheme and u.hostname==target.hostname
+                       and (u.port or 443)==(target.port or 443)
+                       and u.username is None and u.password is None and not u.fragment)
+            except (ValueError,TypeError):
+                valid=False
+        if not valid or (login and env.get("HTTP_SEC_FETCH_SITE") in ("cross-site","same-site")):
+            raise PermissionError("请求来源不正确，请使用系统浏览器直接打开登录网址")
         if env.get("CONTENT_TYPE","").split(";")[0]!="application/json":raise ValueError("需要 JSON")
         n=int(env.get("CONTENT_LENGTH") or 0)
         if not 0<n<=4096:raise ValueError("请求过大或为空")
@@ -222,14 +238,14 @@ def mount(existing,native,accounts,access_principal,access_origin,local_origin):
                 if path.startswith("/admin") or path.startswith("/api/admin/"):return send("403 Forbidden",{"error":"普通账号不能访问后台"})
                 if method=="GET" and path in ("/","/login"):
                     authenticated=accounts.session(env)
-                    if not authenticated:return send("200 OK",login,page=True)
+                    if not authenticated:return send("200 OK",login,page=True,referrer_policy="same-origin")
                     if path=="/login":return send("303 See Other",{},extra=(("Location","/"),))
                     return native(env,start)
                 if method=="GET" and path=="/account":
                     if not accounts.session(env):return send("303 See Other",{},extra=(("Location","/login"),))
                     return send("200 OK",account,page=True)
                 if method=="POST" and path in ("/api/account/login","/api/account/change","/api/account/logout"):
-                    d=request(env,local_origin)
+                    d=request(env,local_origin,login=path=="/api/account/login")
                     if path.endswith("/login"):
                         token,limited=accounts.login(d["username"],d["password"])
                         if limited:return send("429 Too Many Requests",{"error":"尝试次数过多，请稍后再试"})
