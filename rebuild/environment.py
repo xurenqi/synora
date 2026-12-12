@@ -63,9 +63,12 @@ def location(pref,headers=None,*,trust=None):
     if pref["mode"]=="manual":return (pref["city"],pref["country"])
     if pref["mode"]!="auto" or not (trusted_auto() if trust is None else trust):return None
     headers=headers or {}
-    # Do not read overseas city or any original IP/coordinates.
-    if headers.get("HTTP_CF_IPCOUNTRY")!="CN":return None
-    value=headers.get("HTTP_CF_IPCITY","")
+    # The scoped edge rule strips client-provided location headers and sets
+    # these only for mainland requests carrying the opt-in marker. Never
+    # fall back to client-supplied CF-IPCity, IP addresses or coordinates.
+    if headers.get("HTTP_X_SYNORA_ENV_AUTO")!="1":return None
+    if headers.get("HTTP_X_SYNORA_COUNTRY")!="CN":return None
+    value=headers.get("HTTP_X_SYNORA_CITY","")
     if not isinstance(value,str) or len(value)>240:return None
     city=city_name(unquote(value))
     return (city,"CN") if city else None

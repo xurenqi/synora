@@ -8,7 +8,7 @@ class RealEnvironmentTests(unittest.TestCase):
  def setUp(self):
   with e._lock:e._cache.clear()
   self.now=1797062400.
-  self.cn={"HTTP_CF_IPCOUNTRY":"CN","HTTP_CF_IPCITY":"Guangzhou","HTTP_CF_CONNECTING_IP":"192.0.2.123","HTTP_CF_IPLATITUDE":"23.123456"}
+  self.cn={"HTTP_X_SYNORA_ENV_AUTO":"1","HTTP_X_SYNORA_COUNTRY":"CN","HTTP_X_SYNORA_CITY":"Guangzhou","HTTP_CF_CONNECTING_IP":"192.0.2.123","HTTP_CF_IPLATITUDE":"23.123456"}
   self.auto={"mode":"auto","city":"","country":""}
  def response(self,kind,params):
   if kind=="geo":
@@ -16,7 +16,7 @@ class RealEnvironmentTests(unittest.TestCase):
   return {"current":{"time":self.now,"temperature_2m":13.4,"relative_humidity_2m":81,"weather_code":61,"is_day":1,"wind_speed_10m":5.1}}
  def test_disabled_overseas_untrusted_and_cache(self):
   with patch.object(e,"fetch",side_effect=self.response) as f:
-   for pref,headers,trust in [({"mode":"off"},self.cn,True),(self.auto,{**self.cn,"HTTP_CF_IPCOUNTRY":"JP"},True),(self.auto,self.cn,False),(self.auto,{},True)]:
+   for pref,headers,trust in [({"mode":"off"},self.cn,True),(self.auto,{**self.cn,"HTTP_X_SYNORA_COUNTRY":"JP"},True),(self.auto,{**self.cn,"HTTP_X_SYNORA_ENV_AUTO":"0"},True),(self.auto,{"HTTP_CF_IPCOUNTRY":"CN","HTTP_CF_IPCITY":"Guangzhou"},True),(self.auto,self.cn,False),(self.auto,{},True)]:
     self.assertFalse(e.available(e.sample("a",self.now,pref=pref,headers=headers,trust=trust)))
    f.assert_not_called()
    a=e.sample("a",self.now,pref=self.auto,headers=self.cn,trust=True)
