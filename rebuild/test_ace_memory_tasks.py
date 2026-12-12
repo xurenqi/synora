@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from unittest.mock import patch
 from rebuild.chat import Chat
 from rebuild import ace,ace_memory_tasks as mt,longterm
 from rebuild.test_ace_dispatch import Recorder,tid
@@ -60,6 +61,39 @@ class MemoryTaskTests(unittest.TestCase):
             self.assertIn("阶段二",context)
             self.assertIn("喜欢蓝色",context)
             self.assertNotIn("已提交认知任务",context)
+
+    def test_joint_context_real_send_and_metadata_boundary(self):
+        with tempfile.TemporaryDirectory() as root:
+            log=[]
+            ds=Recorder("DeepSeek",["答复\n<ADD L2>DS自己的资料</ADD>","答复","答复"],log)
+            chat=Chat(root,[ds],independent_environment=True,ma_consume=True)
+            owner="u";a=chat.create(owner);b=chat.create(owner)
+            ace.save_settings(chat.store,owner,"manual","A",False)
+            first=tid();second=tid()
+            # Isolate unrelated ranking, run real context assembly and settlement.
+            with patch("rebuild.ma_unified.configured",return_value=True),patch("rebuild.ma_unified.prepare",side_effect=RuntimeError("isolated ranking")):
+                self.assertEqual(chat.send(owner,a,first,"DeepSeek","自己的资料")["state"],"done")
+                with chat.store.transaction() as db:
+                    tasks=mt.ledger(db,owner)["tasks"]
+                    self.assertEqual(tasks[0]["state"],"pending")
+                    self.assertTrue(longterm.promote(db,chat.store,owner,{"id":first,"prompt":"自己的资料"},{"body":"千问独立认知","quote":"自己的资料"}))
+                self.assertEqual(chat.send(owner,b,second,"DeepSeek","新会话")["state"],"done")
+                self.assertEqual(chat.send(owner,a,tid(),"DeepSeek","返回原会话")["state"],"done")
+            with chat.store.transaction(write=False) as db:
+                ledger=mt.ledger(db,owner)
+                self.assertEqual(len(ledger["records"]),1)
+                self.assertEqual(ledger["records"][0]["body"],"DS自己的资料")
+                self.assertEqual(ledger["tasks"][0]["state"],"done")
+                self.assertEqual(ledger["records"][0]["source"]["turn"],first)
+                self.assertEqual(ledger["records"][0]["source"]["session"],a)
+                self.assertNotIn("已提交认知任务",mt.history_pair(db,owner,db.execute("SELECT * FROM rebuild_turns WHERE id=?",(first,)).fetchone(),pending_only=True)[1])
+            for req in ds.requests[1:]:
+                wire="\n".join(m["content"] for m in req)
+                self.assertIn("DS自己的资料",wire)
+                self.assertNotIn("千问独立认知",wire)
+                self.assertNotIn(first,wire)
+                self.assertNotIn(a,wire)
+            self.assertEqual(len(log),3)
 
     def test_global_visible_roll_and_audit(self):
         with tempfile.TemporaryDirectory() as root:
