@@ -185,7 +185,7 @@ def historical_samples(db,owner,request,*,before,rows=(),tags=None):
     return samples
 
 
-def graph_view(db,owner,*,request=None):
+def graph_view(db,owner,*,request=None,current_only=True):
     """Read-only type layer for a star map, not a replay of neuronal activation.
 
     Global view uses the same bounded observations and signed bonuses as the
@@ -213,14 +213,14 @@ def graph_view(db,owner,*,request=None):
         WHERE s.owner=? AND t.state='done' AND o.deleted_at IS NULL
         AND t.created<=? AND t.id<>? ORDER BY t.created DESC,t.event DESC LIMIT ?""",
         (owner,before,request or "",HISTORY)).fetchall()
-    tags=dt.read(db,owner,[r["id"] for r in recent])
+    tags=dt.read(db,owner,[r["id"] for r in recent if len(r["id"])==32])
     counts=Counter(label for labels in tags.values() for label in labels)
     samples=historical_samples(db,owner,request or "",before=before)
     matrix=accumulate(samples)
     edges=[]
     active=set(current["user"]+current["ai"])
     for (q,t),(pos,neg,used,exposure) in sorted(matrix.items()):
-        if request is not None and q not in current["user"]:continue
+        if request is not None and current_only and q not in current["user"]:continue
         score=bonus({q:1.},[t],matrix)
         # Unknown and unselected observations alone do not create edges.
         if not score:continue
@@ -228,7 +228,7 @@ def graph_view(db,owner,*,request=None):
         edges.append({"source":"type:"+q,"target":"type:"+t,"weight":abs(score)/LIMIT,
                       "signed_bonus":score,"positive_mass":pos,"negative_mass":neg,
                       "qwen_mass":used,"exposure_mass":exposure,"directed":True})
-    if request is None:active.update(counts)
+    if request is None or not current_only:active.update(counts)
     nodes=[{"id":"type:"+label,"label":label,"kind":"dialogue_type",
             "count":counts[label],"current_user":label in current["user"],
             "current_ai":label in current["ai"]}
@@ -242,8 +242,9 @@ def scoped_graph(db,owner,*,session=None,turn=None,single_turn=False):
     """Reuse the existing safe source window; no new memory or model calls."""
     from . import ma_concept_map as cm
     events,_,coverage=cm.collect_scoped(db,owner,session=session,turn=turn,single_turn=single_turn)
-    tags=dt.read(db,owner,list(dict.fromkeys(e["id"].rsplit(":",1)[0] for e in events)))
-    graph=graph_view(db,owner,request=turn if turn else None)
+    ids=list(dict.fromkeys(e["id"].rsplit(":",1)[0] for e in events))
+    tags=dt.read(db,owner,[ref for ref in ids if len(ref)==32])
+    graph=graph_view(db,owner,request=turn if turn else None,current_only=single_turn)
     if session is not None and not single_turn:
         # Session labels/words are session-local. Learned edges may reflect
         # older account-wide feedback; do not present them as session events.
@@ -254,6 +255,14 @@ def scoped_graph(db,owner,*,session=None,turn=None,single_turn=False):
             current_user=False,current_ai=False) for t in dt.TYPES
             if local[t] or any("type:"+t in (e["source"],e["target"]) for e in graph["edges"])]
         graph["scope"]="current"
+    if session is None:
+        # The lexical view uses balanced cross-session source sampling, which
+        # differs from the learner's strictly recent window.
+        existing={n["id"] for n in graph["nodes"]}
+        local=Counter(t for labels in tags.values() for t in labels)
+        graph["nodes"].extend(dict(id="type:"+t,label=t,kind="dialogue_type",
+            count=local[t],current_user=False,current_ai=False) for t in dt.TYPES
+            if local[t] and "type:"+t not in existing)
     graph["coverage"]=coverage
     return graph,events,tags
 
