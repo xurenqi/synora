@@ -1,4 +1,4 @@
-name: Isolated dLLM evidence probe
+name: Isolated M2 source attribution probe
 on:
   push:
     branches: [research/ma-dllm-constraint-20261212]
@@ -45,11 +45,9 @@ jobs:
           with open(os.environ['GITHUB_ENV'],'a') as f:f.write('SYNORA_MA_MODEL_CACHE='+root+'\n')
           PY
       - run: python -c 'from rebuild.ma_runtime.lexical_adapter import prior; prior()'
-      - run: python -m experiments.ma.dllm_constraint.bias_probe
+      - run: python -m experiments.ma.dllm_constraint.source_bench
       - uses: actions/upload-artifact@v4
         with:
-          name: dllm-bias-result
-          path: |
-            dllm-bias-old.json
-            dllm-bias-new.json
+          name: m2-source-trace
+          path: m2-source-trace.json
           if-no-files-found: error
