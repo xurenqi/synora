@@ -892,6 +892,12 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     pref=chat.environment_preferences(owner)
                     if pref["mode"]=="auto" and pref["auto_available"]:
                         account_marker+=' data-environment-auto="true"'
+                        # Disclose the default before sending any chat request.
+                        notice=('<p id="environment-privacy-notice" style="max-width:820px;margin:0 auto 5px;font-size:12px;color:var(--muted)">'
+                            '天气与环境默认使用中国大陆网络出口的粗略城市（可能不准），'
+                            '城市及粗略坐标用于 Open-Meteo 气象查询，不记录定位历史。'
+                            '<a href="/account">隐私设置</a></p>')
+                        html=html.replace('<form id="form">',notice+'<form id="form">',1)
                 html=html.replace("<body>",'<body data-view="'+view+'" data-admin="'+("true" if admin else "false")+'"'+account_marker+'>',1)
                 return response("200 OK",html,html=True,chat_frame=path=="/")
             if method=="GET" and path=="/api/admin/invites" and invites is not None:
