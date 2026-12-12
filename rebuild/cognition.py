@@ -636,9 +636,9 @@ async def classify(runtime, event, prompt, draft, recent, *, final=False, owner=
     except Exception:
         return fmt.Parts("ambiguous")
 
-def _task_reply(reply):
-    from . import ace_memory_tasks
-    return ace_memory_tasks.clean_reply(reply)
+def _task_reply(reply,messages=None):
+    from . import ace_memory_tasks, dialogue_types
+    return ace_memory_tasks.clean_reply(dialogue_types.clean_reply(reply,messages))
 
 async def _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,*,selector,prompts,ma_lookup=None,multi=False):
     signal=fmt.control_signal(first.text)
@@ -667,7 +667,7 @@ def _demand_context(context):
 
 
 async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, selector=cp.DEFAULT_PROVIDER, prompts=None, first=None, ma_lookup=None, multi=False):
-    if first is None: first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"))
+    if first is None: first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"),messages)
     controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts,ma_lookup=ma_lookup,multi=multi)
     if controlled is not None:return controlled
     parts=fmt.inspect(first.text,packet)
@@ -695,7 +695,7 @@ async def dialogue(runtime, owner, event, provider, messages, prompt, tools, *, 
     _observe_secondary_context(runtime.store,owner,event,combined)
     final_messages=_context_messages(messages,combined)
     try:
-        final=_task_reply(await model_runtime(runtime,provider,limit=2048,timeout=25).respond(provider,_dialogue_wire(final_messages),event_seq=event,slot="rebuild-chat-final"))
+        final=_task_reply(await model_runtime(runtime,provider,limit=2048,timeout=25).respond(provider,_dialogue_wire(final_messages),event_seq=event,slot="rebuild-chat-final"),messages)
         output=final_text(final.text)
         if output is None and not fmt.explicit_signal(final.text) and final.text.strip():
             classified=await classify(runtime,event,prompt,final.text,recent,final=True,owner=owner,selector=selector,prompts=prompts)
@@ -937,7 +937,7 @@ async def _regenerate(runtime,owner,event,provider,messages,prompt,context,selec
     try:
         reply=await model_runtime(runtime,provider,limit=2048,timeout=25).respond(
             provider,_dialogue_wire(_context_messages(messages,context,final=True)),event_seq=event,slot="rebuild-chat-final")
-        output=_direct_public(_task_reply(reply).text)
+        output=_direct_public(_task_reply(reply,messages).text)
         if output is not None: return output
         return "我暂时没能确认。"
     except Exception:
@@ -1330,7 +1330,7 @@ def _duplicate_ma_excerpt(candidate,combined):
     return any(contains(v) for v in values)
 
 
-def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combined):
+def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combined,*,selector=None):
     if trial is None:
         return combined
     from . import ma_advisor
@@ -1362,7 +1362,7 @@ def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combin
                     status="context_budget"
     except Exception:
         status="selection_unavailable"
-    _diagnostic(runtime.store,owner,event,"rebuild.ma.selection",{"status":status,"ref":ref,**receipt})
+    _diagnostic(runtime.store,owner,event,"rebuild.ma.selection",{"status":status,"ref":ref,"selector":"qwen" if selector=="Qwen" else "other",**receipt})
     return combined
 
 
@@ -1516,7 +1516,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
     if kind=="legacy":
         return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts)
     if kind=="direct":
-        first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"))
+        first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"),messages)
         controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts,ma_lookup=ma_lookup,multi=True)
         if controlled is not None:return controlled
         output=_direct_public(first.text)
@@ -1541,18 +1541,18 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
                                              prompts=prompts,known_context=known_context,ma_lookup=ma_lookup)
             combined.update(evidence=source_evidence(p.get("evidence"),known_context,messages),
                             history_scope=(known_context or {}).get("history_scope"))
-            combined=_attach_ma(runtime,owner,event,messages,known_context or {},ma_trial,p.get("evidence"),combined)
+            combined=_attach_ma(runtime,owner,event,messages,known_context or {},ma_trial,p.get("evidence"),combined,selector=selector)
         except Exception:
             _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"evidence_unavailable"})
             combined={"lookup":FAIL,"history_scope":(known_context or {}).get("history_scope")}
         final_messages=_dialogue_wire(_context_messages(messages,combined,final=True,preflight=True))
         _observe_secondary_context(runtime.store,owner,event,combined)
-        first=_task_reply(await runtime.respond(provider,final_messages,event_seq=event,slot="rebuild-chat"))
+        first=_task_reply(await runtime.respond(provider,final_messages,event_seq=event,slot="rebuild-chat"),messages)
         # Ordinary preflight stays at two model calls; optional bounded
         # history exploration preserves all evidence and generates only once.
         return _direct_public(first.text) or "我暂时没能确认。",bool(p["need"] or p.get("lookups") or any(k in p for k in _PREFLIGHT_FIELDS))
     if kind=="postjudge":
-        first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"))
+        first=_task_reply(await runtime.respond(provider,_dialogue_wire(messages),event_seq=event,slot="rebuild-chat"),messages)
         controlled=await _control_reply(runtime,owner,event,provider,messages,prompt,tools,first,selector=selector,prompts=prompts)
         if controlled is not None:return controlled
         try:
@@ -1578,6 +1578,6 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
             if output is not None: return output,False
             return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts,first=first)
         combined={"evidence":evidence,"lookup":lookup,"review_draft":first.text[:16000]}
-        combined=_attach_ma(runtime,owner,event,messages,known_context or {},ma_trial,p.get("evidence"),combined)
+        combined=_attach_ma(runtime,owner,event,messages,known_context or {},ma_trial,p.get("evidence"),combined,selector=selector)
         return await _regenerate(runtime,owner,event,provider,messages,prompt,combined,selector,prompts),bool(p["need"])
     raise ValueError("unsupported execution plan")

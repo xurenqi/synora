@@ -1,0 +1,101 @@
+import json,os,tempfile,time,unittest
+from unittest.mock import patch
+from rebuild import ace,dialogue_types as dt,cognitive_prompts as cp
+from rebuild.chat import Chat
+from rebuild.test_ace_dispatch import Recorder,tid
+from synora.runtime import Reply
+
+def tagged(body,u=("提问",),a=("解答",)):
+ return body+"\n"+dt.OPEN+json.dumps({"user":list(u),"ai":list(a)},ensure_ascii=False)+dt.CLOSE
+
+class DialogueTypeTests(unittest.TestCase):
+ def test_contract(self):
+  self.assertEqual(dt.parse(tagged("答复")),("答复",{"user":["提问"],"ai":["解答"]}))
+  for meta in ('{"user":["橘子"],"ai":[]}', '{"user":[],"ai":["解答","解答"]}',
+               '{"user":[],"ai":[],"owner":"other"}','{"user":[],"user":[],"ai":[]}',
+               '{"user":["闲聊","日常","讨论","情感"],"ai":[]}', '{broken'):
+   self.assertEqual(dt.parse("答复\n"+dt.OPEN+meta+dt.CLOSE),("答复",None))
+  self.assertEqual(dt.parse(tagged("答复")+"\n"+dt.OPEN+"{}"+dt.CLOSE),("答复",None))
+  literal="\x60\x60\x60\n"+tagged("例子")+"\n\x60\x60\x60"
+  self.assertEqual(dt.parse(literal),(literal,None))
+  self.assertEqual(dt.parse("普通文本"),("普通文本",None))
+ def test_expanded_taxonomy(self):
+  self.assertEqual(len(dt.TYPES),40)
+  self.assertEqual(len(set(dt.TYPES)),40)
+  self.assertTrue(set(("闲聊","日常","提问","解答","讨论","偏好","决策","修正","指令","情感"))<=set(dt.TYPES))
+  for label in dt.TYPES:
+   with self.subTest(label=label):
+    self.assertIn(label,dt.PROTOCOL)
+    self.assertEqual(dt.parse(tagged("正文",(label,),()))[1],{"user":[label],"ai":[]})
+  self.assertIsNone(dt.parse(tagged("正文",("个人记录",),()))[1])
+  self.assertEqual(dt.parse(tagged("正文",("回忆","追问","澄清"),("解释","建议","推测")))[1],
+                   {"user":["回忆","追问","澄清"],"ai":["解释","建议","推测"]})
+ def test_expanded_labels_persist(self):
+  with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":"collect"}):
+   log=[];ds=Recorder("DeepSeek",[tagged("可能需要再核对。",("回忆","追问"),("推测","建议"))],log)
+   chat=Chat(root,[ds],independent_environment=True);sid=chat.create("u");turn=tid()
+   ace.save_settings(chat.store,"u","manual","A",False)
+   self.assertEqual(chat.send("u",sid,turn,ds.name,"之前那个结果呢？")["answer"],"可能需要再核对。")
+   self.assertEqual(len(log),1)
+   with chat.store.transaction(write=False) as db:
+    self.assertEqual(dt.read(db,"u",[turn]),{turn+":user":["回忆","追问"],turn+":ai":["推测","建议"]})
+ def run_route(self,route,ds_outputs,q_outputs,expected,calls):
+  with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":"collect"}):
+   log=[];ds=Recorder("DeepSeek",ds_outputs,log);q=Recorder("Qwen",q_outputs,log)
+   chat=Chat(root,[ds,q],independent_environment=True)
+   owner="u";sid=chat.create(owner);turn=tid()
+   cp.set_role(chat.store,owner,q.name,chat.runtime.providers)
+   ace.save_settings(chat.store,owner,"manual",route,False)
+   result=chat.send(owner,sid,turn,ds.name,"你好吗？")
+   self.assertEqual(result["answer"],expected);self.assertEqual(len(log),calls)
+   self.assertIn(dt.PROTOCOL,"\n".join(m["content"] for m in ds.requests[0] if m["role"]=="system"))
+   self.assertEqual(chat.history(owner,sid)[0]["answer"],expected)
+   self.assertEqual(chat.send(owner,sid,turn,ds.name,"你好吗？"),result);self.assertEqual(len(log),calls)
+   with chat.store.transaction(write=False) as db:
+    self.assertEqual(dt.read(db,owner,[turn]),{turn+":user":["提问"],turn+":ai":["解答"]})
+    self.assertEqual(dt.read(db,"foreign",[turn]),{})
+   chat.update_session(owner,sid,"delete",True)
+   with chat.store.transaction(write=False) as db:self.assertEqual(dt.read(db,owner,[turn]),{})
+   chat.update_session(owner,sid,"restore",True)
+   with chat.store.transaction(write=False) as db:self.assertEqual(len(dt.read(db,owner,[turn])),2)
+ def test_direct(self):
+  self.run_route("A",[tagged("答复")],[],"答复",1)
+ def test_preflight(self):
+  self.run_route("B",[tagged("答复")],['{"context":"","need":""}'],"答复",2)
+ def test_postjudge_pass(self):
+  self.run_route("C",[tagged("答复")],['{"decision":"pass","reply":"答复","context":"","need":"","ace_route":"C"}'],"答复",2)
+ def test_postjudge_revision(self):
+  self.run_route("C",[tagged("初答",("日常",),("闲聊",)),tagged("答复")],
+      ['{"decision":"revise","reply":"","context":"复核","need":"","ace_route":"C"}'],"答复",3)
+ def test_disabled_and_missing(self):
+  for mode,output in (("off","普通回复"),("collect","普通回复"),("collect","普通回复\n"+dt.OPEN+"bad")):
+   with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":mode}):
+    log=[];ds=Recorder("DeepSeek",[output],log);chat=Chat(root,[ds],independent_environment=True)
+    sid=chat.create("u");turn=tid();ace.save_settings(chat.store,"u","manual","A",False)
+    self.assertEqual(chat.send("u",sid,turn,ds.name,"你好")["answer"],"普通回复")
+    with chat.store.transaction(write=False) as db:self.assertEqual(dt.read(db,"u",[turn]),{})
+    self.assertEqual(any(dt.PROTOCOL in m["content"] for m in ds.requests[0]),mode=="collect")
+    self.assertEqual(len(log),1)
+ def test_recovery_without_call(self):
+  with tempfile.TemporaryDirectory() as root:
+   ds=Recorder("DeepSeek",[],[]);chat=Chat(root,[ds],independent_environment=True)
+   sid=chat.create("u");turn=tid()
+   with chat.store.transaction() as db:
+    event=chat.store._event(db,"rebuild.chat.requested",{"session":sid,"turn":turn,"dialogue_types_version":1},"u")
+    db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(turn,sid,event,ds.name,"你好",time.time()))
+   ticket,_=chat.runtime.calls.begin(event,ds,"rebuild-chat",[{"role":"user","content":"你好"}])
+   chat.runtime.calls.finish(event,ds,"rebuild-chat",ticket,reply=Reply(tagged("答复"),{}))
+   reopened=Chat(root,[ds],independent_environment=True)
+   self.assertEqual(reopened.history("u",sid)[0]["answer"],"答复")
+   with reopened.store.transaction(write=False) as db:self.assertEqual(len(dt.read(db,"u",[turn])),2)
+   self.assertEqual(ds.requests,[])
+ def test_other_provider_and_storage_failure(self):
+  with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":"collect"}):
+   ds=Recorder("DeepSeek",[tagged("答复")],[]);q=Recorder("Qwen",["其他"],[])
+   chat=Chat(root,[ds,q],independent_environment=True);sid=chat.create("u")
+   ace.save_settings(chat.store,"u","manual","A",False)
+   with patch.object(dt,"capture",side_effect=RuntimeError("optional")):
+    self.assertEqual(chat.send("u",sid,tid(),ds.name,"你好")["answer"],"答复")
+   turn=tid();self.assertEqual(chat.send("u",sid,turn,q.name,"你好")["answer"],"其他")
+   with chat.store.transaction(write=False) as db:self.assertEqual(dt.read(db,"u",[turn]),{})
+if __name__=="__main__":unittest.main()

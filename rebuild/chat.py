@@ -21,7 +21,7 @@ from .layers import Layers, selection_message, auxiliary_message, DEFAULT_L0, hi
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment, fflogs_commands
-from . import feedback, auto_feedback, cognition, observe, layer_view, longterm, ace, ace_memory_tasks as mt, cognitive_prompts as cp
+from . import feedback, auto_feedback, cognition, observe, layer_view, longterm, ace, ace_memory_tasks as mt, cognitive_prompts as cp, dialogue_types as dt, dialogue_type_learning as dl
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -71,6 +71,8 @@ class Chat:
                 created REAL NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS rebuild_turns_session ON rebuild_turns(session,created)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS rebuild_one_pending ON rebuild_turns(session) WHERE state='pending'")
+            dt.init(db)
+            dl.init(db)
 
     def live_state(self, owner, headers=None):
         if self.independent_environment:
@@ -234,6 +236,9 @@ class Chat:
                     value=json.loads(row["final_result"] if row["final_status"]=="done" else row["result"])
                     if isinstance(value,dict) and isinstance(value.get("text"),str):
                         candidate=value["text"]
+                        payload=json.loads(db.execute("SELECT payload FROM events WHERE seq=?",(row["event"],)).fetchone()[0])
+                        if payload.get("dialogue_types_version")==dt.VERSION and row["provider"]==dt.PROVIDER:
+                            candidate=mt.parse(dt.parse(candidate)[0])[0]
                         if not self.independent_environment:
                             answer=candidate
                         elif row["final_status"]=="done":
@@ -251,10 +256,30 @@ class Chat:
             state="done" if answer is not None else "uncertain"
             db.execute("UPDATE rebuild_turns SET state=?,answer=? WHERE id=? AND state='pending'",
                 (state,answer,row["id"]))
+            if state=="done":
+                self._capture_dialogue_types(db,owner,session,row["id"],row["event"],row["provider"],answer)
             db.execute("""UPDATE model_calls SET status='uncertain',ticket=NULL
                 WHERE event_seq=? AND slot IN ('rebuild-chat','rebuild-chat-final','rebuild-cognition-classify','rebuild-cognition-final-classify','rebuild-cognition-plan','rebuild-cognition-review') AND status='pending'""",
                 (row["event"],))
             self.store._event(db,"rebuild.chat.recovered",{"session":session,"turn":row["id"],"state":state},owner)
+
+    def _capture_dialogue_types(self,db,owner,session,turn,event,provider,answer):
+        db.execute("SAVEPOINT dialogue_type_capture")
+        try:
+            dt.capture(db,owner,session,turn,event,provider,answer)
+        except Exception as exc:
+            db.execute("ROLLBACK TO dialogue_type_capture")
+            logging.getLogger(__name__).warning("Dialogue type capture skipped: %s",type(exc).__name__)
+        finally:
+            db.execute("RELEASE dialogue_type_capture")
+        db.execute("SAVEPOINT dialogue_type_feedback")
+        try:
+            dl.capture(db,owner,turn,event)
+        except Exception as exc:
+            db.execute("ROLLBACK TO dialogue_type_feedback")
+            logging.getLogger(__name__).warning("Dialogue type feedback skipped: %s",type(exc).__name__)
+        finally:
+            db.execute("RELEASE dialogue_type_feedback")
 
     def history(self, owner, session):
         with self.store.transaction(write=False) as db:
@@ -615,6 +640,9 @@ class Chat:
                     evidence["source_context_version"]=1
                     messages=source_context(plan,reversed(rows[:visible]),current_user_message,safe_quote)
                     model_prompt=current_user_message
+                if self.independent_environment and dt.enabled(provider):
+                    evidence["dialogue_types_version"]=dt.VERSION
+                    evidence["dialogue_type_learning"]=dl.mode()
                 event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
                 if self.independent_environment and evidence.get("environment_update"):
                     self.environment_context.observe(owner,event,observed)
@@ -641,8 +669,16 @@ class Chat:
                     ma_started=time.perf_counter()
                     with self.store.transaction(write=ma_archive_enabled) as db:
                         snapshot = ma_unified.prepare(db,owner,request_id,prompt,sampled_at,visible_ids,ma_archive_enabled)
+                        type_policy=None
+                        if evidence.get("dialogue_type_learning") in dl.MODES:
+                            try:
+                                type_policy=dl.prepare(db,owner,prompt,snapshot[0],request_id,before=sampled_at,
+                                                       policy_mode=evidence["dialogue_type_learning"])
+                            except Exception as exc:
+                                logging.getLogger(__name__).warning("Dialogue type prediction skipped: %s",type(exc).__name__)
                     snapshot_finished=time.perf_counter()
-                    proposal = ma_unified.propose(snapshot,owner,request_id,prompt,dispatch,sampled_at,visible_ids)
+                    proposal = ma_unified.propose(snapshot,owner,request_id,prompt,dispatch,sampled_at,visible_ids,
+                                                  **({"type_policy":type_policy} if type_policy is not None else {}))
                     proposal["diagnostics"].update(
                         context_prepare_ms=round((ma_started-prepare_started)*1000,2),
                         ma_snapshot_ms=round((snapshot_finished-ma_started)*1000,2),
@@ -714,6 +750,8 @@ class Chat:
                 ma_lookup=None
                 logging.getLogger(__name__).warning("MA observer skipped: %s",type(exc).__name__)
         had_demand=False
+        if evidence.get("dialogue_types_version")==dt.VERSION:
+            messages=dt.instruct(messages)
         try:
             if self.independent_environment:
                 extras={k:v for k,v in self.cognitive_tools.items() if k not in ({WEB_TOOL}|DIRECT_WEB_TOOLS) or web_allowed}
@@ -740,6 +778,8 @@ class Chat:
                 answer=grounded
             db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(answer,request_id))
             self._completion(db,owner,event,"done")
+            if evidence.get("dialogue_types_version")==dt.VERSION:
+                self._capture_dialogue_types(db,owner,session,request_id,event,provider,answer)
             if self.independent_environment:
                 db.execute("SAVEPOINT ace_memory_capture")
                 try:
@@ -939,9 +979,16 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     raise ValueError("invalid star map window")
                 single_turn=window==["turn"]
                 mode="mode="+query.get("mode",["concept" if path=="/api/star-map" else "raw"])[0]
-                if path=="/api/star-map" and mode not in ("mode=concept","mode=semantic"):
+                if path=="/api/star-map" and mode not in ("mode=concept","mode=semantic","mode=dialogue_type"):
                     raise ValueError("invalid personal graph mode")
                 if "edges" in query:mode+="&edges="+query["edges"][0]
+                if mode=="mode=dialogue_type":
+                    with chat.store.transaction(write=False) as db:
+                        graph,events,tags=dl.scoped_graph(db,owner,session=session,turn=turn,single_turn=single_turn)
+                    # Tokenization is outside the read transaction.
+                    try:result=dl.lexical_overlay(graph,events,tags)
+                    except ImportError:result=dl.lexical_overlay(graph,[],{})
+                    return response("200 OK",result)
                 concept_modes={"mode=concept":"all","mode=concept&edges=cooccurrence":"cooccurrence",
                                "mode=concept&edges=concept_transition":"concept_transition"}
                 if mode in concept_modes:

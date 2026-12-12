@@ -60,7 +60,7 @@ def relevance(c):
     return max(c["bge_dense"], c["bge_qa_ctx"])
 
 
-def diverse_leads(ranked, vectors, primary, reserved=()):
+def diverse_leads(ranked, vectors, primary, reserved=(), type_bonuses=None):
     """Bounded, relevance-aware MMR; never pad with unrelated or duplicate leads.
 
     Keep primary and verified correction pairs. Prefer a distinct statement
@@ -95,7 +95,8 @@ def diverse_leads(ranked, vectors, primary, reserved=()):
             same_kind=any(answer_like(c)==answer_like(p) for p in chosen)
             return (0.6*c["joint_score"]/top+0.4*relevance(c)
                     +0.16*answer_like(c)-0.36*max(0.,sim)
-                    -0.15*same_turn-0.05*same_kind)
+                    -0.15*same_turn-0.05*same_kind
+                    +max(-.10,min(.10,(type_bonuses or {}).get(c["id"],0.))))
         best=max(eligible,key=lambda c:(merit(c),c["joint_score"],c["id"]))
         chosen.append(best)
         pool.remove(best)
@@ -195,7 +196,7 @@ def prepare(db, owner, request, query, before, visible, archive):
     return base
 
 
-def propose(snapshot, owner, request, query, dispatch, before, visible):
+def propose(snapshot, owner, request, query, dispatch, before, visible, *, type_policy=None):
     from .ma_runtime.intent import classify, grounding
     from .ma_runtime.ranker import assess, gate
     from .ma_runtime.retrieval import signals
@@ -443,7 +444,24 @@ def propose(snapshot, owner, request, query, dispatch, before, visible):
         # are always tentative and never inherit the primary gate certificate.
         if not literal:
             reserved=tuple(item["ref"] for item in proposal["candidates"][1:])
-            for lead in diverse_leads(ranked,vectors,c,reserved)[1:]:
+            leads=diverse_leads(ranked,vectors,c,reserved)
+            if type_policy is not None:
+                report["dialogue_type_learning"]={k:v for k,v in type_policy.items() if k!="bonuses"}
+                # Only independent tentative slots may compete. Exact values,
+                # corrections and historical verification remain unchanged.
+                if (type_policy.get("query_types") and not visible_hit
+                    and report.get("conflict") in ("unknown","not_applicable")
+                    and temporal not in ("historical","cred_verify")
+                    and intent not in ("direct_correction","prior_statement_check","user_self_correction")
+                    and report.get("structured_label_state") not in ("unmatched_competing_value",)
+                    and not report.get("structured_label_reranked")):
+                    from .ma_runtime.structured_labels import explicit_values
+                    if not explicit_values(query):
+                        alternate=diverse_leads(ranked,vectors,c,reserved,type_policy.get("bonuses"))
+                        report["dialogue_type_learning"].update(
+                            baseline=[v["id"] for v in leads],alternate=[v["id"] for v in alternate])
+                        if type_policy.get("mode")=="review":leads=alternate
+            for lead in leads[1:]:
                 lead_ref=lead["id"]
                 lead_turn,lead_role=lead_ref.rsplit(":",1)
                 proposal["candidates"].append(dict(

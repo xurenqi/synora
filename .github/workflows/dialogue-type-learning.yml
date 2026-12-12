@@ -1,0 +1,24 @@
+name: Local dialogue type learning
+on:
+  push:
+    branches: [feature/dialogue-type-learning-20261212, integration/dialogue-type-production-20261212]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r rebuild/requirements.txt numpy==1.26.4
+      - run: python -m unittest rebuild.test_dialogue_type_learning rebuild.test_dialogue_types rebuild.test_ace_dispatch rebuild.test_ace_memory_tasks rebuild.test_ma_learning -v
+      - run: node --check rebuild/ma_runtime/star_map.mjs
+      - run: python -c "import re,pathlib; p=pathlib.Path('rebuild/star_map.html'); pathlib.Path('/tmp/dialogue-star-map-ui.js').write_text('\\n'.join(re.findall(r'<script[^>]*>(.*?)</script>',p.read_text(),re.S)))" && node --check /tmp/dialogue-star-map-ui.js
+      - run: npm install --no-save --ignore-scripts --prefix experiments/ma/star_map playwright@1.56.1
+      - run: node experiments/ma/star_map/dialogue_type_browser.test.cjs
+      - run: python -m unittest rebuild.test_environment rebuild.test_local_accounts rebuild.test_weather_fallback_status -v
