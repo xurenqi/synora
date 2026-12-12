@@ -115,6 +115,8 @@ class LocalAccountTests(unittest.TestCase):
         self.assertEqual(self.call("/api/sessions",host=LOCAL,admin=True)[0],401)
         self.assertEqual(self.call("/api/sessions",host=ADMIN,friend=True)[0],200)
         self.assertIn('data-local-account="true"',self.call("/",session=a)[2])
+        self.assertIn('id="environment-privacy"',self.call("/account",session=a)[2])
+        self.assertNotIn('id="environment-open"',self.call("/",session=a)[2])
         self.assertIn('data-local-accounts-admin="true"',self.call("/admin",host=ADMIN,admin=True)[2])
         s,h,body=self.call("/api/sessions",{"title":"fixture"},session=a)
         self.assertEqual(s,201,body);sid=json.loads(body)["id"]
