@@ -11,14 +11,31 @@ def tagged(body,u=("提问",),a=("解答",)):
 class DialogueTypeTests(unittest.TestCase):
  def test_contract(self):
   self.assertEqual(dt.parse(tagged("答复")),("答复",{"user":["提问"],"ai":["解答"]}))
-  for meta in ('{"user":["橘子"],"ai":[]}', '{"user":[],"ai":["解答","解答"]}',
+  for meta in ('{"user":["橘子"],"ai":[]}',
                '{"user":[],"ai":[],"owner":"other"}','{"user":[],"user":[],"ai":[]}',
-               '{"user":["闲聊","日常","讨论","情感"],"ai":[]}', '{broken'):
+               '{"user":"提问","ai":[]}', '{broken'):
    self.assertEqual(dt.parse("答复\n"+dt.OPEN+meta+dt.CLOSE),("答复",None))
   self.assertEqual(dt.parse(tagged("答复")+"\n"+dt.OPEN+"{}"+dt.CLOSE),("答复",None))
   literal="\x60\x60\x60\n"+tagged("例子")+"\n\x60\x60\x60"
   self.assertEqual(dt.parse(literal),(literal,None))
   self.assertEqual(dt.parse("普通文本"),("普通文本",None))
+ def test_compatible_metadata(self):
+  cases=[
+   ('< dialogue_types >{\n"user":[" 询 问 ","QUESTION","追问","未知"],\n"ai":["ＡＮＳＷＥＲ","解答"]\n}</ dialogue_types >',["提问","追问"],["解答"]),
+   ('＜DIALOGUE_TYPES＞{"user":["queston","偏好","自述"],"ai":["explanaton"]}＜／DIALOGUE_TYPES＞',["提问","偏好","自述"],["解释"]),
+   (dt.OPEN+'{"user":["闲聊","日常","讨论","情感"],"ai":["提问","提问"]}'+dt.CLOSE,["闲聊","日常","讨论"],["提问"]),
+   (dt.OPEN+'{"user":["提问","提闻","个人记录","日常交流"],"ai":["回答"]}'+dt.CLOSE,["提问"],["解答"]),
+   (dt.OPEN+'{"user":["agreement","objection","refusal"],"ai":["decision"]}'+dt.CLOSE,["同意","异议","拒绝"],["决策"]),
+  ]
+  for packet,u,a in cases:
+   with self.subTest(packet=packet):
+    self.assertEqual(dt.parse("正常正文\n"+packet),("正常正文",{"user":u,"ai":a}))
+  for bad in ("提闻","追间","个人记录","日常交流","delete","disagreement","apple",""):
+   self.assertIsNone(dt.canonical_label(bad),bad)
+  self.assertEqual(dt.parse("正常正文\n"+dt.OPEN+"{bad\n保留这一句"),("正常正文\n保留这一句",None))
+  self.assertEqual(dt.parse("普通文字 question、询问"),("普通文字 question、询问",None))
+ def test_compatible_persistence(self):
+  self.run_route("A",["答复\n< dialogue_types >{\n\"user\":[\"询问\",\"question\",\"未知\"],\"ai\":[\"ANSWER\"]\n}</ dialogue_types >"],[],"答复",1)
  def test_protocol_priority_and_selector_projection(self):
   from rebuild import cognition,layers,ace_memory_tasks as mt
   source=[{"role":"system","content":"身份\n\n"+layers.COGNITION_PROTOCOL+mt.protocol(False)},
