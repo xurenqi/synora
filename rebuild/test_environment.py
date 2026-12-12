@@ -60,10 +60,11 @@ class RealEnvironmentTests(unittest.TestCase):
     result=json.loads(b"".join(app(env,lambda s,h:status.append(s))))
     return status[0],result
    self.assertTrue(call("/api/environment",who=None)[0].startswith("401"))
-   self.assertEqual(call("/api/environment")[1]["mode"],"off")
+   self.assertEqual(call("/api/environment")[1]["mode"],"auto")
    self.assertTrue(call("/api/environment",{"mode":"manual","city":"23.1234","country":"CN"})[0].startswith("400"))
-   self.assertTrue(call("/api/environment",self.auto)[0].startswith("200"))
-   self.assertEqual(call("/api/environment",who="other")[1]["mode"],"off")
+   self.assertEqual(call("/api/environment",who="other")[1]["mode"],"auto")
+   with chat.store.transaction(write=False) as db:
+    self.assertEqual(db.execute("SELECT COUNT(*) FROM rebuild_environment_preferences").fetchone()[0],0)
    self.assertTrue(e.available(call("/api/state/live")[1]))
    sid=chat.create("friend");tid=uuid.uuid4().hex
    result=call("/api/send",{"session":sid,"id":tid,"provider":"DeepSeek","text":"晚安"})
@@ -100,13 +101,20 @@ class RealEnvironmentTests(unittest.TestCase):
     self.assertTrue(status.startswith("200"))
     self.assertNotIn('id="environment-open"',html)
     self.assertNotIn('id="environment-dialog"',html)
-    self.assertNotIn('data-environment-auto="true"',html)
+    self.assertIn('data-environment-auto="true"',html)
+    self.assertIn('id="environment-privacy-notice"',html)
+    self.assertIn('href="/account"',html)
     self.assertIn('id="environment-privacy"',get("/account","friend",admin)[1])
    chat.environment_preferences("friend",self.auto)
    self.assertIn('data-environment-auto="true"',get("/","friend")[1])
-   self.assertNotIn('data-environment-auto="true"',get("/","other")[1])
+   self.assertIn('data-environment-auto="true"',get("/","other")[1])
    chat.environment_preferences("friend",{"mode":"off","city":"","country":""})
    self.assertNotIn('data-environment-auto="true"',get("/","friend")[1])
+   self.assertNotIn('id="environment-privacy-notice"',get("/","friend")[1])
+   self.assertIn('data-environment-auto="true"',get("/","other")[1])
+   with patch.dict(os.environ,{"SYNORA_TRUST_CF_CITY":"0"}):
+    self.assertNotIn('data-environment-auto="true"',get("/","other")[1])
+    self.assertNotIn('id="environment-privacy-notice"',get("/","other")[1])
  def test_local_forecast_and_explicit_city_precedence(self):
   today=datetime.fromtimestamp(self.now,ZoneInfo("Asia/Shanghai")).date()
   def response(kind,params):
