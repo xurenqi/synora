@@ -157,21 +157,26 @@ def capture(db,store,owner,session,turn,event,provider,blocked):
 def l1_id(body):
     return hashlib.sha256(re.sub(r"\s+","",body).casefold().encode()).hexdigest()[:32]
 
-def history_pair(db,owner,row):
+def history_pair(db,owner,row,*,pending_only=False,include_notes=True):
     user=isolate(row["prompt"])[0]
     answer=isolate(row["answer"])[0]
     tasks=db.execute("""SELECT id,op,layer,target,body FROM rebuild_ace_memory_tasks
-        WHERE owner=? AND turn=? AND reason NOT IN ('input_isolated','delete_disabled') ORDER BY ordinal""",(owner,row["id"])).fetchall()
-    # Do not include mutable state in history: same message bytes until cut.
+        WHERE owner=? AND turn=? AND state!='rejected' AND (?=0 OR state='pending') ORDER BY ordinal""",
+        (owner,row["id"],int(pending_only))).fetchall() if include_notes else []
+    # A pending note carries only its operation, content and usable record handle.
+    # Settled notes on a revisited joint-context turn are not duplicated.
     if tasks:
         answer+="\n【已提交认知任务，仅供回顾】\n"+"\n".join(
-            "任务 "+r["id"]+" · "+{"ADD":"新增","REPLACE":"替换","DELETE":"删除"}[r["op"]]+" · "+r["layer"]+
+            {"ADD":"新增","REPLACE":"替换","DELETE":"删除"}[r["op"]]+" · "+r["layer"]+
             (" · 目标 "+r["target"] if r["target"] else " · 记录ID "+(l1_id(r["body"]) if r["layer"]=="L1" else r["id"]))+" · "+r["body"] for r in tasks)
     return user,answer
 
 def records(db,owner):
     return [dict(r) for r in db.execute("""SELECT m.* FROM rebuild_ace_memory_records m
-        WHERE m.owner=? AND m.revision=(SELECT max(x.revision) FROM rebuild_ace_memory_records x
+        JOIN rebuild_turns t ON t.id=m.source_turn JOIN rebuild_sessions s ON s.id=t.session
+        LEFT JOIN rebuild_session_options o ON o.session=s.id
+        WHERE m.owner=? AND s.owner=m.owner AND o.deleted_at IS NULL AND t.state='done'
+        AND m.revision=(SELECT max(x.revision) FROM rebuild_ace_memory_records x
         WHERE x.owner=m.owner AND x.layer=m.layer AND x.id=m.id) AND m.active=1
         ORDER BY m.layer,m.id""",(owner,))]
 
@@ -334,6 +339,9 @@ def ledger(db,owner):
     return {"records":records,"tasks":tasks,"delete_enabled":ALLOW_DELETE}
 
 def view(db,owner):
-    out=ledger(db,owner)
-    # Keep the legacy API contract; the richer all-layer projection is separate.
-    return {"records":records(db,owner),"tasks":out["tasks"],"delete_enabled":ALLOW_DELETE,"ledger":out["records"]}
+    # Keep the legacy ACO list lightweight; the detailed ledger has its own API.
+    tasks=[dict(r) for r in db.execute("""SELECT q.id,q.turn,q.op,q.layer,q.target,q.body,q.state,q.reason
+        FROM rebuild_ace_memory_tasks q JOIN rebuild_sessions s ON s.id=q.session
+        LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE q.owner=? AND s.owner=? AND o.deleted_at IS NULL
+        ORDER BY q.event DESC,q.ordinal LIMIT 100""",(owner,owner))]
+    return {"records":records(db,owner),"tasks":tasks,"delete_enabled":ALLOW_DELETE}
