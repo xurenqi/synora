@@ -300,7 +300,7 @@ class Runtime:
                    and trigger["topic"] == "rebuild.chat.requested"
                    and trigger["payload"].get("reasoning_display") is True
                    and not trigger["payload"].get("memory_task_input_isolated"))
-        turn = trigger["payload"].get("turn")
+        turn = trigger["payload"].get("turn") if display else None
         try:
             once=getattr(provider,"complete_once",None)
             if display and getattr(provider,"supports_live_reasoning",False):
