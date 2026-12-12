@@ -71,20 +71,28 @@ class ModelConfig:
         if not isinstance(model,str) or not model.strip() or len(model)>128:
             raise ValueError("invalid model")
         thinking=row.get("thinking","disabled")
+        native_mode=row.get("native_mode","independent")
         if name=="DeepSeek":
             dialogue_sampling(name,thinking)
+            if native_mode not in ("independent","native"):
+                raise ValueError("invalid DeepSeek invocation mode")
             if row.get("use_default") is True:
                 original=self.defaults.get(name)
                 if original is None or original.model!=model or not isinstance(original,CompatibleProvider):
                     raise ValueError("default model unavailable")
                 provider=copy.copy(original)
                 provider.thinking=thinking
+                provider.native_mode=native_mode
+                if native_mode=="native" and (not provider.supports_live_reasoning or provider.endpoint!="https://api.deepseek.com/chat/completions"):
+                    raise ValueError("native mode requires the official DeepSeek adapter")
                 provider.max_tokens=4096 if thinking=="enabled" else original.max_tokens
                 return provider
         if not isinstance(key,str) or not 1<=len(key)<=8192 or any(c.isspace() or ord(c)<33 or ord(c)>126 for c in key):
             raise ValueError("invalid key")
         endpoint="https://api.deepseek.com/chat/completions" if name=="DeepSeek" else self.qwen_endpoint(row.get("endpoint",""))
-        return KeyProvider(name,endpoint,model.strip(),key,thinking)
+        provider=KeyProvider(name,endpoint,model.strip(),key,thinking)
+        if name=="DeepSeek":provider.native_mode=native_mode
+        return provider
 
     def providers(self):
         with self.lock:
@@ -102,7 +110,8 @@ class ModelConfig:
             return {name:{"enabled":name in active,"configured":name in active,
                 "model":active[name].model if name in active else "",
                 "endpoint":active[name].endpoint if name=="Qwen" and name in active else "",
-                **({"thinking":getattr(active.get(name),"thinking",None) or "disabled"} if name=="DeepSeek" else {})} for name in self.NAMES}
+                **({"thinking":getattr(active.get(name),"thinking",None) or "disabled",
+                    "native_mode":getattr(active.get(name),"native_mode","independent")} if name=="DeepSeek" else {})} for name in self.NAMES}
 
     def update(self,body,chat):
         if not isinstance(body,dict) or body.get("provider") not in self.NAMES or type(body.get("enabled")) is not bool:
@@ -122,6 +131,7 @@ class ModelConfig:
                     new["endpoint"]=body.get("endpoint")
                 else:
                     new["thinking"]=body.get("thinking",old.get("thinking","disabled"))
+                    new["native_mode"]=body.get("native_mode",old.get("native_mode","independent"))
                     if not key and (not old or old.get("use_default") is True):
                         original=self.defaults.get(name)
                         if original is not None and original.model==new["model"]:
