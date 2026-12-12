@@ -50,8 +50,8 @@ const rows=[
     renderLiveReasoning(node,{state:'pending',live_reasoning:{slot:'rebuild-chat',text:'synthetic first',status:'pending'}});
    });
    const live=page.locator('#live-test .reasoning-fold');
-   assert.equal(await live.evaluate(e=>e.open),false);
-   await live.locator('summary').click();
+   assert.equal(await live.evaluate(e=>e.open),true);
+   assert.equal(await live.locator('div').isVisible(),true);
    await page.evaluate(()=>renderLiveReasoning(document.querySelector('#live-test'),{state:'pending',live_reasoning:{slot:'rebuild-chat',text:'synthetic first second',status:'pending'}}));
    assert.equal(await live.locator('div').textContent(),'synthetic first second');
    assert.equal(await live.evaluate(e=>e.open),true);
