@@ -35,7 +35,7 @@ CASES=[
 ([["我和岚音合作做播客片头。","岚音负责配乐，我负责剪辑。","片头音频最后存成 FLAC。"],["清野帮我整理会议录音。","清野只做文字转录。","音频原始文件是 WAV。"]],[("播客片头的最终音频格式是什么？",0,2),("清野负责录音的哪项工作？",1,1),("岚音把会议录音转录成了什么文件？",-1,-1)]),
 ([["Mira helped me restore an old radio.","The first repair failed because the connector was loose.","We finally replaced the socket."],["Nolan repaired a desk fan.","He replaced a cracked cable.","The spare cable is in a silver box."]],[("What did we finally replace in the radio Mira helped with?",0,2),("Where is Nolan's spare cable?",1,2),("Where is the spare socket Nolan bought for the radio?",-1,-1)]),
 ]
-def main(cases=CASES,output='dllm-native-result.json',contrast=False):
+def main(cases=CASES,output='dllm-native-result.json',contrast=False,bias_probe=False,group_limit=None):
  os.environ["SYNORA_MA_TOKENIZER"]="lexical";os.environ["SYNORA_MA_M2_MODE"]="review"
  root=Path(os.environ["RUNNER_TEMP"])/"dllm";manifest=download(root)
  tok=AutoTokenizer.from_pretrained(root,trust_remote_code=False,local_files_only=True)
@@ -73,11 +73,48 @@ def main(cases=CASES,output='dllm-native-result.json',contrast=False):
   logits-=logits.max(axis=-1,keepdims=True);logits-=np.log(np.exp(logits).sum(axis=-1,keepdims=True))
   val=float(logits[np.arange(len(target)),target].mean());assert math.isfinite(val)
   return val
+ def masked_ids(prefix_ids,ids,positions,attention=None):
+  pre=list(prefix_ids);seq=list(ids);target=[seq[i] for i in positions]
+  for i in positions:seq[i]=mask
+  x=np.asarray([pre+seq],dtype=np.int64);assert x.shape[1]<=256
+  att=np.ones_like(x) if attention is None else np.asarray([list(attention)+[1]*len(seq)],dtype=np.int64)
+  logits=sess.run(["logits"],{"input_ids":x,"attention_mask":att})[0][0,[len(pre)+i for i in positions],:].astype(np.float64)
+  logits-=logits.max(axis=-1,keepdims=True);logits-=np.log(np.exp(logits).sum(axis=-1,keepdims=True))
+  value=float(logits[np.arange(len(target)),target].mean());assert math.isfinite(value)
+  return value
+ def controlled(qids,qpos,path):
+  import random
+  heading="历史：\n";prefix=heading+path+"\n问题："
+  z=tok(prefix,add_special_tokens=False,return_offsets_mapping=True)
+  ids=z["input_ids"];start=len(heading);end=start+len(path)
+  indices=[i for i,(a,b) in enumerate(z["offset_mapping"]) if a>=start and b<=end and b>a]
+  assert len(indices)>=2 and qpos
+  removed=ids.copy();attention=[1]*len(ids)
+  for i in indices:removed[i]=mask;attention[i]=0
+  actual=masked_ids(ids,qids,qpos);bare=masked("问题：",tuple(qids),tuple(qpos))
+  noisy=masked_ids(removed,qids,qpos)
+  hidden=masked_ids(removed,qids,qpos,attention)
+  shuffled=[]
+  for seed in (17,53,101):
+   words=[ids[i] for i in indices];random.Random(seed).shuffle(words);alt=ids.copy()
+   for i,w in zip(indices,words):alt[i]=w
+   shuffled.append(masked_ids(alt,qids,qpos))
+  neutral=[]
+  for sym in ("。","的"):
+   v=enc(sym);assert len(v)==1
+   alt=ids.copy()
+   for i in indices:alt[i]=v[0]
+   neutral.append(masked_ids(alt,qids,qpos))
+  return dict(position=len(ids),masked_tokens=len(qpos),body_tokens=len(indices),
+     absolute=actual,bare=bare,original=actual-bare,
+     mask_gain=actual-noisy,hidden_gain=actual-hidden,shuffle_gain=actual-st.mean(shuffled),
+     filler_gain=actual-st.mean(neutral),controls=[noisy-bare,hidden-bare,st.mean(shuffled)-bare,st.mean(neutral)-bare])
  def diff(prefix,base,ids,pos):
   if not pos:return None
   return masked(prefix,tuple(ids),tuple(pos))-masked(base,tuple(ids),tuple(pos))
  records=[]
  for i,(episodes,queries) in enumerate(cases):
+  if group_limit is not None and i>=group_limit:break
   rows=[];targets={}
   for k in (i,(i+1)%len(cases),(i+5)%len(cases),(i+9)%len(cases)):
    for ei,ep in enumerate(cases[k][0]):
@@ -117,6 +154,9 @@ def main(cases=CASES,output='dllm-native-result.json',contrast=False):
     both=(reverse+forward)/2 if reverse is not None and forward is not None else None
     bges=float(bge.encode([path])[0]@qv)
     extra_scores={}
+    if bias_probe:
+     extra_scores=controlled(qids,qpos,path)
+     assert abs(extra_scores['original']-reverse)<1e-6
     if contrast:
      # Actual information contributed by the endpoint, rather than the
      # accumulated topical familiarity of the whole historical prefix.
@@ -180,6 +220,16 @@ def main(cases=CASES,output='dllm-native-result.json',contrast=False):
     negative_extras=sum(c["extra"] and keep(c) for r in negatives for c in r["rows"]),
     all_extras=sum(c["extra"] and keep(c) for r in records for c in r["rows"])))
  summary=dict(queries=len(records),positives=len(positives),negatives=len(negatives),base_recall=sum(any(c["target"] and not c["extra"] for c in r["rows"]) for r in positives),m2_recall=len(hits),base_top1=sum(bool(r["rows"]) and r["rows"][0]["target"] for r in positives),extra_total=sum(c["extra"] for r in records for c in r["rows"]),negative_extra=sum(c["extra"] for r in negatives for c in r["rows"]),missing_score=sum(c["both"] is None for r in records for c in r["rows"]),methods=methods,thresholds=thresholds,mean_score_ms=st.mean(c["ms"] for r in records for c in r["rows"]),peak_rss_mib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024)
+ if bias_probe:
+  all_rows=[c for r in records for c in r["rows"]]
+  summary["controls"]={}
+  for k in ("reverse","original","mask_gain","hidden_gain","shuffle_gain","filler_gain"):
+   vals=[c[k] for c in all_rows]
+   pairs=[(t,c) for r in hits for t in r["rows"] if t["target"] for c in r["rows"] if not c["target"]]
+   summary["controls"][k]=dict(median=st.median(vals),pairs=len(pairs),wins=sum(t[k]>c[k] for t,c in pairs))
+  summary["control_shift_medians"]=[st.median(c["controls"][i] for c in all_rows) for i in range(4)]
+  summary["prefix_token_range"]=[min(c["position"] for c in all_rows),max(c["position"] for c in all_rows)]
+  print("BIAS_METRICS",json.dumps(summary["controls"],ensure_ascii=False),json.dumps(summary["control_shift_medians"]),flush=True)
  Path(output).write_text(json.dumps(dict(summary=summary,records=records,manifest=manifest,model_hash=sha(patched)),ensure_ascii=False,indent=2))
  print("NATIVE_METRICS",json.dumps(summary,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()

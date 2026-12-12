@@ -45,9 +45,11 @@ jobs:
           with open(os.environ['GITHUB_ENV'],'a') as f:f.write('SYNORA_MA_MODEL_CACHE='+root+'\n')
           PY
       - run: python -c 'from rebuild.ma_runtime.lexical_adapter import prior; prior()'
-      - run: python -m experiments.ma.dllm_constraint.native_contrast
+      - run: python -m experiments.ma.dllm_constraint.bias_probe
       - uses: actions/upload-artifact@v4
         with:
-          name: dllm-contrast-result
-          path: dllm-contrast-result.json
+          name: dllm-bias-result
+          path: |
+            dllm-bias-old.json
+            dllm-bias-new.json
           if-no-files-found: error
