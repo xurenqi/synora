@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from zoneinfo import ZoneInfo
 from urllib.request import Request
 from .calls import normalize_usage, reasoning_usage
-from .runtime import Reply, NoRedirect, build_opener
+from .runtime import Reply, NoRedirect, build_opener, _REASONING_CHARS
 
 TOOLS=[{"type":"function","function":{"name":"current_time",
     "description":"读取真实服务器时间。按 IANA 时区返回当地时间，默认 Asia/Shanghai。",
@@ -56,7 +56,7 @@ def _round(provider,messages,on_reasoning,deadline):
                     headers={"Authorization":"Bearer "+provider._stream_key(),
                              "Content-Type":"application/json","Accept":"text/event-stream"},method="POST")
     reasoning,text=[],[]
-    calls={};usage={};finish=None;done=False;total=0;last=0.0
+    calls={};usage={};finish=None;done=False;total=0;preview=""
     remaining=deadline-time.monotonic()
     if remaining<=0:raise TimeoutError("native request budget exhausted")
     with build_opener(NoRedirect()).open(request,timeout=min(provider.timeout,remaining,35)) as response:
@@ -79,9 +79,11 @@ def _round(provider,messages,on_reasoning,deadline):
             fragment=delta.get("reasoning_content")
             if isinstance(fragment,str):
                 reasoning.append(fragment)
-                now=time.monotonic()
-                if now-last>=0.25:
-                    on_reasoning("".join(reasoning));last=now
+                if len(preview)<=_REASONING_CHARS:
+                    updated=(preview+fragment)[:_REASONING_CHARS+1]
+                    if updated!=preview:
+                        preview=updated
+                        on_reasoning(preview)
             fragment=delta.get("content")
             if isinstance(fragment,str):text.append(fragment)
             for item in delta.get("tool_calls") or []:
@@ -101,7 +103,7 @@ def _round(provider,messages,on_reasoning,deadline):
     if not done or finish not in ("stop","length","tool_calls"):
         raise ValueError("native stream incomplete")
     raw="".join(reasoning)
-    on_reasoning(raw)
+    on_reasoning(raw[:_REASONING_CHARS+1])
     ordered=[calls[i] for i in sorted(calls)]
     if bool(ordered)!=(finish=="tool_calls"):raise ValueError("native finish mismatch")
     return "".join(text),raw,ordered,usage
@@ -126,7 +128,7 @@ def run_native(provider,messages,on_reasoning):
     deadline=time.monotonic()+min(90,provider.timeout)
     for index in range(MAX_REQUESTS):
         def update(value):
-            on_reasoning("\n\n".join([*display,value]))
+            on_reasoning("\n\n".join([*display,value])[:_REASONING_CHARS+1])
         text,raw,calls,stats=_round(provider,messages,update,deadline)
         usage.append(stats);display.append(raw)
         if not calls:
