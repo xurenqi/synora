@@ -311,7 +311,11 @@ class Chat:
                     self._recover_pending(db,owner,session)
             # Network only outside a SQLite transaction, never for direct tools.
             observed=self.live_state(owner,environment_headers) if self.independent_environment and isinstance(prompt,str) and not ace.recognize_command(prompt) else None
-            result=self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session,guest=guest,observed_environment=observed)
+            # Retain only validated city-level headers in the request closure.
+            weather_headers={k:environment_headers[k] for k in
+                ("HTTP_X_SYNORA_ENV_AUTO","HTTP_X_SYNORA_COUNTRY","HTTP_X_SYNORA_CITY")
+                if environment_headers and k in environment_headers}
+            result=self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session,guest=guest,observed_environment=observed,weather_headers=weather_headers)
         finally:
             lock.release()
         if result.get("state")=="done":
@@ -454,7 +458,7 @@ class Chat:
             # A cognitive error must not invalidate a committed chat reply.
             logging.getLogger(__name__).warning("automatic feedback skipped: %s",type(exc).__name__)
 
-    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False, observed_environment=None):
+    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False, observed_environment=None, weather_headers=None):
         from .web_lookup import TOOL as WEB_TOOL
         from .direct_web import NAMES as DIRECT_WEB_TOOLS
         if type(web_allowed) is not bool:
@@ -713,6 +717,12 @@ class Chat:
         try:
             if self.independent_environment:
                 extras={k:v for k,v in self.cognitive_tools.items() if k not in ({WEB_TOOL}|DIRECT_WEB_TOOLS) or web_allowed}
+                if WEB_TOOL in extras:
+                    def local_weather_location():
+                        with self.store.transaction(write=False) as db:
+                            pref=environment.preferences(db,owner)
+                        return environment.location(pref,weather_headers)
+                    extras[WEB_TOOL]=environment.scoped_weather_tool(extras[WEB_TOOL],local_weather_location)
                 tools=cognition.available_tools(self.store,owner,extras)
                 # Explicit per-turn consent permits, but does not compel, a search.
                 answer,had_demand=asyncio.run(cognition.dispatch(runtime,owner,event,provider,messages,model_prompt,tools,dispatch,selector=selector,prompts=prompts,known_context={"history_scope":history_scope,"reference_notes":evidence["layer_view"]["layers"]["L2"]["body"][:2000],"long_term":durable,"selected":cp.recognition_view(selected),"recall":cp.recognition_view(remembered),**({"ma_candidates":ma_previews} if ma_trial else {})},ma_trial=ma_trial,ma_lookup=ma_lookup))
