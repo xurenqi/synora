@@ -1,6 +1,6 @@
 """Optional real outdoor weather context, never a physical sensor.
 
-Only explicit per-account consent and city-level preferences persist.
+Only per-account preferences and explicitly supplied manual cities persist.
 Automatic city, coordinates and weather cache are not linked to accounts.
 No GPS, raw visitor IP, account or dialogue is sent to Open-Meteo.
 """
@@ -32,7 +32,7 @@ def init(db):
 
 def preferences(db,owner):
     row=db.execute("SELECT mode,city,country FROM rebuild_environment_preferences WHERE owner=?",(owner,)).fetchone()
-    return dict(row) if row else {"mode":"off","city":"","country":""}
+    return dict(row) if row else {"mode":"auto","city":"","country":""}
 
 def city_name(value):
     if not isinstance(value,str) or not 1<=len(value.strip())<=60:return None
@@ -176,7 +176,7 @@ def read_weather(coords,now):
         "气象数据时间(UTC)":datetime.fromtimestamp(ts,timezone.utc).isoformat()}
 
 def local_forecast(loc,now):
-    """On-demand weather for an authorised transient city; no raw IP or account."""
+    """On-demand weather for a transient city allowed by account preferences."""
     unavailable={"source":"weather","status":"no_results","results":[]}
     if not loc:return unavailable
     city,country=loc
@@ -212,7 +212,7 @@ def local_forecast(loc,now):
         "retrieved_at":datetime.fromtimestamp(now,timezone.utc).isoformat(),
         "evidence_kind":"approximate_network_city_forecast",
         "results":[{"title":"粗略地区天气预报（Open-Meteo）","url":"https://open-meteo.com/",
-            "excerpt":"按已授权的城市级环境查询，可能与真实所在地不同。"+" ".join(forecast["days"])}]}
+            "excerpt":"按账号环境偏好查询粗略城市，可能与真实所在地不同。"+" ".join(forecast["days"])}]}
 
 
 def scoped_weather_tool(tool,location_provider):
