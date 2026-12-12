@@ -75,7 +75,7 @@ const rows=[
    assert.equal(await newest.evaluate(e=>e.open),false);
    // Collapsing an older response must not jump to the newest reply.
    await page.evaluate(()=>{const box=document.querySelector('.reasoning-fold');box.open=true;box.querySelector('summary').scrollIntoView({block:'start'});});
-   await fold.locator('summary').click();
+   await fold.first().locator('summary').click();
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    assert(await page.evaluate(()=>{const m=document.getElementById('messages');return m.scrollHeight-m.clientHeight-m.scrollTop>100;}));
    assert.deepEqual(errors,[]);
