@@ -1,7 +1,7 @@
 name: DeepSeek reasoning fold
 on:
   push:
-    branches: [feature/deepseek-reasoning-fold-20261213, feature/deepseek-live-reasoning-20261213, feature/deepseek-native-mode-20261213, feature/chat-thinking-selector-20261213]
+    branches: [feature/deepseek-reasoning-fold-20261213, feature/deepseek-live-reasoning-20261213, feature/deepseek-native-mode-20261213, feature/chat-thinking-selector-20261213, feature/chat-direct-stream-20261213]
 permissions:
   contents: read
 jobs:
@@ -16,7 +16,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install -r rebuild/requirements.txt numpy==1.26.4
-      - run: python -m unittest rebuild.test_chat_thinking rebuild.test_native_tools rebuild.test_live_reasoning rebuild.test_dialogue_types rebuild.test_model_config rebuild.test_ace_dispatch rebuild.test_ace_memory_tasks rebuild.test_admin_boundary rebuild.test_local_accounts -v
+      - run: python -m unittest rebuild.test_send_stream rebuild.test_chat_thinking rebuild.test_native_tools rebuild.test_live_reasoning rebuild.test_dialogue_types rebuild.test_model_config rebuild.test_ace_dispatch rebuild.test_ace_memory_tasks rebuild.test_admin_boundary rebuild.test_local_accounts -v
       - run: node --test rebuild/test_followup_queue.cjs
       - run: npm install --no-save --ignore-scripts --prefix experiments/ma/star_map playwright@1.56.1
       - run: node experiments/ma/star_map/reasoning_fold_browser.test.cjs
