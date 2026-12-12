@@ -38,7 +38,7 @@ const rows=[
     return route.fulfill({json:{},status:404});
    });
    await page.goto('http://chat.test/');
-   await page.getByRole('button',{name:'Test',exact:true}).waitFor({state:'attached'});
+   await page.locator('.session-title[title="Test"]').waitFor({state:'attached'});
    await page.evaluate(id=>selectSession(id),sid);
    assert.equal(await page.locator('#provider').inputValue(),'enabled');
    assert.deepEqual(await page.locator('#provider option').allTextContents(),['思考开启','思考关闭']);
