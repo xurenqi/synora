@@ -62,6 +62,22 @@ const rows=[
    assert.equal(await live.locator('div').textContent(),'synthetic revision');
    await page.evaluate(()=>renderLiveReasoning(document.querySelector('#live-test'),{state:'uncertain'}));
    assert.equal(await live.count(),0);
+   // A long latest reply must return to the bottom after a manual collapse.
+   await page.evaluate(()=>{
+    const node=bubble('DeepSeek','Long reply line\n'.repeat(180),'ai',{role:'ai',reasoning:'Long thinking line\n'.repeat(100)});
+    node.id='collapse-test';
+    const box=node.querySelector('.reasoning-fold');box.open=true;
+    box.querySelector('summary').scrollIntoView({block:'start'});
+   });
+   const newest=page.locator('#collapse-test .reasoning-fold');
+   await newest.locator('summary').click();
+   await page.waitForFunction(()=>{const m=document.getElementById('messages');return m.scrollHeight-m.clientHeight-m.scrollTop<5;});
+   assert.equal(await newest.evaluate(e=>e.open),false);
+   // Collapsing an older response must not jump to the newest reply.
+   await page.evaluate(()=>{const box=document.querySelector('.reasoning-fold');box.open=true;box.querySelector('summary').scrollIntoView({block:'start'});});
+   await fold.locator('summary').click();
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+   assert(await page.evaluate(()=>{const m=document.getElementById('messages');return m.scrollHeight-m.clientHeight-m.scrollTop>100;}));
    assert.deepEqual(errors,[]);
    console.log('REASONING_FOLD_BROWSER_PASS',name);
    await context.close();
