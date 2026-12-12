@@ -1442,7 +1442,16 @@ async function openNoteSource(source){
   if(!sessions.some(s=>s.id===source.session))throw Error('原会话已不可用');
   $('cognition-dialog').close();await selectSession(source.session);
   const node=[...$('messages').querySelectorAll('.bubble')].find(e=>e.dataset.turn===source.turn);
-  if(!node)throw Error('原消息已不可用');
+  if(!node){
+   // Chat history is intentionally capped at 100 turns. Older source
+   // references still resolve by exact ID without loading the whole archive.
+   const original=await api('/api/cognition/ds-source/'+source.turn);
+   const host=$('cognition-body');host.replaceChildren();
+   cognitionCard(host,'原始对话 · '+cognitionTime(original.created),'此消息早于当前聊天窗口，以下为保存的原文。');
+   cognitionCard(host,'用户原文',original.prompt);cognitionCard(host,original.provider+' 原始回答',original.answer||'');
+   host.append(smallButton('返回自主笔记',()=>{cognitionTab='dsnotes';renderCognition();}));
+   $('cognition-dialog').showModal();return;
+  }
   node.scrollIntoView({block:'center',behavior:'smooth'});node.animate([{outline:'3px solid #e8a33a',backgroundColor:'rgba(232,163,58,.17)'},{outline:'0 solid transparent',backgroundColor:'transparent'}],{duration:2500});
  }catch(e){status(e.message);}
 }
