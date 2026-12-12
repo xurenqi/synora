@@ -796,7 +796,7 @@ function reasoningFold(node,text,label='思考过程',slot=''){
  let box=node.querySelector('.reasoning-fold');
  if(!box){box=document.createElement('details');box.className='reasoning-fold';
   const title=document.createElement('summary'),body=document.createElement('div');body.tabIndex=0;
-  box.append(title,body);node.insertBefore(box,node.querySelector('.message-body'));}
+  box.append(title,body);node.insertBefore(box,node.querySelector('.message-body'));box.open=true;}
  const body=box.querySelector('div'),title=box.querySelector('summary');
  const follow=body.scrollHeight-body.scrollTop-body.clientHeight<24;
  const changed=box.dataset.slot!==slot;box.dataset.slot=slot;
