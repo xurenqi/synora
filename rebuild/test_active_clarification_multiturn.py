@@ -31,6 +31,8 @@ class Scripted:
 class MultiTurn(unittest.TestCase):
     @unittest.skipUnless(os.getenv("SYNORA_MA_MODEL_CACHE"),"requires native BGE")
     def test_native_dialogue_loop(self):
+        from rebuild.ma_runtime.lexical_adapter import prior
+        prior()  # Fail before testing if the production lexical dependencies are absent.
         report=[]
         for i,(left,right,initial,short,expanded,lkey,rkey,answer) in enumerate(CASES):
             with self.subTest(case=i),tempfile.TemporaryDirectory() as root:
@@ -76,6 +78,9 @@ class MultiTurn(unittest.TestCase):
                 d0=len(ds.requests);q0=len(q.requests)
                 first=chat.send(owner,sid,t0,ds.name,initial)
                 self.assertEqual(first["state"],"done")
+                with chat.store.transaction(write=False) as db:
+                    observed=[json.loads(r[0]) for r in db.execute("SELECT payload FROM events WHERE actor=? AND topic='rebuild.ma.shadow'",(owner,))]
+                self.assertTrue(any(x.get("turn")==t0 for x in observed),"native MA observer did not complete")
                 self.assertEqual((len(ds.requests)-d0,len(q.requests)-q0),(1,1))
                 # Same-scope raw-fragment baseline; independent native retrieval,
                 # no new chat turn, no user data or API calls.
@@ -104,6 +109,10 @@ class MultiTurn(unittest.TestCase):
                 d0=len(ds.requests);q0=len(q.requests)
                 second=chat.send(owner,sid,t1,ds.name,short)
                 self.assertEqual(second["state"],"done")
+                with chat.store.transaction(write=False) as db:
+                    observed=[json.loads(r[0]) for r in db.execute("SELECT payload FROM events WHERE actor=? AND topic='rebuild.ma.shadow'",(owner,))]
+                self.assertTrue(any(x.get("turn")==t1 for x in observed),"native MA observer did not complete")
+                self.assertTrue("ma_secondary_recall" in body(ds.requests[-1]),"secondary recall failed to execute")
                 self.assertEqual((len(ds.requests)-d0,len(q.requests)-q0),(1,1))
                 self.assertEqual(second["answer"],left if info["expanded_hit"] else "目前还不能确认。")
                 with chat.store.transaction(write=False) as db:
