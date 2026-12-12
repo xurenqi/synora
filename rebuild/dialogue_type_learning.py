@@ -37,6 +37,7 @@ def capture(db,owner,request,event):
     tags=dt.read(db,owner,[request])
     offers=[]
     projected={}
+    qwen_selected={}
     if ma_learning.exists(db):
         for e in db.execute("""SELECT topic,payload FROM events WHERE actor=?
             AND topic IN ('rebuild.ma.selection','rebuild.ma.direct_projection')
@@ -45,12 +46,15 @@ def capture(db,owner,request,event):
             if e["topic"]=="rebuild.ma.direct_projection" or p.get("status")=="projected":
                 if isinstance(p.get("ref"),str) and isinstance(p.get("digest"),str):
                     projected[p["ref"]]=p["digest"]
+                    if e["topic"]=="rebuild.ma.selection" and p.get("selector")=="qwen":
+                        qwen_selected[p["ref"]]=p["digest"]
         for row in db.execute("""SELECT * FROM rebuild_ma_offer WHERE owner=? AND request=?
                 ORDER BY rowid LIMIT 5""",(owner,request)):
             if ma_learning.valid(db,owner,row):
                 offers.append({"ref":row["ref"],"source_turn":row["source_turn"],"role":row["role"],
                     "source_digest":row["source_digest"],"cue_digest":row["cue_digest"],
-                    "projected":projected.get(row["ref"])==row["source_digest"]})
+                    "projected":projected.get(row["ref"])==row["source_digest"],
+                    "qwen_selected":qwen_selected.get(row["ref"])==row["source_digest"]})
     state=("untagged" if request+":user" not in tags else "no_candidate" if not offers
            else "projected" if any(o["projected"] for o in offers) else "offered")
     db.execute("INSERT OR IGNORE INTO rebuild_dialogue_type_feedback VALUES(?,?,?,?,?,?)",
@@ -165,7 +169,9 @@ def prepare(db,owner,query,rows,request,*,before,policy_mode):
             stypes=tags.get(o["ref"],[])
             if not stypes or not ma_learning.valid(db,owner,{"request":turn,**o}):continue
             seen.add(key)
-            samples.append((qtypes,stypes,reward(db,owner,turn,o),o["projected"]))
+            # Direct MA projection is not independent evidence of relevance.
+            # Old receipts lacking a selector marker are neutral.
+            samples.append((qtypes,stypes,reward(db,owner,turn,o),o.get("qwen_selected") is True))
     matrix=accumulate(samples)
     report.update(observations=len(samples),learned_pairs=len(matrix),
         bonuses={r["id"]:bonus(dist,tags.get(r["id"],[]),matrix) for r in rows})
