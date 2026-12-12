@@ -1,4 +1,6 @@
-import io,json,os,tempfile,time,unittest,uuid
+import asyncio,io,json,os,tempfile,time,unittest,uuid
+from datetime import datetime,timedelta
+from zoneinfo import ZoneInfo
 from unittest.mock import patch
 from rebuild import environment as e,auto_feedback,recall
 from rebuild.chat import Chat,make_app
@@ -77,6 +79,32 @@ class RealEnvironmentTests(unittest.TestCase):
    self.assertIsNone(chat.environment_context.at("friend",event))
    self.assertFalse(e.available(call("/api/state/live")[1]))
    self.assertTrue(call("/api/state",{"blocks":[],"revision":0})[0].startswith("403"))
+ def test_local_forecast_and_explicit_city_precedence(self):
+  today=datetime.fromtimestamp(self.now,ZoneInfo("Asia/Shanghai")).date()
+  def response(kind,params):
+   if kind=="geo":return self.response(kind,params)
+   self.assertEqual((params["latitude"],params["longitude"]),(23.1,113.1))
+   self.assertEqual(params["forecast_days"],3)
+   return {"timezone":"Asia/Shanghai","daily":{"time":[(today+timedelta(days=i)).isoformat() for i in range(3)],
+       "weather_code":[0,61,3],"temperature_2m_min":[10,11,12],
+       "temperature_2m_max":[19,18,17],"precipitation_probability_max":[0,80,10]}}
+  forwarded=[]
+  async def original(args):
+   forwarded.append(args);return {"source":"weather","status":"selected"}
+  with patch.object(e,"fetch",side_effect=response) as f,patch.object(e.time,"time",return_value=self.now):
+   for loc in [None,e.location({"mode":"off"},self.cn,trust=True),e.location(self.auto,{**self.cn,"HTTP_X_SYNORA_COUNTRY":"JP"},trust=True),e.location(self.auto,self.cn,trust=False)]:
+    _,tool=e.scoped_weather_tool(("weather",original),lambda:loc)
+    self.assertEqual(asyncio.run(tool({"source":"weather","query":"本地"}))["status"],"no_results")
+   f.assert_not_called()
+   _,tool=e.scoped_weather_tool(("weather",original),lambda:e.location(self.auto,self.cn,trust=True))
+   result=asyncio.run(tool({"source":"weather","query":"本地"}))
+   self.assertEqual(result["status"],"selected")
+   self.assertIn((today+timedelta(days=1)).isoformat(),result["results"][0]["excerpt"])
+   self.assertNotIn("Guangzhou",json.dumps(result))
+   self.assertEqual(f.call_count,2)
+   asyncio.run(tool({"source":"weather","query":"Tokyo,JP"}))
+   self.assertEqual(forwarded,[{"source":"weather","query":"Tokyo,JP"}])
+   self.assertEqual(f.call_count,2)
  def test_weather_change(self):
   a={"state_snapshot":[{"source":e.SOURCE,"properties":{"室外温度(℃)":10,"天气":"晴朗","时段":"白天"}}]}
   b={"state_snapshot":[{"source":e.SOURCE,"properties":{"室外温度(℃)":14,"天气":"晴朗","时段":"白天"}}]}
