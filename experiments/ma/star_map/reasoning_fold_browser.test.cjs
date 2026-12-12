@@ -45,6 +45,23 @@ const rows=[
    await fold.locator('summary').click();
    assert.equal(await fold.evaluate(e=>e.open),false);
    assert.equal(await page.evaluate(()=>visibleMessages.some(m=>m.body.includes('synthetic'))),false);
+   await page.evaluate(()=>{
+    const node=bubble('DeepSeek','生成中…','ai pending');node.id='live-test';
+    renderLiveReasoning(node,{state:'pending',live_reasoning:{slot:'rebuild-chat',text:'synthetic first',status:'pending'}});
+   });
+   const live=page.locator('#live-test .reasoning-fold');
+   assert.equal(await live.evaluate(e=>e.open),false);
+   await live.locator('summary').click();
+   await page.evaluate(()=>renderLiveReasoning(document.querySelector('#live-test'),{state:'pending',live_reasoning:{slot:'rebuild-chat',text:'synthetic first second',status:'pending'}}));
+   assert.equal(await live.locator('div').textContent(),'synthetic first second');
+   assert.equal(await live.evaluate(e=>e.open),true);
+   assert.equal(await page.locator('#live-test .message-body').textContent(),'生成中…');
+   await live.locator('summary').click();
+   await page.evaluate(()=>renderLiveReasoning(document.querySelector('#live-test'),{state:'pending',live_reasoning:{slot:'rebuild-chat-final',text:'synthetic revision',status:'pending'}}));
+   assert.equal(await live.evaluate(e=>e.open),false);
+   assert.equal(await live.locator('div').textContent(),'synthetic revision');
+   await page.evaluate(()=>renderLiveReasoning(document.querySelector('#live-test'),{state:'uncertain'}));
+   assert.equal(await live.count(),0);
    assert.deepEqual(errors,[]);
    console.log('REASONING_FOLD_BROWSER_PASS',name);
    await context.close();
