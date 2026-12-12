@@ -102,6 +102,14 @@ def discard_reasoning(store, events):
     except (OSError,sqlite3.Error):
         pass
 
+def _discard_reasoning_slot(store, event, turn, slot):
+    try:
+        with closing(_cache_connection(store)) as db, db:
+            db.execute("DELETE FROM reasoning WHERE event=? AND turn=? AND slot=?",(event,turn,slot))
+    except (OSError,sqlite3.Error):
+        pass
+
+
 class CompatibleProvider:
     """OpenAI-compatible endpoint configured by the operator, never by a model."""
     def __init__(self, name, endpoint, model, key_env, *, max_tokens=None, timeout=90, temperature=None, thinking=None):
@@ -122,6 +130,71 @@ class CompatibleProvider:
 
     async def complete(self, messages):
         return await asyncio.to_thread(self._complete, messages)
+
+    @property
+    def supports_live_reasoning(self):
+        return type(self) is CompatibleProvider
+
+    def _stream_key(self):
+        return os.environ[self.key_env]
+
+    async def complete_stream(self, messages, on_reasoning):
+        return await asyncio.to_thread(self._complete_stream, messages, on_reasoning)
+
+    def _complete_stream(self, messages, on_reasoning):
+        payload = {**self._payload(messages), "stream": True,
+                   "stream_options": {"include_usage": True}}
+        req = Request(self.endpoint, data=json.dumps(payload).encode(),
+                      headers={"Authorization": "Bearer " + self._stream_key(),
+                               "Content-Type": "application/json", "Accept": "text/event-stream"},
+                      method="POST")
+        text, reasoning, usage = [], "", {}
+        total, last, published = 0, 0.0, ""
+        finished, done = None, False
+        with build_opener(NoRedirect()).open(req, timeout=self.timeout) as response:
+            while True:
+                line = response.readline(1_000_001)
+                if not line:
+                    break
+                total += len(line)
+                if len(line) > 1_000_000 or total > 8_000_000:
+                    raise ValueError("provider stream too large")
+                line = line.strip()
+                if not line.startswith(b"data:"):
+                    continue
+                data = line[5:].strip()
+                if data == b"[DONE]":
+                    done = True
+                    break
+                chunk = json.loads(data)
+                if chunk.get("error"):
+                    raise ValueError("provider stream error")
+                if isinstance(chunk.get("usage"), dict):
+                    usage = chunk["usage"]
+                choices = chunk.get("choices") or []
+                if not choices:
+                    continue
+                choice = choices[0]
+                delta = choice.get("delta") or {}
+                fragment = delta.get("reasoning_content")
+                if isinstance(fragment, str) and len(reasoning) <= _REASONING_CHARS:
+                    reasoning = (reasoning + fragment)[:_REASONING_CHARS + 1]
+                fragment = delta.get("content")
+                if isinstance(fragment, str):
+                    text.append(fragment)
+                now = time.monotonic()
+                if reasoning != published and (now-last >= 0.25 or isinstance(fragment,str) and fragment):
+                    on_reasoning(reasoning)
+                    published, last = reasoning, now
+                if choice.get("finish_reason") is not None:
+                    finished = choice["finish_reason"]
+                    if finished == "content_filter":
+                        raise ValueError("provider filtered stream")
+        if not done or finished not in ("stop", "length"):
+            raise ValueError("provider stream incomplete")
+        if reasoning != published:
+            on_reasoning(reasoning)
+        return Reply("".join(text),usage,reasoning_content=reasoning or None)
 
     def _payload(self, messages):
         payload = {"model": self.model, "messages": messages, "stream": False}
@@ -222,20 +295,29 @@ class Runtime:
         if cached is not None:
             return Reply(cached["text"], cached["usage"],cached.get("remember",False),cached.get("decision_detail"))
         start = time.monotonic()
+        display = (name == "DeepSeek" and getattr(provider,"thinking",None) == "enabled"
+                   and slot in ("rebuild-chat","rebuild-chat-final")
+                   and trigger["topic"] == "rebuild.chat.requested"
+                   and trigger["payload"].get("reasoning_display") is True
+                   and not trigger["payload"].get("memory_task_input_isolated"))
+        turn = trigger["payload"].get("turn")
         try:
             once=getattr(provider,"complete_once",None)
-            reply=await once(messages,request_id=ticket) if once is not None else await provider.complete(messages)
+            if display and getattr(provider,"supports_live_reasoning",False):
+                reply=await provider.complete_stream(messages,lambda value:
+                    _remember_reasoning(self.store,event_seq,turn,slot,value))
+            else:
+                reply=await once(messages,request_id=ticket) if once is not None else await provider.complete(messages)
             if not isinstance(reply, Reply) or not isinstance(reply.text, str) or not isinstance(reply.usage, dict):
                 raise ValueError("invalid provider reply")
             if reply.decision_detail is not None and (reply.decision_detail not in ("yes","no","missing","invalid","legacy_unknown") or type(reply.remember) is not bool or reply.remember!=(reply.decision_detail=="yes")):
                 raise ValueError("inconsistent provider decision")
         except BaseException:
+            if display:
+                _discard_reasoning_slot(self.store,event_seq,turn,slot)
             self.calls.finish(event_seq, provider, slot, ticket, elapsed=time.monotonic()-start)
             raise
         self.calls.finish(event_seq, provider, slot, ticket, reply=reply, elapsed=time.monotonic()-start)
-        if (name == "DeepSeek" and getattr(provider, "thinking", None) == "enabled"
-                and slot in ("rebuild-chat", "rebuild-chat-final")
-                and trigger["topic"] == "rebuild.chat.requested"
-                and trigger["payload"].get("reasoning_display") is True):
-            _remember_reasoning(self.store, event_seq, trigger['payload'].get('turn'), slot, reply.reasoning_content)
+        if display:
+            _remember_reasoning(self.store,event_seq,turn,slot,reply.reasoning_content)
         return replace(reply, reasoning_content=None) if reply.reasoning_content is not None else reply
