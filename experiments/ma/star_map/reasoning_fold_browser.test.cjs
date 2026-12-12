@@ -75,6 +75,27 @@ const rows=[
    assert.equal(await live.locator('div').textContent(),'synthetic revision');
    await page.evaluate(()=>renderLiveReasoning(document.querySelector('#live-test'),{state:'uncertain'}));
    assert.equal(await live.count(),0);
+   // Browser consumes actual split UTF-8 NDJSON, before the terminal frame.
+   await page.evaluate(async()=>{
+    const node=document.querySelector('#live-test'),state={active:false,slot:null,text:''};
+    const encoder=new TextEncoder(),stream=new ReadableStream({start(c){window.fixtureController=c;}});
+    const result=readSendStream(new Response(stream),frame=>directReasoning(node,frame,state));
+    window.fixtureResult=result;
+    const raw=encoder.encode(JSON.stringify({type:'reasoning',slot:'rebuild-chat',reset:true,text:'第一段'})+'\n');
+    window.fixtureController.enqueue(raw.slice(0,raw.length-5));
+    window.fixtureController.enqueue(raw.slice(raw.length-5));
+   });
+   await page.locator('#live-test .reasoning-fold div').filter({hasText:'第一段'}).waitFor();
+   assert.equal(await page.locator('#live-test .message-body').textContent(),'生成中…');
+   await page.evaluate(()=>{
+    const frame={type:'reasoning',slot:'rebuild-chat',reset:false,text:'第二段'};
+    window.fixtureController.enqueue(new TextEncoder().encode(JSON.stringify(frame)+'\n'));
+   });
+   await page.locator('#live-test .reasoning-fold div').filter({hasText:'第一段第二段'}).waitFor();
+   await page.evaluate(async()=>{
+    window.fixtureController.enqueue(new TextEncoder().encode(JSON.stringify({type:'result',result:{state:'done',answer:'confirmed'}})+'\n'));
+    window.fixtureController.close();if((await window.fixtureResult).answer!=='confirmed')throw Error('missing final');
+   });
    // A long latest reply must return to the bottom after a manual collapse.
    await page.evaluate(()=>{
     const node=bubble('DeepSeek','Long reply line\n'.repeat(180),'ai',{role:'ai',reasoning:'Long thinking line\n'.repeat(100)});
