@@ -153,6 +153,31 @@ const rows=[
    await ledger.getByText('百轮之前的原文',{exact:true}).waitFor();
    await ledger.getByRole('button',{name:'返回自主笔记'}).click();
    await ledger.getByText('项目第二阶段',{exact:true}).first().waitFor();
+   // The actual layer tabs show the same settled DS records, independently
+   // of the empty manual text editor. Switching tabs must not leak records.
+   await page.evaluate(()=>{
+    const item={source:'manual',revision:0,body:'',limit:4000,history:[]};
+    cognitionData={manual:{L1:item,L2:item,temporary:item,needs:item},long_term:[],effective_long_term:[]};
+    cognitionTab='L2';renderCognition();
+   });
+   const own=ledger.locator('[data-ds-layer="L2"]');
+   await own.getByText('DS 自主参考记忆 · 1 条有效',{exact:true}).waitFor();
+   assert.equal(await own.getByText('项目第二阶段',{exact:true}).count(),2);
+   assert.equal(await ledger.locator('textarea').inputValue(),'');
+   await own.getByText('历史版本 · 2',{exact:true}).click();
+   assert.equal(await own.locator('del').textContent(),'一');
+   assert.equal(await own.locator('ins').textContent(),'二');
+   await own.getByRole('button',{name:/跳转原文/}).last().click();
+   await ledger.getByText('百轮之前的原文',{exact:true}).waitFor();
+   await ledger.getByRole('button',{name:'返回认知页面'}).click();
+   await own.getByText('DS 自主参考记忆 · 1 条有效',{exact:true}).waitFor();
+   for(const [name,layer,label] of [['L1 长期认知','L1','长期认知'],['临时认知','TEMP','临时认知'],['信息需求','NEEDS','信息需求']]){
+    await page.locator('#cognition-tabs').getByRole('button',{name,exact:true}).click();
+    await ledger.locator('[data-ds-layer="'+layer+'"]').getByText('DS 自主'+label+' · 0 条有效',{exact:true}).waitFor();
+    assert.equal(await ledger.getByText('项目第二阶段',{exact:true}).count(),0);
+   }
+   await page.locator('#cognition-tabs').getByRole('button',{name:'L2 参考记忆',exact:true}).click();
+   await own.getByText('DS 自主参考记忆 · 1 条有效',{exact:true}).waitFor();
    await page.locator('#cognition-close').click();
    assert.deepEqual(errors,[]);
    console.log('REASONING_FOLD_AND_DS_LEDGER_BROWSER_PASS',name);
