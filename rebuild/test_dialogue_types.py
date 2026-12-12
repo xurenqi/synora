@@ -43,6 +43,27 @@ class DialogueTypeTests(unittest.TestCase):
      with self.assertRaises(KeyError):chat.history("foreign",sid)
      chat.update_session("u",sid,"delete",True)
      with self.assertRaises(KeyError):chat.history("u",sid)
+ def test_transient_reasoning_display(self):
+  from synora.runtime import CompatibleProvider, transient_reasoning
+  class Provider(CompatibleProvider):
+   def _complete(self,messages):
+    return self._decode_reply({"choices":[{"message":{"content":"答复","reasoning_content":"synthetic reasoning <img>"}}],"usage":{}})
+  for guest in (False,True):
+   for thinking in ("enabled","disabled"):
+    with self.subTest(guest=guest,thinking=thinking),tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":"off"}):
+     ds=Provider("DeepSeek","https://api.deepseek.com/chat/completions","deepseek-chat","FAKE",thinking=thinking)
+     chat=Chat(root,[ds],independent_environment=True);sid=chat.create("u");turn=tid()
+     ace.save_settings(chat.store,"u","manual","A",False)
+     self.assertEqual(chat.send("u",sid,turn,ds.name,"你好",guest=guest)["answer"],"答复")
+     self.assertNotIn("reasoning_content",chat.history("u",sid)[0])
+     self.assertEqual(chat.history("u",sid,include_reasoning=True)[0].get("reasoning_content"),
+                      "synthetic reasoning <img>" if not guest and thinking=="enabled" else None)
+     with chat.store.transaction(write=False) as db:
+      event=db.execute("SELECT event FROM rebuild_turns WHERE id=?",(turn,)).fetchone()[0]
+      self.assertNotIn("synthetic reasoning",db.execute("SELECT result FROM model_calls WHERE event_seq=? AND slot='rebuild-chat'",(event,)).fetchone()[0])
+     with self.assertRaises(KeyError):chat.history("other",sid,include_reasoning=True)
+     chat.update_session("u",sid,"delete",True)
+     self.assertIsNone(transient_reasoning(chat.store,event,"rebuild-chat"))
  def test_answer_summary_validation(self):
   packet=dt.SUMMARY_OPEN+'"依据题目。 "'+dt.SUMMARY_CLOSE
   self.assertEqual(dt.parse_summary("正文\n"+packet),("正文","依据题目。"))
