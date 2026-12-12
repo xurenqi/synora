@@ -34,6 +34,13 @@ class RealEnvironmentTests(unittest.TestCase):
    self.assertFalse(e.available(p));self.assertEqual(f.call_args.args[1]["name"],"Tokyo")
    e.sample("a",self.now+1,pref={"mode":"manual","city":"Tokyo","country":"JP"},headers=self.cn,trust=True)
    self.assertEqual(f.call_count,1)
+ def test_dominant_city_and_same_named_settlement(self):
+  city={"name":"Guangzhou","country_code":"CN","feature_code":"PPLA","population":14000000,"latitude":23.13,"longitude":113.26}
+  village={"name":"Guangzhou","country_code":"CN","feature_code":"PPL","latitude":33.1,"longitude":113.1}
+  with patch.object(e,"fetch",return_value={"results":[city,village]}):
+   self.assertEqual(e.geocode("Guangzhou","CN"),(23.1,113.3))
+  with patch.object(e,"fetch",return_value={"results":[city,{**village,"population":2000000}]}):
+   self.assertIsNone(e.geocode("Guangzhou","CN"))
  def test_ambiguous_and_stale_rejected(self):
   with patch.object(e,"fetch",return_value={"results":[{"name":"Guangzhou","country_code":"CN","feature_code":"PPLA","latitude":23.1,"longitude":113.1},{"name":"Guangzhou","country_code":"CN","feature_code":"PPL","latitude":33.1,"longitude":113.1}]}):
    self.assertIsNone(e.geocode("Guangzhou","CN"))
