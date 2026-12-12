@@ -31,10 +31,7 @@ class KeyProvider(CompatibleProvider):
         if len(raw)>8_000_000:
             raise ValueError("provider response too large")
         result=json.loads(raw)
-        text=result["choices"][0]["message"]["content"]
-        if not isinstance(text,str):
-            raise ValueError("provider did not return text")
-        return Reply(text,result.get("usage") or {})
+        return self._decode_reply(result)
 
 
 class ModelConfig:
