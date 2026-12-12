@@ -19,6 +19,51 @@ class DialogueTypeTests(unittest.TestCase):
   literal="\x60\x60\x60\n"+tagged("例子")+"\n\x60\x60\x60"
   self.assertEqual(dt.parse(literal),(literal,None))
   self.assertEqual(dt.parse("普通文本"),("普通文本",None))
+ def test_public_answer_summary(self):
+  for mode in ("off","collect"):
+   for thinking in ("enabled","disabled"):
+    with self.subTest(mode=mode,thinking=thinking),tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":mode}):
+     log=[]
+     basis="依据题目给定的条件。"
+     footer=dt.SUMMARY_OPEN+json.dumps(basis,ensure_ascii=False)+dt.SUMMARY_CLOSE
+     response="答复"
+     if thinking=="enabled":response+="\n"+footer
+     if mode=="collect":response=tagged(response)
+     ds=Recorder("DeepSeek",[response],log);ds.thinking=thinking
+     chat=Chat(root,[ds],independent_environment=True);sid=chat.create("u");turn=tid()
+     ace.save_settings(chat.store,"u","manual","A",False)
+     self.assertEqual(chat.send("u",sid,turn,ds.name,"你好")["answer"],"答复")
+     row=chat.history("u",sid)[0]
+     self.assertEqual(row.get("answer_summary"),basis if thinking=="enabled" else None)
+     self.assertEqual(row["answer"],"答复")
+     self.assertEqual(dt.summary_instructed(ds.requests[0]),thinking=="enabled")
+     self.assertEqual(dt.instructed(ds.requests[0]),mode=="collect")
+     self.assertFalse(dt.summary_instructed(dt.selector_context(ds.requests[0])))
+     self.assertEqual(len(log),1)
+     with self.assertRaises(KeyError):chat.history("foreign",sid)
+     chat.update_session("u",sid,"delete",True)
+     with self.assertRaises(KeyError):chat.history("u",sid)
+ def test_answer_summary_validation(self):
+  packet=dt.SUMMARY_OPEN+'"依据题目。 "'+dt.SUMMARY_CLOSE
+  self.assertEqual(dt.parse_summary("正文\n"+packet),("正文","依据题目。"))
+  for value in ("", "x"*121, "<RECALL/>", "a\nb"):
+   self.assertEqual(dt.parse_summary("正文\n"+dt.SUMMARY_OPEN+json.dumps(value)+dt.SUMMARY_CLOSE),("正文",None))
+  self.assertEqual(dt.parse_summary("正文\n"+packet+"\n"+packet),("正文",None))
+  literal="\x60\x60\x60\n"+packet+"\n\x60\x60\x60"
+  self.assertEqual(dt.parse_summary(literal),(literal,None))
+ def test_summary_final_answer_only(self):
+  def output(body,basis):return tagged(body+"\n"+dt.SUMMARY_OPEN+json.dumps(basis,ensure_ascii=False)+dt.SUMMARY_CLOSE)
+  with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":"collect"}):
+   log=[];ds=Recorder("DeepSeek",[output("初答","初答依据"),output("修订答复","最终依据")],log);ds.thinking="enabled"
+   q=Recorder("Qwen",['{"decision":"revise","reply":"","context":"复核","need":"","ace_route":"C"}'],log)
+   chat=Chat(root,[ds,q],independent_environment=True);sid=chat.create("u");turn=tid()
+   cp.set_role(chat.store,"u",q.name,chat.runtime.providers)
+   ace.save_settings(chat.store,"u","manual","C",False)
+   self.assertEqual(chat.send("u",sid,turn,ds.name,"你好")["answer"],"修订答复")
+   self.assertEqual(chat.history("u",sid)[0]["answer_summary"],"最终依据")
+   self.assertTrue(all(dt.summary_instructed(m) for m in ds.requests))
+   self.assertTrue(all("ANSWER_SUMMARY" not in x["content"] for m in q.requests for x in m))
+   self.assertEqual(len(log),3)
  def test_compatible_metadata(self):
   cases=[
    ('< dialogue_types >{\n"user":[" 询 问 ","QUESTION","追问","未知"],\n"ai":["ＡＮＳＷＥＲ","解答"]\n}</ dialogue_types >',["提问","追问"],["解答"]),
