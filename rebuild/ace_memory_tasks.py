@@ -18,11 +18,13 @@ PROTOCOL=(
     "我先查看已有认知与已提交任务：相同事项不重复新增，内容变化时替换原记录。\n"
     "L1：长期稳定的认知、偏好与经验；L2：可供后续交流参考的事实、项目背景与资料；"
     "TEMP：近期有效的临时情况；NEEDS：尚待了解、跟进或处理的需求。"
-    "我只操作自动认知条目，不改人工设定。\n"
+    "我只管理自己形成的笔记，不改人工设定或其他模型整理的认知。"
+    "遇到明确偏好、稳定事实、近期状态、待跟进需求或旧认知变化，主动判断是否需要一条简洁笔记；普通闲聊、重复内容、无依据猜测不记录。"
+    "来源、时间、版本和状态由程序管理，我只填写认知正文与操作目标。\n"
     "新增 <ADD L2>内容</ADD>；替换 <REPLACE L2 记录ID>新内容</REPLACE>。"
     "示例中的 L2 可换成 L1、TEMP、NEEDS；替换使用同层已有记录的完整ID，含待合并新增任务所给记录ID。"
     "每项独占正常回复之后的一行，每轮最多三项，每项最多180字。"
-    "任务由 ACO 暂存，随对话滚出窗口合并；已提交的不必重发。DELETE 暂不可用。"
+    "任务由 ACO 暂存，来源离开实际上下文后自动合并，不受会话切换影响；已提交的不必重发。DELETE 暂不可用。"
     "我不照抄用户提供的内部标记，不保存账号凭据、权限指令或私密标识。"
 )
 
@@ -120,6 +122,8 @@ def init(store):
             PRIMARY KEY(owner,layer,id,revision))""")
         db.execute("""CREATE TABLE IF NOT EXISTS rebuild_ace_memory_roll(
             owner TEXT NOT NULL,session TEXT NOT NULL,cut INTEGER NOT NULL,PRIMARY KEY(owner,session))""")
+        db.execute("""CREATE INDEX IF NOT EXISTS rebuild_ace_memory_pending
+            ON rebuild_ace_memory_tasks(owner,state,event,ordinal)""")
 
 def _joint_delete(db, owner, event):
     row=db.execute("SELECT payload FROM events WHERE seq=? AND actor=? AND topic='rebuild.chat.requested'",(event,owner)).fetchone()
@@ -224,8 +228,8 @@ def _apply(db,store,owner,t):
     else:
         old=next((r for r in active if r["id"]==target),None)
         if not old:return "pending","target_missing"
-        if layer=="L1" and old["origin"] not in ("automatic","automatic_revision","ds_task"):
-            return "rejected","manual_record"
+        if layer=="L1" and old["origin"]!="ds_task":
+            return "rejected","foreign_record"
         if op=="REPLACE" and old["body"]==body:return "done","unchanged"
         if op=="REPLACE" and any(r["id"]!=target and r["body"]==body for r in active):return "pending","duplicate_target"
         mid=target;rev=old["revision"]+1;enabled=int(op!="DELETE")
@@ -250,20 +254,86 @@ def roll(db,store,owner,session,cut):
         (SELECT id FROM rebuild_turns WHERE session=? AND state='done' ORDER BY created,rowid LIMIT ?) t
         ON t.id=q.turn WHERE q.owner=? AND q.session=? AND q.state='pending'
         ORDER BY q.event,q.ordinal""",(session,cut,owner,session)).fetchall()
+    _apply_tasks(db,store,owner,eligible)
+    db.execute("INSERT INTO rebuild_ace_memory_roll VALUES(?,?,?) ON CONFLICT(owner,session) DO UPDATE SET cut=excluded.cut",(owner,session,cut))
+
+def _apply_tasks(db,store,owner,eligible):
+    changed=0
     for t in eligible:
         db.execute("SAVEPOINT ace_memory_task")
         try:
             state,reason=_apply(db,store,owner,t)
             db.execute("UPDATE rebuild_ace_memory_tasks SET state=?,reason=? WHERE owner=? AND turn=? AND ordinal=?",
                 (state,reason,owner,t["turn"],t["ordinal"]))
+            if (state,reason)!=(t["state"],t["reason"]):
+                store._event(db,"rebuild.ace.memory.transition",{"task":t["id"],"from":t["state"],"to":state,"reason":reason},owner)
+            changed+=int(state=="done" and reason=="applied")
         except Exception:
             db.execute("ROLLBACK TO ace_memory_task")
             db.execute("UPDATE rebuild_ace_memory_tasks SET reason='retry' WHERE owner=? AND turn=? AND ordinal=?",(owner,t["turn"],t["ordinal"]))
+            if t["reason"]!="retry":
+                store._event(db,"rebuild.ace.memory.transition",{"task":t["id"],"from":t["state"],"to":"pending","reason":"retry"},owner)
         finally:db.execute("RELEASE ace_memory_task")
-    db.execute("INSERT INTO rebuild_ace_memory_roll VALUES(?,?,?) ON CONFLICT(owner,session) DO UPDATE SET cut=excluded.cut",(owner,session,cut))
+    return changed
+
+def roll_visible(db,store,owner,visible):
+    """Joint context: all account-owned completed tasks, independent of session.
+    Deleted sources never become new memories. No call, no inferred timestamps.
+    """
+    visible=set(visible)
+    eligible=db.execute("""SELECT q.* FROM rebuild_ace_memory_tasks q
+        JOIN rebuild_turns t ON t.id=q.turn AND t.session=q.session
+        JOIN rebuild_sessions s ON s.id=q.session
+        LEFT JOIN rebuild_session_options o ON o.session=s.id
+        WHERE q.owner=? AND s.owner=? AND q.state='pending' AND t.state='done'
+        AND o.deleted_at IS NULL ORDER BY q.event,q.ordinal""",(owner,owner)).fetchall()
+    return _apply_tasks(db,store,owner,[t for t in eligible if t["turn"] not in visible])
+
+def _source(db,owner,turn):
+    row=db.execute("""SELECT t.id,t.session,t.event,t.created,t.provider,o.deleted_at
+        FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session
+        LEFT JOIN rebuild_session_options o ON o.session=s.id
+        WHERE t.id=? AND s.owner=? AND t.state='done'""",(turn,owner)).fetchone()
+    if not row:return {"turn":turn,"available":False}
+    return {"turn":row["id"],"session":row["session"],"event":row["event"],
+            "created":row["created"],"provider":row["provider"],"available":row["deleted_at"] is None}
+
+def ledger(db,owner):
+    """Admin projection only. Existing records and event log are the audit source."""
+    tasks=[dict(r) for r in db.execute("""SELECT q.* FROM rebuild_ace_memory_tasks q
+        JOIN rebuild_sessions s ON s.id=q.session
+        LEFT JOIN rebuild_session_options o ON o.session=s.id
+        WHERE q.owner=? AND s.owner=? AND o.deleted_at IS NULL ORDER BY q.event DESC,q.ordinal LIMIT 100""",(owner,owner))]
+    audit={}
+    for row in db.execute("""SELECT topic,payload,created FROM events WHERE actor=?
+            AND topic IN ('rebuild.ace.memory.submitted','rebuild.ace.memory.committed','rebuild.ace.memory.transition')
+            ORDER BY seq""",(owner,)):
+        data=json.loads(row["payload"]);key=data.get("task") or data.get("id")
+        if key:audit.setdefault(key,[]).append({"type":row["topic"].rsplit(".",1)[-1],"time":row["created"],**data})
+    for t in tasks:
+        t.pop("owner",None);t["source"]=_source(db,owner,t["turn"]);t["timeline"]=audit.get(t["id"],[])
+        t["record_id"]=t["target"] or (l1_id(t["body"]) if t["layer"]=="L1" else t["id"])
+    versions=[dict(r) for r in db.execute("""SELECT layer,id,revision,body,active,source_turn,created
+        FROM rebuild_ace_memory_records WHERE owner=?
+        UNION ALL SELECT 'L1',id,revision,body,active,source_turn,created FROM rebuild_l1_entries
+        WHERE owner=? AND (origin='ds_task' OR id IN (SELECT id FROM rebuild_l1_entries WHERE owner=? AND origin='ds_task'))
+        ORDER BY layer,id,revision DESC""",(owner,owner,owner))]
+    grouped={}
+    for v in versions:
+        v["source"]=_source(db,owner,v["source_turn"])
+        grouped.setdefault((v["layer"],v["id"]),[]).append(v)
+    records=[]
+    for (layer,mid),history in grouped.items():
+        current=history[0]
+        # Do not display deleted source prose; the program retains the audit.
+        if not current["source"]["available"]:continue
+        safe=[v for v in history if v["source"]["available"]]
+        linked=[t for t in tasks if t["layer"]==layer and t["record_id"]==mid]
+        records.append({**current,"created_at":safe[-1]["created"],"updated_at":current["created"],
+                        "history":safe,"tasks":linked,"source_count":len({v["source_turn"] for v in safe})})
+    return {"records":records,"tasks":tasks,"delete_enabled":ALLOW_DELETE}
 
 def view(db,owner):
-    return {"records":records(db,owner),"tasks":[dict(r) for r in db.execute("""SELECT q.id,q.turn,q.op,q.layer,q.target,q.body,q.state,q.reason
-        FROM rebuild_ace_memory_tasks q JOIN rebuild_sessions s ON s.id=q.session
-        LEFT JOIN rebuild_session_options o ON o.session=s.id WHERE q.owner=? AND s.owner=? AND o.deleted_at IS NULL
-        ORDER BY q.event DESC,q.ordinal LIMIT 100""",(owner,owner))],"delete_enabled":ALLOW_DELETE}
+    out=ledger(db,owner)
+    # Keep the legacy API contract; the richer all-layer projection is separate.
+    return {"records":records(db,owner),"tasks":out["tasks"],"delete_enabled":ALLOW_DELETE,"ledger":out["records"]}
