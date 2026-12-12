@@ -1,7 +1,7 @@
 name: DeepSeek reasoning fold
 on:
   push:
-    branches: [feature/deepseek-reasoning-fold-20261213, feature/deepseek-live-reasoning-20261213, feature/deepseek-native-mode-20261213, feature/chat-thinking-selector-20261213, feature/chat-direct-stream-20261213]
+    branches: [feature/deepseek-reasoning-fold-20261213, feature/deepseek-live-reasoning-20261213, feature/deepseek-native-mode-20261213, feature/chat-thinking-selector-20261213, feature/chat-direct-stream-20261213, feature/aco-memory-ledger-20261213]
 permissions:
   contents: read
 jobs:
