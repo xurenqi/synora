@@ -54,7 +54,10 @@ class AdminBoundaryTests(unittest.TestCase):
         status,html=self.request("/","friend")
         self.assertEqual(status,200)
         self.assertIn(b'data-view="chat" data-admin="false"',html)
-        for path in ("/api/settings","/api/ace","/api/feedback","/api/state","/api/state/live",
+        # The shipped account-scoped live environment GET is an ordinary route.
+        self.assertEqual(self.request("/api/state/live","friend")[0],200)
+        self.assertEqual(self.request("/api/state/live","friend","POST",{})[0],403)
+        for path in ("/api/settings","/api/ace","/api/feedback","/api/state",
                      "/api/state/history","/api/layers","/api/cognition/manage","/api/cognition/prompts",
                      "/api/cognition/view/none/0","/api/observe/"+"a"*32+"/"+"b"*32,"/api/new-management"):
             with self.subTest(path=path):
