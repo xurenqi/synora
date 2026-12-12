@@ -1131,7 +1131,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 parts=path.split("/")
                 if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
                     raise ValueError("invalid observation reference")
-                return response("200 OK",observe.snapshot(chat,owner,parts[3],parts[4]))
+                return response("200 OK",observe.snapshot(chat,owner,parts[3],parts[4],include_live_reasoning=admin))
             if method=="GET" and path.startswith("/api/history/"):
                 history=chat.history(owner,path.rsplit("/",1)[-1],include_reasoning=admin)
                 chat.prepare_next(owner,guest=not admin)
