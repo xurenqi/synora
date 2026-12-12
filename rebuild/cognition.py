@@ -404,7 +404,8 @@ async def public_web_lookup(runtime,owner,event,tools,args,*,prompt=None):
         # belong to run details, not the model's evidence context.
         result=dict(result)
         attempts=result.pop("source_attempts",None)
-        _event(runtime.store,owner,event,"rebuild.cognition.observed",{"tool":web.TOOL,"lookup_id":lookup_id,"result":result})
+        if not (args["source"]=="weather" and args["query"]=="本地"):
+            _event(runtime.store,owner,event,"rebuild.cognition.observed",{"tool":web.TOOL,"lookup_id":lookup_id,"result":result})
         finished("selected",result={**result,"source_attempts":attempts} if attempts else result)
         _event(runtime.store,owner,event,"rebuild.cognition.result",{"status":"selected","context":"已取得有来源的公开网络资料。"})
         return result
@@ -463,7 +464,7 @@ async def resolve(runtime, owner, event, prompt, wish, tools, recent, *, selecto
         if ma_lookup is not None:
             specs["ma_secondary_recall"]="跨会话个人事实的本地语义检索。query为2至200字符完整语义线索，保留人物、对象、时间；仅在历史依据不足时使用。"
         if multi:
-            instruction+="\n单项使用原tool/args格式；只有已列出的公开搜索、直接网页读取、current_time、session_history、ma_secondary_recall支持多项组合，其他能力仅可单项使用。有多项独立需求时改用 JSON {\"lookups\":[{\"allow\":true,\"tool\":\"名称\",\"args\":{}},...]}，最多3项，同工具不同参数分别列出。天气query只写城市名，资讯另查。"
+            instruction+="\n单项使用原tool/args格式；只有已列出的公开搜索、直接网页读取、current_time、session_history、ma_secondary_recall支持多项组合，其他能力仅可单项使用。有多项独立需求时改用 JSON {\"lookups\":[{\"allow\":true,\"tool\":\"名称\",\"args\":{}},...]}，最多3项，同工具不同参数分别列出。天气query只写城市名；未指定城市的当地天气用本地，资讯另查。"
         else:
             instruction+="\n本次只允许一项工具，禁止lookups数组。"
         plan=packet((await _respond(aux,owner,selector,_messages(
@@ -979,7 +980,7 @@ SWITCH_TASKS = {
 }
 
 PREFLIGHT_WEB_RULES = ("\n当前检索日期（UTC+8）读取 known_context.current_search_date。最新、最近、今天等问题使用 auto，并填写合适 recency_days；历史查询不要附近期限制。"
-    "\n公开联网已获本轮用户许可。仅在确需公开资料且查询合适时输出 web_lookup：{\"allow\":true,\"query\":\"最少搜索关键词\",\"source\":\"从当前允许来源选择一个\",\"read_article\":false}。天气查询的 query 只写城市名（如 上海 或 Shanghai,CN），日期和天气需求保留在原问题中；天气结果自带当地日期和时区，不再重复查询时间。多项独立查询用 lookups 数组，每项一个工具字段及参数，天气与资讯分别查询。其他未选工具字段省略。不合适时省略，不联网，不以 need 重新申请同一禁止查询。")
+    "\n公开联网已获本轮用户许可。仅在确需公开资料且查询合适时输出 web_lookup：{\"allow\":true,\"query\":\"最少搜索关键词\",\"source\":\"从当前允许来源选择一个\",\"read_article\":false}。天气查询的 query 只写城市名（如 上海 或 Shanghai,CN）；未指定城市的当地天气用本地，不能识别时询问城市。日期和天气需求保留在原问题中；天气结果自带当地日期和时区，不再重复查询时间。多项独立查询用 lookups 数组，每项一个工具字段及参数，天气与资讯分别查询。其他未选工具字段省略。不合适时省略，不联网，不以 need 重新申请同一禁止查询。")
 PREFLIGHT_DIRECT_PREFIX = "\n还可自主选择一个直接网页读取工具："
 PREFLIGHT_DIRECT_RULES = ("。已知准确公开URL且适合本轮查询时，输出 tool_lookup："
     +json.dumps({"allow":True,"tool":"browser_navigate","args":{"url":"https://example.org/page"}},ensure_ascii=False,separators=(",",":"))
@@ -1028,7 +1029,7 @@ COMPACT_ACE=(
 )
 COMPACT_WEB=(
     "\n联网仅按程序提供的task_runtime权限：web_search存在时可用web_lookup:"
-    "{\"allow\":true,\"query\":\"最少公开关键词\",\"source\":\"auto\",\"read_article\":false}；天气用weather，query仅城市名；例如查天气和资讯用lookups:[{\"web_lookup\":{\"allow\":true,\"query\":\"广州\",\"source\":\"weather\"}},{\"web_lookup\":{\"allow\":true,\"query\":\"英伟达新品\",\"source\":\"auto\"}}]；日期留原问题，不重复查时间。"
+    "{\"allow\":true,\"query\":\"最少公开关键词\",\"source\":\"auto\",\"read_article\":false}；天气用weather，query为明确城市名，未指定城市的当地天气用本地；例如查天气和资讯用lookups:[{\"web_lookup\":{\"allow\":true,\"query\":\"广州\",\"source\":\"weather\"}},{\"web_lookup\":{\"allow\":true,\"query\":\"英伟达新品\",\"source\":\"auto\"}}]；日期留原问题，不重复查时间。"
     "近期查询可按known_context.current_search_date选recency_days=1/7/30/90/365，历史不填。"
     "direct_tools存在时可用tool_lookup:{\"allow\":true,\"tool\":\"实际列出的名称\",\"args\":{\"url\":\"准确公开URL\"}}。"
     "复杂来源或参数交need规划；不查私人资料、凭据、违法危险内容、受限页面，不发送私密聊天，不以need绕过禁止查询。"
