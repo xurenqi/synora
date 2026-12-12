@@ -19,3 +19,5 @@ jobs:
       - run: python -m unittest rebuild.test_dialogue_type_learning rebuild.test_dialogue_types rebuild.test_ace_dispatch rebuild.test_ace_memory_tasks rebuild.test_ma_learning -v
       - run: node --check rebuild/ma_runtime/star_map.mjs
       - run: python -c "import re,pathlib; p=pathlib.Path('rebuild/star_map.html'); pathlib.Path('/tmp/dialogue-star-map-ui.js').write_text('\\n'.join(re.findall(r'<script[^>]*>(.*?)</script>',p.read_text(),re.S)))" && node --check /tmp/dialogue-star-map-ui.js
+      - run: npm install --no-save --ignore-scripts --prefix experiments/ma/star_map playwright@1.56.1
+      - run: node experiments/ma/star_map/dialogue_type_browser.test.cjs
