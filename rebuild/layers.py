@@ -195,7 +195,7 @@ class Layers:
             plan = plan_context(prefix=prefix, context=context, recent=recent, tail=tail,
                                 prompt=prompt, budget=BUDGET, history_batch=HISTORY_BATCH)
         if first_person:
-            durable=longterm.selected(db,owner)
+            durable=longterm.selected(db,owner,origin="ds_task" if task_provider==mt.PROVIDER else None)
             if durable:
                 try:
                     plan=plan_context(prefix=prefix,context=context+[{**longterm.message(durable),"content":mt.isolate(longterm.message(durable)["content"])[0]}],recent=recent,tail=tail,prompt=prompt,budget=BUDGET, history_batch=HISTORY_BATCH)
