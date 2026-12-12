@@ -33,9 +33,9 @@ jobs:
               hf_hub_download(repo_id='Xenova/bge-small-zh-v1.5',filename=n,revision=rev,local_dir=root)
           with open(os.environ['GITHUB_ENV'],'a') as f:f.write('SYNORA_MA_MODEL_CACHE='+root+'\n')
           PY
-      - run: python -m experiments.ma.dllm_constraint.probe
+      - run: python -m experiments.ma.dllm_constraint.cloze
       - uses: actions/upload-artifact@v4
         with:
-          name: dllm-probe-result
-          path: dllm-probe-result.json
+          name: dllm-cloze-result
+          path: dllm-cloze-result.json
           if-no-files-found: error
