@@ -643,9 +643,10 @@ class Chat:
                 auxiliary=feedback.auxiliary_context(db,owner,session,sampled_at,selector) if self.independent_environment and provider==mt.PROVIDER else None
                 if joint_context:
                     rows=rows[:5]
-                plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary,joint_context=joint_context)
+                plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r,pending_only=joint_context,include_notes=provider==mt.PROVIDER) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary,joint_context=joint_context)
                 if joint_context:
                     # Use the actual budgeted window, not a session counter.
+                    original_rows,original_plan=rows,plan
                     db.execute("SAVEPOINT ace_memory_global_roll")
                     try:
                         # Rebuild once after promotion; if the budget shrinks,
@@ -654,11 +655,11 @@ class Chat:
                             if not mt.roll_visible(db,self.store,owner,[r["id"] for r in rows[:plan.retained_turns]]):
                                 break
                             rows=rows[:plan.retained_turns]
-                            plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary,joint_context=joint_context)
+                            plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r,pending_only=joint_context,include_notes=provider==mt.PROVIDER) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary,joint_context=joint_context)
                     except Exception as exc:
                         db.execute("ROLLBACK TO ace_memory_global_roll")
                         logging.getLogger(__name__).warning("ACO global memory roll skipped: %s",type(exc).__name__)
-                        plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary,joint_context=joint_context)
+                        rows,plan=original_rows,original_plan
                     finally:
                         db.execute("RELEASE ace_memory_global_roll")
                 messages=plan.messages
