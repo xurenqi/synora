@@ -19,6 +19,23 @@ class DialogueTypeTests(unittest.TestCase):
   literal="\x60\x60\x60\n"+tagged("例子")+"\n\x60\x60\x60"
   self.assertEqual(dt.parse(literal),(literal,None))
   self.assertEqual(dt.parse("普通文本"),("普通文本",None))
+ def test_protocol_priority_and_selector_projection(self):
+  from rebuild import cognition,layers,ace_memory_tasks as mt
+  source=[{"role":"system","content":"身份\n\n"+layers.COGNITION_PROTOCOL+mt.protocol(False)},
+          {"role":"system","content":"日常闲聊默认20字以内。"},
+          {"role":"user","content":"你好","_source":"current_user"}]
+  tagged_messages=dt.instruct(source)
+  self.assertIn(dt.PROTOCOL,tagged_messages[0]["content"])
+  self.assertIn(dt.TAGGED_RULE,tagged_messages[0]["content"])
+  self.assertNotIn(dt.PLAIN_RULE,tagged_messages[0]["content"])
+  self.assertEqual(tagged_messages[1:],source[1:])
+  self.assertEqual(dt.instruct(tagged_messages),tagged_messages)
+  self.assertEqual(dt.selector_context(tagged_messages),source)
+  self.assertTrue(dt.instructed(cognition._dialogue_wire(tagged_messages)))
+  selector=cognition._messages("selector",{"recent_context":tagged_messages[:-1],"user_message":"你好"})
+  self.assertNotIn("DIALOGUE_TYPES",selector[1]["content"])
+  self.assertIn(dt.PLAIN_RULE,selector[1]["content"])
+  self.assertEqual(source[1]["content"],"日常闲聊默认20字以内。")
  def test_expanded_taxonomy(self):
   self.assertEqual(len(dt.TYPES),40)
   self.assertEqual(len(set(dt.TYPES)),40)
@@ -49,6 +66,7 @@ class DialogueTypeTests(unittest.TestCase):
    result=chat.send(owner,sid,turn,ds.name,"你好吗？")
    self.assertEqual(result["answer"],expected);self.assertEqual(len(log),calls)
    self.assertIn(dt.PROTOCOL,"\n".join(m["content"] for m in ds.requests[0] if m["role"]=="system"))
+   self.assertTrue(all("DIALOGUE_TYPES" not in m["content"] for request in q.requests for m in request))
    self.assertEqual(chat.history(owner,sid)[0]["answer"],expected)
    self.assertEqual(chat.send(owner,sid,turn,ds.name,"你好吗？"),result);self.assertEqual(len(log),calls)
    with chat.store.transaction(write=False) as db:
