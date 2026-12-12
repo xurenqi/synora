@@ -19,6 +19,26 @@ class DialogueTypeTests(unittest.TestCase):
   literal="\x60\x60\x60\n"+tagged("例子")+"\n\x60\x60\x60"
   self.assertEqual(dt.parse(literal),(literal,None))
   self.assertEqual(dt.parse("普通文本"),("普通文本",None))
+ def test_expanded_taxonomy(self):
+  self.assertEqual(len(dt.TYPES),40)
+  self.assertEqual(len(set(dt.TYPES)),40)
+  self.assertTrue(set(("闲聊","日常","提问","解答","讨论","偏好","决策","修正","指令","情感"))<=set(dt.TYPES))
+  for label in dt.TYPES:
+   with self.subTest(label=label):
+    self.assertIn(label,dt.PROTOCOL)
+    self.assertEqual(dt.parse(tagged("正文",(label,),()))[1],{"user":[label],"ai":[]})
+  self.assertIsNone(dt.parse(tagged("正文",("个人记录",),()))[1])
+  self.assertEqual(dt.parse(tagged("正文",("回忆","追问","澄清"),("解释","建议","推测")))[1],
+                   {"user":["回忆","追问","澄清"],"ai":["解释","建议","推测"]})
+ def test_expanded_labels_persist(self):
+  with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":"collect"}):
+   log=[];ds=Recorder("DeepSeek",[tagged("可能需要再核对。",("回忆","追问"),("推测","建议"))],log)
+   chat=Chat(root,[ds],independent_environment=True);sid=chat.create("u");turn=tid()
+   ace.save_settings(chat.store,"u","manual","A",False)
+   self.assertEqual(chat.send("u",sid,turn,ds.name,"之前那个结果呢？")["answer"],"可能需要再核对。")
+   self.assertEqual(len(log),1)
+   with chat.store.transaction(write=False) as db:
+    self.assertEqual(dt.read(db,"u",[turn]),{turn+":user":["回忆","追问"],turn+":ai":["推测","建议"]})
  def run_route(self,route,ds_outputs,q_outputs,expected,calls):
   with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":"collect"}):
    log=[];ds=Recorder("DeepSeek",ds_outputs,log);q=Recorder("Qwen",q_outputs,log)
