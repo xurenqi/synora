@@ -1,8 +1,11 @@
 """Explicit, event-driven model calls; no background inference."""
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
-from collections import OrderedDict
-from threading import Lock
+from contextlib import closing
+from pathlib import Path
+import hashlib
+import sqlite3
+import stat
 import asyncio
 import json
 import os
@@ -24,45 +27,80 @@ class Reply:
     decision_detail: str | None = None
     reasoning_content: str | None = field(default=None, repr=False, compare=False)
 
-# Short-lived display only; never put reasoning into durable call receipts.
-_REASONING = OrderedDict()
-_REASONING_LOCK = Lock()
+# Shared, bounded temporary display cache for multiple web workers. On Linux
+# the cache is in /dev/shm, separate from conversation storage and call ledger.
+# If unavailable, the optional display degrades to the existing public summary.
 _REASONING_TTL = 3600
 _REASONING_LIMIT = 128
 _REASONING_CHARS = 32768
 
-def _prune_reasoning(now):
-    for key, (expires, _) in list(_REASONING.items()):
-        if expires <= now:
-            _REASONING.pop(key, None)
+def _reasoning_path(store, create=False):
+    uid = os.getuid()
+    scope = hashlib.sha256(os.fsencode(store.path.resolve())).hexdigest()
+    root = Path("/dev/shm") / ("synora-reasoning-%s-%s" % (uid, scope))
+    if create:
+        root.mkdir(mode=0o700, exist_ok=True)
+    info = root.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid or info.st_mode & 0o077:
+        raise PermissionError("private reasoning cache required")
+    path = root / "cache.sqlite3"
+    if create:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        os.close(fd)
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_uid != uid or info.st_mode & 0o077:
+        raise PermissionError("private reasoning cache required")
+    return path
 
-def _remember_reasoning(store, event, slot, value):
-    if not isinstance(value, str) or not value.strip():
+def _cache_connection(store, create=False):
+    if not hasattr(os, "getuid") or not hasattr(os, "O_NOFOLLOW") or not Path("/dev/shm").is_dir():
+        raise OSError("shared memory cache unavailable")
+    path = _reasoning_path(store, create)
+    db = sqlite3.connect(path, timeout=0.5)
+    try:
+        db.execute("PRAGMA secure_delete=ON")
+        if create:
+            db.execute("""CREATE TABLE IF NOT EXISTS reasoning(
+                event INTEGER, turn TEXT, slot TEXT, expires REAL, value TEXT,
+                PRIMARY KEY(event,turn,slot))""")
+        return db
+    except BaseException:
+        db.close()
+        raise
+
+def _remember_reasoning(store, event, turn, slot, value):
+    if not isinstance(turn,str) or not turn or not isinstance(value,str) or not value.strip():
         return
-    now = time.monotonic()
     if len(value) > _REASONING_CHARS:
         value = value[:_REASONING_CHARS] + "\n…（显示长度已达上限）"
-    key = (str(store.path.resolve()), event, slot)
-    with _REASONING_LOCK:
-        _prune_reasoning(now)
-        _REASONING[key] = (now + _REASONING_TTL, value)
-        _REASONING.move_to_end(key)
-        while len(_REASONING) > _REASONING_LIMIT:
-            _REASONING.popitem(last=False)
+    now = time.monotonic()
+    try:
+        with closing(_cache_connection(store, True)) as db, db:
+            db.execute("DELETE FROM reasoning WHERE expires<=?", (now,))
+            db.execute("INSERT OR REPLACE INTO reasoning VALUES(?,?,?,?,?)",
+                       (event,turn,slot,now+_REASONING_TTL,value))
+            db.execute("""DELETE FROM reasoning WHERE rowid IN
+                (SELECT rowid FROM reasoning ORDER BY expires DESC,rowid DESC LIMIT -1 OFFSET ?)""",(_REASONING_LIMIT,))
+    except (OSError,sqlite3.Error):
+        pass  # Optional display must not fail the delivered response.
 
-def transient_reasoning(store, event, slot):
-    with _REASONING_LOCK:
-        _prune_reasoning(time.monotonic())
-        item = _REASONING.get((str(store.path.resolve()), event, slot))
-        return item[1] if item else None
+def transient_reasoning(store, event, turn, slot):
+    try:
+        with closing(_cache_connection(store)) as db, db:
+            now = time.monotonic()
+            db.execute("DELETE FROM reasoning WHERE expires<=?", (now,))
+            row = db.execute("SELECT value FROM reasoning WHERE event=? AND turn=? AND slot=? AND expires>?",
+                             (event,turn,slot,now)).fetchone()
+            return row[0] if row else None
+    except (OSError,sqlite3.Error):
+        return None
 
 def discard_reasoning(store, events):
-    prefix = str(store.path.resolve())
-    events = set(events)
-    with _REASONING_LOCK:
-        for key in list(_REASONING):
-            if key[0] == prefix and key[1] in events:
-                _REASONING.pop(key, None)
+    try:
+        with closing(_cache_connection(store)) as db, db:
+            db.executemany("DELETE FROM reasoning WHERE event=?",((e,) for e in events))
+    except (OSError,sqlite3.Error):
+        pass
 
 class CompatibleProvider:
     """OpenAI-compatible endpoint configured by the operator, never by a model."""
@@ -199,5 +237,5 @@ class Runtime:
                 and slot in ("rebuild-chat", "rebuild-chat-final")
                 and trigger["topic"] == "rebuild.chat.requested"
                 and trigger["payload"].get("reasoning_display") is True):
-            _remember_reasoning(self.store, event_seq, slot, reply.reasoning_content)
+            _remember_reasoning(self.store, event_seq, trigger['payload'].get('turn'), slot, reply.reasoning_content)
         return replace(reply, reasoning_content=None) if reply.reasoning_content is not None else reply
