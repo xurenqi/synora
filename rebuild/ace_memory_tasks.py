@@ -303,6 +303,20 @@ def _source(db,owner,turn):
     return {"turn":row["id"],"session":row["session"],"event":row["event"],
             "created":row["created"],"provider":row["provider"],"available":row["deleted_at"] is None}
 
+def source_text(db,owner,turn):
+    """Exact original turn, including notes older than the chat's last 100 rows."""
+    source=_source(db,owner,turn)
+    if not source.get("available"):
+        raise KeyError("source unavailable")
+    row=db.execute("""SELECT t.prompt,t.answer FROM rebuild_turns t
+        JOIN rebuild_sessions s ON s.id=t.session WHERE t.id=? AND s.owner=?
+        AND (EXISTS(SELECT 1 FROM rebuild_ace_memory_tasks q WHERE q.owner=s.owner AND q.turn=t.id)
+          OR EXISTS(SELECT 1 FROM rebuild_ace_memory_records m WHERE m.owner=s.owner AND m.source_turn=t.id)
+          OR EXISTS(SELECT 1 FROM rebuild_l1_entries m WHERE m.owner=s.owner AND m.source_turn=t.id AND m.origin='ds_task'))""",
+        (turn,owner)).fetchone()
+    if row is None:raise KeyError("source unavailable")
+    return {**source,"prompt":row["prompt"],"answer":row["answer"]}
+
 def ledger(db,owner):
     """Admin projection only. Existing records and event log are the audit source."""
     tasks=[dict(r) for r in db.execute("""SELECT q.* FROM rebuild_ace_memory_tasks q
