@@ -81,6 +81,33 @@ class TypeLearningTests(unittest.TestCase):
     self.assertEqual(dl.graph_view(db,owner)["nodes"],[])
     with self.assertRaises(KeyError):dl.graph_view(db,owner,request=q)
    self.assertEqual(len(ds.requests),3)
+ def test_scoped_type_graph_and_lexical_overlay(self):
+  from rebuild.chat import make_app
+  with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":"collect","SYNORA_DIALOGUE_TYPE_LEARNING":"shadow"}):
+   ds=Recorder("DeepSeek",[tagged("好。",("偏好",),("确认",)),tagged("好。",("计划",),("确认",))],[])
+   chat=Chat(root,[ds],independent_environment=True)
+   a=chat.create("u");b=chat.create("v");q=tid();other=tid()
+   chat.send("u",a,q,"DeepSeek","我喜欢橘子")
+   chat.send("v",b,other,"DeepSeek","我要旅行")
+   app=make_app(chat,lambda _:None,"https://example.test",verified_principal=lambda _:("u",False))
+   def get(query):
+    status=[]
+    body=b"".join(app({"PATH_INFO":"/api/star-map","REQUEST_METHOD":"GET","QUERY_STRING":query},lambda s,h:status.append(s)))
+    return status[0],json.loads(body)
+   with patch("rebuild.ma_concept_map.concepts",side_effect=lambda text:("橘子",) if "橘子" in text else ()):
+    status,graph=get("mode=dialogue_type&scope=current&session="+a+"&turn="+q+"&window=turn")
+    self.assertTrue(status.startswith("200"),status)
+    self.assertEqual(graph["mode"],"dialogue_type")
+    self.assertEqual(graph["activation_status"],"not_recorded")
+    self.assertTrue(any(e["kind"]=="type_word_observation" and e["source"]=="type:偏好" for e in graph["edges"]))
+    self.assertFalse(any(n["label"]=="计划" for n in graph["nodes"]))
+    self.assertTrue(get("mode=dialogue_type&scope=current&session="+b)[0].startswith("403"))
+    self.assertTrue(get("mode=dialogue_type&scope=current&session="+a+"&turn="+other+"&window=turn")[0].startswith("403"))
+    status,graph=get("mode=dialogue_type&scope=current&session="+a)
+    self.assertTrue(status.startswith("200"))
+    self.assertEqual(graph["scope"],"current")
+    self.assertNotIn("我喜欢橘子",json.dumps(graph,ensure_ascii=False))
+   self.assertEqual(len(ds.requests),2)
  def test_auxiliary_selection_and_primary_protected(self):
   import numpy as np
   def row(ref):
