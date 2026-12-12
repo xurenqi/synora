@@ -5,6 +5,7 @@ long-lived connections, raw provider reasoning, credentials or tool payloads.
 """
 from __future__ import annotations
 import json
+import math
 from synora.calls import normalize_usage, reasoning_usage
 
 SLOTS={
@@ -70,6 +71,38 @@ def sum_usage(usages):
     inputs,hit=totals["input_tokens"],totals["cache_hit_tokens"]
     totals["cache_hit_ratio"]=hit/inputs if inputs and hit is not None else None
     return totals
+
+def thinking_summaries(db,owner,session,event_ids):
+    """Project recorded thinking-mode activity, never provider reasoning text."""
+    if not event_ids:return {}
+    if len(event_ids)>100:raise ValueError("bounded history page required")
+    marks=",".join("?" for _ in event_ids)
+    rows=db.execute("""SELECT c.event_seq,c.slot,
+            CASE WHEN json_valid(c.result) THEN json_extract(c.result,'$.thinking_mode') END AS mode,
+            CASE WHEN json_valid(c.result) THEN json_extract(c.result,'$.usage') END AS usage,
+            timing.elapsed
+        FROM rebuild_turns t JOIN rebuild_sessions s ON s.id=t.session
+        JOIN events e ON e.seq=t.event
+        JOIN model_calls c ON c.event_seq=t.event AND c.provider=t.provider
+        LEFT JOIN model_call_timing timing ON timing.event_seq=c.event_seq
+            AND timing.provider=c.provider AND timing.slot=c.slot
+        WHERE s.owner=? AND e.actor=? AND t.session=? AND t.state='done'
+            AND t.provider='DeepSeek' AND c.status='done'
+            AND c.slot IN ('rebuild-chat','rebuild-chat-final')
+            AND t.event IN ("""+marks+")",(owner,owner,session,*event_ids)).fetchall()
+    groups={}
+    for r in rows:
+        if r["mode"]!="enabled":continue
+        groups.setdefault(r["event_seq"],[]).append(r)
+    result={}
+    for event,calls in groups.items():
+        tokens=[reasoning_usage(obj(r["usage"])) for r in calls]
+        times=[r["elapsed"] for r in calls]
+        elapsed=sum(times) if all(type(n) in (int,float) and math.isfinite(n) and n>=0 for n in times) else None
+        result[event]={"source":"recorded_activity","model_calls":len(calls),
+            "reasoning_tokens":sum(tokens) if all(n is not None for n in tokens) else None,
+            "model_elapsed":round(elapsed,3) if elapsed is not None else None}
+    return result
 
 def snapshot(chat,owner,session,turn):
     with chat.store.transaction(write=False) as db:
