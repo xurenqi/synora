@@ -1,7 +1,7 @@
 name: Private real environment
 on:
   push:
-    branches: [feature/private-real-environment-20261212]
+    branches: [feature/private-real-environment-20261212, feature/environment-local-weather-20261212]
 permissions:
   contents: read
 jobs:
