@@ -1239,7 +1239,12 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                         raise ValueError("invalid per-turn thinking mode")
                     if settings is not None:
                         chat.configure(settings.providers())
-                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False),new_session=body.get("new_session",False),guest=not admin,environment_headers=env,thinking=body.get("thinking")))
+                    def send():
+                        return chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False),new_session=body.get("new_session",False),guest=not admin,environment_headers=env,thinking=body.get("thinking"))
+                    if admin and body.get("provider")=="DeepSeek" and body.get("thinking")=="enabled" and env.get("HTTP_ACCEPT")=="application/x-ndjson":
+                        from .send_stream import stream_response
+                        return stream_response(start,send)
+                    return response("200 OK",send())
             return response("404 Not Found",{"error":"not found"})
         except PermissionError:
             return response("403 Forbidden",{"error":"operation not permitted"})
