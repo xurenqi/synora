@@ -61,6 +61,30 @@ class MemoryTaskTests(unittest.TestCase):
             self.assertIn("喜欢蓝色",context)
             self.assertNotIn("已提交认知任务",context)
 
+    def test_global_visible_roll_and_audit(self):
+        with tempfile.TemporaryDirectory() as root:
+            log=[]
+            ds=Recorder("DeepSeek",["答复\n<ADD L2>项目一</ADD>","答复\n<ADD TEMP>临时笔记</ADD>"],log)
+            chat=Chat(root,[ds],independent_environment=True)
+            owner="u";a=chat.create(owner);b=chat.create(owner)
+            ace.save_settings(chat.store,owner,"manual","A",False)
+            first=tid();second=tid()
+            chat.send(owner,a,first,"DeepSeek","项目一")
+            chat.send(owner,b,second,"DeepSeek","临时笔记")
+            with chat.store.transaction() as db:
+                self.assertEqual(mt.roll_visible(db,chat.store,owner,[second]),1)
+                self.assertEqual(mt.roll_visible(db,chat.store,owner,[second]),0)
+                data=mt.ledger(db,owner)
+                self.assertEqual([r["body"] for r in data["records"]],["项目一"])
+                self.assertEqual(data["records"][0]["source"]["session"],a)
+                self.assertEqual(data["records"][0]["history"][0]["source"]["turn"],first)
+                self.assertEqual({t["state"] for t in data["tasks"]},{"pending","done"})
+                self.assertTrue(any(e["type"]=="committed" for t in data["tasks"] for e in t["timeline"]))
+                self.assertEqual(mt.ledger(db,"other")["records"],[])
+                self.assertEqual(mt.roll_visible(db,chat.store,owner,[]),1)
+                self.assertEqual(len(mt.ledger(db,owner)["records"]),2)
+            self.assertEqual(len(log),2)
+
     def test_user_injection_and_other_provider(self):
         with tempfile.TemporaryDirectory() as root:
             log=[]
