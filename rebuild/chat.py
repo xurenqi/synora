@@ -892,12 +892,14 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     pref=chat.environment_preferences(owner)
                     if pref["mode"]=="auto" and pref["auto_available"]:
                         account_marker+=' data-environment-auto="true"'
-                        # Disclose the default before sending any chat request.
-                        notice=('<p id="environment-privacy-notice" style="max-width:820px;margin:0 auto 5px;font-size:12px;color:var(--muted)">'
-                            '天气与环境默认使用中国大陆网络出口的粗略城市（可能不准），'
-                            '城市及粗略坐标用于 Open-Meteo 气象查询，不记录定位历史。'
-                            '<a href="/account">隐私设置</a></p>')
-                        html=html.replace('<form id="form">',notice+'<form id="form">',1)
+                    # Keep the existing consent checkbox and handler. Only
+                    # compact its presentation; full notices live in /account.
+                    old_web=('<label id="web-consent" hidden style="display:none;max-width:820px;margin:0 auto 5px;font-size:12px;color:var(--muted)">'
+                        '<input type="checkbox" id="web-allowed"> 本会话允许联网，关闭前持续有效（必要搜索词将发送至外部服务，请勿含私人信息）</label>')
+                    compact_web=('<div id="web-privacy-row" style="display:flex;align-items:center;justify-content:space-between;gap:8px;max-width:820px;margin:0 auto 4px;font-size:12px;color:var(--muted);line-height:1.4">'
+                        '<label id="web-consent" hidden style="display:none;margin:0;white-space:nowrap"><input type="checkbox" id="web-allowed"> 允许联网</label>'
+                        '<a id="privacy-notice-link" href="/account" style="margin-left:auto;color:var(--muted);text-decoration:underline;white-space:nowrap" aria-label="联网与城市级天气隐私说明">隐私说明</a></div>')
+                    html=html.replace(old_web,compact_web,1)
                 html=html.replace("<body>",'<body data-view="'+view+'" data-admin="'+("true" if admin else "false")+'"'+account_marker+'>',1)
                 return response("200 OK",html,html=True,chat_frame=path=="/")
             if method=="GET" and path=="/api/admin/invites" and invites is not None:
