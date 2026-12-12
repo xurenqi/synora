@@ -236,3 +236,53 @@ def graph_view(db,owner,*,request=None):
     return {"schema":"synora.dialogue-type-graph.v1","scope":"turn" if request is not None else "global",
             "label_phase":"post_response","edge_semantics":"current_feedback_on_prior_observations",
             "window":WINDOW,"observations":len(samples),"nodes":nodes,"edges":edges}
+
+
+def scoped_graph(db,owner,*,session=None,turn=None,single_turn=False):
+    """Reuse the existing safe source window; no new memory or model calls."""
+    from . import ma_concept_map as cm
+    events,_,coverage=cm.collect_scoped(db,owner,session=session,turn=turn,single_turn=single_turn)
+    tags=dt.read(db,owner,list(dict.fromkeys(e["id"].rsplit(":",1)[0] for e in events)))
+    graph=graph_view(db,owner,request=turn if turn else None)
+    if session is not None and not single_turn:
+        # Session labels/words are session-local. Learned edges may reflect
+        # older account-wide feedback; do not present them as session events.
+        local=Counter(t for e in events for t in tags.get(e["id"],[]))
+        user_types={t for e in events if e["id"].endswith(":user") for t in tags.get(e["id"],[])}
+        graph["edges"]=[e for e in graph["edges"] if e["source"][5:] in user_types]
+        graph["nodes"]=[dict(id="type:"+t,label=t,kind="dialogue_type",count=local[t],
+            current_user=False,current_ai=False) for t in dt.TYPES
+            if local[t] or any("type:"+t in (e["source"],e["target"]) for e in graph["edges"])]
+        graph["scope"]="current"
+    graph["coverage"]=coverage
+    return graph,events,tags
+
+
+def lexical_overlay(graph,events,tags):
+    """Display observed type/word cooccurrence, never learned utility."""
+    from . import ma_concept_map as cm
+    counts=Counter()
+    denominators=Counter()
+    words_by_type=defaultdict(Counter)
+    for event in events:
+        labels=tags.get(event["id"],[])
+        if not labels:continue
+        words=cm.concepts(event["text"])
+        for label in labels:
+            if label not in dt.TYPES:continue
+            denominators[label]+=1
+            words_by_type[label].update(words)
+        counts.update(words)
+    nodes={n["id"]:{**n,"weight":max(1,n["count"])} for n in graph["nodes"]}
+    edges=[{**e,"kind":"type_feedback","raw_weight":e["signed_bonus"]} for e in graph["edges"]]
+    for label,words in words_by_type.items():
+        key="type:"+label
+        if key not in nodes:continue
+        for word,count in sorted(words.items(),key=lambda v:(-v[1],v[0]))[:5]:
+            wid="word:"+cm._id(word)
+            nodes[wid]={"id":wid,"label":word,"kind":"type_word","weight":counts[word]}
+            edges.append({"source":key,"target":wid,"kind":"type_word_observation",
+                "weight":count/denominators[label],"source_count":count,"directed":False})
+    return {**graph,"mode":"dialogue_type","status":"ready" if nodes else "empty",
+            "nodes":list(nodes.values()),"edges":edges,"total_nodes":len(nodes),
+            "activation_status":"not_recorded","activation":[]}
