@@ -20,14 +20,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install numpy==1.26.4 onnxruntime==1.20.1 tokenizers==0.22.1 transformers==4.57.3 huggingface_hub==0.36.0
+      - run: python -m pip install numpy==1.26.4 onnxruntime==1.20.1 onnx==1.17.0 tokenizers==0.22.1 transformers==4.57.3 huggingface_hub==0.36.0
       - name: Fetch BGE
         run: |
           python - <<'PY'
           import os
           from huggingface_hub import hf_hub_download,HfApi
           root=os.path.join(os.environ['RUNNER_TEMP'],'bge')
-          rev=HfApi().model_info('Xenova/bge-small-zh-v1.5').sha
+          rev='75c43b069aac4d136ba6bc1122f995fedcfd2781'
           print('BGE revision',rev)
           for n in ('tokenizer.json','onnx/model.onnx'):
               hf_hub_download(repo_id='Xenova/bge-small-zh-v1.5',filename=n,revision=rev,local_dir=root)

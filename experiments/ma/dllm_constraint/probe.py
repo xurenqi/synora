@@ -3,7 +3,7 @@ The labels are choices at masked positions, not free-generated facts.
 Single-mask classification and two-mask iterative completion are hypotheses,
 not claimed pretrained entailment heads or a production diffusion algorithm.
 """
-import os,json,time,hashlib,resource,statistics as st
+import os,json,time,hashlib,resource,statistics as st,subprocess,sys
 from pathlib import Path
 import numpy as np
 import onnxruntime as ort
@@ -70,9 +70,13 @@ def main():
  choices=[tok.encode(x,add_special_tokens=False) for x in ("A","B")]
  assert all(len(x)==1 for x in choices) and choices[0]!=choices[1],choices
  a,b=[x[0] for x in choices]
+ source=root/"onnx/model_quantized.onnx"
+ patched=root/"onnx/model_cpu_compatible.onnx"
+ subprocess.run([sys.executable,"-m","experiments.ma.dllm_constraint.lower_conv",str(source),str(patched)],check=True)
+ print("CPU_COMPAT_MODEL_SHA256",sha(patched),flush=True)
  so=ort.SessionOptions();so.intra_op_num_threads=2;so.inter_op_num_threads=1
  start=time.perf_counter()
- sess=ort.InferenceSession(str(root/"onnx/model_quantized.onnx"),sess_options=so,providers=["CPUExecutionProvider"])
+ sess=ort.InferenceSession(str(patched),sess_options=so,providers=["CPUExecutionProvider"])
  load_ms=(time.perf_counter()-start)*1000
  assert {x.name for x in sess.get_inputs()}=={"input_ids","attention_mask"}
  assert "logits" in [x.name for x in sess.get_outputs()]
@@ -123,7 +127,7 @@ def main():
     "iterative_order_agree":bool((first[1]>0)==(second[1]>0)),
     "single_ms":[first[2],second[2]],"iterative_ms":[first[3],second[3]],"tokens":first[4]})
   print("PAIR",i,records[-2]["single"],records[-1]["single"],records[-2]["iterative"],records[-1]["iterative"],flush=True)
- result={"manifest":manifest,"model_revision":REV,"chat_template":bool(tok.chat_template),"model_load_ms":load_ms,
+ result={"manifest":manifest,"model_revision":REV,"cpu_compat_sha256":sha(patched),"chat_template":bool(tok.chat_template),"model_load_ms":load_ms,
  "peak_process_rss_mib":resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024,"records":records,"metrics":{}}
  for lang in ("all","zh","en"):
   rs=[r for r in records if lang=="all" or r["lang"]==lang]
