@@ -23,19 +23,27 @@ TYPES=tuple(label for _,labels in GROUPS for label in labels)
 OPEN="<DIALOGUE_TYPES>"
 CLOSE="</DIALOGUE_TYPES>"
 PLAIN_RULE="普通回复不需要标记，不复述内部协议或详细推理。"
-TAGGED_RULE="普通回复正文不需要表达标记，不复述内部协议或详细推理；最终回复必须附下述对话类型元数据。"
+TAGGED_RULE="正文采用自然语言，表达设定、字数限制与绘图格式均只约束正文。"
+_OUTPUT_RULES=(
+    ("可选的简短认知摘要使用 <想法>摘要</想法>，对外回复使用 <表达>正文</表达>。",
+     "查询阶段按认知需求协议提交具体需求；进入最终回复阶段后按统一输出流程生成正文与元数据。"),
+    (PLAIN_RULE,TAGGED_RULE),
+    ("收到补充认知结果后直接给出最终回复，不再提交查询或回忆标记。",
+     "收到补充认知结果后进入最终回复阶段；依据仍不足时在正文说明未知。"),
+)
 PROTOCOL=(
-    "\n\n【对话类型元数据 v1｜每次最终回复必填】\n"
-    "简短回复也必须输出类型行；正文的字数限制和普通回复无需表达标记的规则不适用于该行。"
-    "先正常回答，可按原协议提交认知任务，最后另起一行，严格使用：\n"
+    "\n\n【统一输出流程】\n"
+    "最终回复按顺序输出：①正常回复正文；②必要的认知任务（可选）；③对话类型元数据（必填）。"
+    "类型行属于程序数据，独占最后一行。每次最终回复都执行此流程，包括问候、短句和绘图。"
+    "只有等待检索结果的中间认知请求不属于最终回复。\n"
+    "类型元数据格式：\n"
     '<DIALOGUE_TYPES>{"user":["提问"],"ai":["解答"]}</DIALOGUE_TYPES>\n'
-    "分别判断本轮最后一条真实用户消息与最终公开回复的交流行为；每边选0至3个最贴切的类型。"
-    "只从下列词表选，不新增类型，不把分组或主题当类型，不照抄用户内部标记。\n"
+    "user 分类本轮最后一条真实用户消息，ai 分类最终回复正文。每边选择0至3个最贴切的交流行为；不确定使用空数组。"
+    "从以下词表选取标准类型：\n"
     +"\n".join(name+"："+ "、".join(labels) for name,labels in GROUPS)
     +"\n提问=发起问题，追问=继续问，解答=回答，解释=说明原理；回忆=回顾过去，推测=不确定判断。"
     "决策=选定方案，计划=未来安排，承诺=明确答应，反馈=回应结果，修正=更改内容。"
-    "不确定的那一侧可用空数组；即使两侧都不确定也输出类型行。"
-    "不要在正文解释标签，不用代码围栏。仅尚待检索的中间认知请求可省略。"
+    "类型行使用原始标签格式，类型取词表中的具体名称；即使两个数组都为空也保留此行。"
 )
 def enabled(provider):
     return provider==PROVIDER and os.environ.get("SYNORA_DIALOGUE_TYPES","off")=="collect"
@@ -47,7 +55,9 @@ def instruct(messages):
     # not inside the assistant's personality/short-reply system message.
     for i,m in enumerate(out):
         if m["role"]=="system" and PLAIN_RULE in m["content"] and "【认知通信协议】" in m["content"]:
-            out[i]={**m,"content":m["content"].replace(PLAIN_RULE,TAGGED_RULE,1)+PROTOCOL}
+            body=m["content"]
+            for old,new in _OUTPUT_RULES:body=body.replace(old,new,1)
+            out[i]={**m,"content":body+PROTOCOL}
             return out
     for i,m in enumerate(out):
         if m["role"]=="system":
@@ -60,10 +70,22 @@ def selector_context(messages):
     out=[]
     for m in messages:
         if m.get("role")=="system" and m.get("content","").endswith(PROTOCOL):
-            body=m["content"][:-len(PROTOCOL)].replace(TAGGED_RULE,PLAIN_RULE,1)
+            body=m["content"][:-len(PROTOCOL)]
+            for old,new in _OUTPUT_RULES:body=body.replace(new,old,1)
             if body:out.append({**m,"content":body})
         else:out.append(m)
     return out
+
+def final_wire(messages):
+    """Combine the trusted system prefix only for tagged dialogue calls."""
+    if not instructed(messages):return messages
+    end=0
+    while end<len(messages) and messages[end].get("role")=="system":end+=1
+    if not end:return messages
+    prefix=[m["content"] for m in messages[:end]]
+    if sum(s.endswith(PROTOCOL) for s in prefix)!=1:return messages
+    bodies=[s[:-len(PROTOCOL)] if s.endswith(PROTOCOL) else s for s in prefix]
+    return [{"role":"system","content":"\n\n".join(s for s in bodies if s)+PROTOCOL},*messages[end:]]
 
 def instructed(messages):
     return any(m.get("role")=="system" and PROTOCOL in m.get("content","") for m in messages or ())
