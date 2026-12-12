@@ -15,9 +15,17 @@ const rows=[
   for(const [name,cfg] of [['desktop',{viewport:{width:1280,height:800}}],['mobile',{viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true}]]){
    const context=await browser.newContext(cfg),page=await context.newPage(),errors=[];
    page.on('pageerror',e=>errors.push(e.message));
+   let savedSettings={DeepSeek:{enabled:true,configured:true,model:'fixture',thinking:'enabled',native_mode:'independent'},Qwen:{enabled:true,configured:true,model:'fixture-q',endpoint:'https://example.test'}},settingsPosts=[];
    await page.route('http://chat.test/**',route=>{
     const path=new URL(route.request().url()).pathname;
     if(path==='/')return route.fulfill({contentType:'text/html',body:pageHtml});
+    if(path==='/api/settings'){
+     if(route.request().method()==='POST'){
+      const body=route.request().postDataJSON();settingsPosts.push(body);
+      savedSettings={...savedSettings,[body.provider]:{...savedSettings[body.provider],thinking:body.thinking,native_mode:body.native_mode}};
+     }
+     return route.fulfill({json:savedSettings});
+    }
     if(path==='/api/sessions')return route.fulfill({json:{sessions:[{id:sid,title:'Test',created:1700000000}],deleted_sessions:[],providers:['DeepSeek'],web_available:false,ma_available:false}});
     if(path==='/api/history/'+sid)return route.fulfill({json:rows});
     return route.fulfill({json:{},status:404});
@@ -78,6 +86,26 @@ const rows=[
    await fold.first().locator('summary').click();
    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    assert(await page.evaluate(()=>{const m=document.getElementById('messages');return m.scrollHeight-m.clientHeight-m.scrollTop>100;}));
+   // Settings switch must round-trip separately from the thinking toggle.
+   await page.evaluate(()=>$('settings').onclick());
+   const config=page.locator('#config');
+   assert(await config.isVisible());
+   assert.equal(await page.locator('#config-native-mode').inputValue(),'independent');
+   await page.locator('#config-native-mode').selectOption('native');
+   await page.locator('#config-form button.primary').click();
+   await page.locator('#config-status').filter({hasText:'已保存'}).waitFor();
+   assert.equal(settingsPosts.at(-1).native_mode,'native');
+   assert.equal(settingsPosts.at(-1).thinking,'enabled');
+   assert.equal(settingsPosts.at(-1).key,'');
+   await page.locator('#config-close').click();
+   await page.evaluate(()=>$('settings').onclick());
+   assert.equal(await page.locator('#config-native-mode').inputValue(),'native');
+   await page.locator('#config-native-mode').selectOption('independent');
+   await page.locator('#config-form button.primary').click();
+   await page.locator('#config-status').filter({hasText:'已保存'}).waitFor();
+   assert.equal(settingsPosts.at(-1).native_mode,'independent');
+   assert.equal(settingsPosts.at(-1).thinking,'enabled');
+   await page.locator('#config-close').click();
    assert.deepEqual(errors,[]);
    console.log('REASONING_FOLD_BROWSER_PASS',name);
    await context.close();
