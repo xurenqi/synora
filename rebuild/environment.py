@@ -134,11 +134,22 @@ def geocode(city,country):
             lat=round(number(p["latitude"],-90,90),1)
             lon=round(number(p["longitude"],-180,180),1)
         except (KeyError,ValueError):continue
-        rows.append((lat,lon))
+        rows.append((lat,lon,p))
     if not rows:return None
-    # Reject genuinely ambiguous same-name cities rather than guess.
-    if any(abs(a-rows[0][0])>.2 or abs(b-rows[0][1])>.2 for a,b in rows[1:]):return None
-    return rows[0]
+    a,b,first=rows[0]
+    conflicts=[p for x,y,p in rows[1:] if abs(x-a)>.2 or abs(y-b)>.2]
+    # Match the existing public weather adapter: a clearly dominant major
+    # administrative city may outrank same-named small settlements, but
+    # genuinely ambiguous cities still require clarification.
+    pop=first.get("population")
+    dominant=(type(pop) in (int,float) and pop>=1000000
+        and first.get("feature_code") in ("PPLC","PPLA")
+        and all(p.get("feature_code")=="PPL"
+            and (p.get("population") is None or
+                 type(p.get("population")) in (int,float) and 0<=p["population"]<pop/100)
+            for p in conflicts))
+    if conflicts and not dominant:return None
+    return a,b
 
 def weather_code(code):
     if code==0:return "晴朗"
