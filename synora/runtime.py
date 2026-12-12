@@ -1,6 +1,8 @@
 """Explicit, event-driven model calls; no background inference."""
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
+from collections import OrderedDict
+from threading import Lock
 import asyncio
 import json
 import os
@@ -20,6 +22,47 @@ class Reply:
     usage: dict
     remember: bool = False
     decision_detail: str | None = None
+    reasoning_content: str | None = field(default=None, repr=False, compare=False)
+
+# Short-lived display only; never put reasoning into durable call receipts.
+_REASONING = OrderedDict()
+_REASONING_LOCK = Lock()
+_REASONING_TTL = 3600
+_REASONING_LIMIT = 128
+_REASONING_CHARS = 32768
+
+def _prune_reasoning(now):
+    for key, (expires, _) in list(_REASONING.items()):
+        if expires <= now:
+            _REASONING.pop(key, None)
+
+def _remember_reasoning(store, event, slot, value):
+    if not isinstance(value, str) or not value.strip():
+        return
+    now = time.monotonic()
+    if len(value) > _REASONING_CHARS:
+        value = value[:_REASONING_CHARS] + "\n…（显示长度已达上限）"
+    key = (str(store.path.resolve()), event, slot)
+    with _REASONING_LOCK:
+        _prune_reasoning(now)
+        _REASONING[key] = (now + _REASONING_TTL, value)
+        _REASONING.move_to_end(key)
+        while len(_REASONING) > _REASONING_LIMIT:
+            _REASONING.popitem(last=False)
+
+def transient_reasoning(store, event, slot):
+    with _REASONING_LOCK:
+        _prune_reasoning(time.monotonic())
+        item = _REASONING.get((str(store.path.resolve()), event, slot))
+        return item[1] if item else None
+
+def discard_reasoning(store, events):
+    prefix = str(store.path.resolve())
+    events = set(events)
+    with _REASONING_LOCK:
+        for key in list(_REASONING):
+            if key[0] == prefix and key[1] in events:
+                _REASONING.pop(key, None)
 
 class CompatibleProvider:
     """OpenAI-compatible endpoint configured by the operator, never by a model."""
@@ -61,10 +104,16 @@ class CompatibleProvider:
         if len(raw) > 8_000_000:
             raise ValueError("provider response too large")
         result = json.loads(raw)
+        return self._decode_reply(result)
+
+    def _decode_reply(self, result):
         message = result["choices"][0]["message"]
         if not isinstance(message.get("content"), str):
             raise ValueError("provider did not return text")
-        return Reply(message["content"], result.get("usage") or {})
+        reasoning = message.get("reasoning_content")
+        if self.name != "DeepSeek" or self.thinking != "enabled" or not isinstance(reasoning, str):
+            reasoning = None
+        return Reply(message["content"], result.get("usage") or {}, reasoning_content=reasoning)
 
 class MockProvider:
     name, model = "mock", "echo"
@@ -110,9 +159,11 @@ class Runtime:
         return context
 
     async def respond(self, name, messages, *, event_seq, slot="default", structured=False, envelope=None):
-        if type(event_seq) is not int or event_seq <= 0 or not any(
-            e["seq"] == event_seq for e in self.store.events(after=event_seq-1, limit=1)
-        ):
+        if type(event_seq) is not int or event_seq <= 0:
+            raise ValueError("a real persisted triggering event is required")
+        trigger = next((e for e in self.store.events(after=event_seq-1, limit=1)
+                        if e["seq"] == event_seq), None)
+        if trigger is None:
             raise ValueError("a real persisted triggering event is required")
         if not messages or any(not isinstance(m, dict) or m.get("role") not in ("system","user","assistant") or not isinstance(m.get("content"), str) for m in messages):
             raise ValueError("valid messages required")
@@ -144,4 +195,9 @@ class Runtime:
             self.calls.finish(event_seq, provider, slot, ticket, elapsed=time.monotonic()-start)
             raise
         self.calls.finish(event_seq, provider, slot, ticket, reply=reply, elapsed=time.monotonic()-start)
-        return reply
+        if (name == "DeepSeek" and getattr(provider, "thinking", None) == "enabled"
+                and slot in ("rebuild-chat", "rebuild-chat-final")
+                and trigger["topic"] == "rebuild.chat.requested"
+                and trigger["payload"].get("reasoning_display") is True):
+            _remember_reasoning(self.store, event_seq, slot, reply.reasoning_content)
+        return replace(reply, reasoning_content=None) if reply.reasoning_content is not None else reply
