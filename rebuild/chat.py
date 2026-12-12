@@ -919,9 +919,16 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     raise ValueError("invalid star map window")
                 single_turn=window==["turn"]
                 mode="mode="+query.get("mode",["concept" if path=="/api/star-map" else "raw"])[0]
-                if path=="/api/star-map" and mode not in ("mode=concept","mode=semantic"):
+                if path=="/api/star-map" and mode not in ("mode=concept","mode=semantic","mode=dialogue_type"):
                     raise ValueError("invalid personal graph mode")
                 if "edges" in query:mode+="&edges="+query["edges"][0]
+                if mode=="mode=dialogue_type":
+                    with chat.store.transaction(write=False) as db:
+                        graph,events,tags=dl.scoped_graph(db,owner,session=session,turn=turn,single_turn=single_turn)
+                    # Tokenization is outside the read transaction.
+                    try:result=dl.lexical_overlay(graph,events,tags)
+                    except ImportError:result=dl.lexical_overlay(graph,[],{})
+                    return response("200 OK",result)
                 concept_modes={"mode=concept":"all","mode=concept&edges=cooccurrence":"cooccurrence",
                                "mode=concept&edges=concept_transition":"concept_transition"}
                 if mode in concept_modes:
