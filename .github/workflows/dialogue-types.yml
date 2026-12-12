@@ -1,0 +1,19 @@
+name: Dialogue type annotation framework
+on:
+  push:
+    branches: [feature/dialogue-type-tags-20261212]
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v4
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r rebuild/requirements.txt
+      - run: python -m unittest rebuild.test_dialogue_types rebuild.test_chat rebuild.test_ace_dispatch rebuild.test_ace_memory_tasks -v

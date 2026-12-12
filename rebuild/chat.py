@@ -21,7 +21,7 @@ from .layers import Layers, selection_message, auxiliary_message, DEFAULT_L0, hi
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment, fflogs_commands
-from . import feedback, auto_feedback, cognition, observe, layer_view, longterm, ace, ace_memory_tasks as mt, cognitive_prompts as cp
+from . import feedback, auto_feedback, cognition, observe, layer_view, longterm, ace, ace_memory_tasks as mt, cognitive_prompts as cp, dialogue_types as dt
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -69,6 +69,7 @@ class Chat:
                 created REAL NOT NULL)""")
             db.execute("CREATE INDEX IF NOT EXISTS rebuild_turns_session ON rebuild_turns(session,created)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS rebuild_one_pending ON rebuild_turns(session) WHERE state='pending'")
+            dt.init(db)
 
     def live_state(self, owner):
         if self.independent_environment:
@@ -224,6 +225,9 @@ class Chat:
                     value=json.loads(row["final_result"] if row["final_status"]=="done" else row["result"])
                     if isinstance(value,dict) and isinstance(value.get("text"),str):
                         candidate=value["text"]
+                        payload=json.loads(db.execute("SELECT payload FROM events WHERE seq=?",(row["event"],)).fetchone()[0])
+                        if payload.get("dialogue_types_version")==dt.VERSION and row["provider"]==dt.PROVIDER:
+                            candidate=mt.parse(dt.parse(candidate)[0])[0]
                         if not self.independent_environment:
                             answer=candidate
                         elif row["final_status"]=="done":
@@ -241,10 +245,22 @@ class Chat:
             state="done" if answer is not None else "uncertain"
             db.execute("UPDATE rebuild_turns SET state=?,answer=? WHERE id=? AND state='pending'",
                 (state,answer,row["id"]))
+            if state=="done":
+                self._capture_dialogue_types(db,owner,session,row["id"],row["event"],row["provider"],answer)
             db.execute("""UPDATE model_calls SET status='uncertain',ticket=NULL
                 WHERE event_seq=? AND slot IN ('rebuild-chat','rebuild-chat-final','rebuild-cognition-classify','rebuild-cognition-final-classify','rebuild-cognition-plan','rebuild-cognition-review') AND status='pending'""",
                 (row["event"],))
             self.store._event(db,"rebuild.chat.recovered",{"session":session,"turn":row["id"],"state":state},owner)
+
+    def _capture_dialogue_types(self,db,owner,session,turn,event,provider,answer):
+        db.execute("SAVEPOINT dialogue_type_capture")
+        try:
+            dt.capture(db,owner,session,turn,event,provider,answer)
+        except Exception as exc:
+            db.execute("ROLLBACK TO dialogue_type_capture")
+            logging.getLogger(__name__).warning("Dialogue type capture skipped: %s",type(exc).__name__)
+        finally:
+            db.execute("RELEASE dialogue_type_capture")
 
     def history(self, owner, session):
         with self.store.transaction(write=False) as db:
@@ -579,6 +595,8 @@ class Chat:
                     evidence["source_context_version"]=1
                     messages=source_context(plan,reversed(rows[:visible]),current_user_message,safe_quote)
                     model_prompt=current_user_message
+                if self.independent_environment and dt.enabled(provider):
+                    evidence["dialogue_types_version"]=dt.VERSION
                 event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
                 db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
                 dispatch={"kind":"legacy"}
@@ -676,6 +694,8 @@ class Chat:
                 ma_lookup=None
                 logging.getLogger(__name__).warning("MA observer skipped: %s",type(exc).__name__)
         had_demand=False
+        if evidence.get("dialogue_types_version")==dt.VERSION:
+            messages=dt.instruct(messages)
         try:
             if self.independent_environment:
                 extras={k:v for k,v in self.cognitive_tools.items() if k not in ({WEB_TOOL}|DIRECT_WEB_TOOLS) or web_allowed}
@@ -696,6 +716,8 @@ class Chat:
                 answer=grounded
             db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(answer,request_id))
             self._completion(db,owner,event,"done")
+            if evidence.get("dialogue_types_version")==dt.VERSION:
+                self._capture_dialogue_types(db,owner,session,request_id,event,provider,answer)
             if self.independent_environment:
                 db.execute("SAVEPOINT ace_memory_capture")
                 try:
