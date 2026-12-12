@@ -158,6 +158,10 @@ aside h2{font-size:11px;font-weight:600;letter-spacing:.06em;margin:25px 10px 9p
 .answer-summary{color:var(--muted);font-size:13px;line-height:1.6;margin:0 0 10px;min-width:0;max-width:100%}
 .answer-summary>summary{cursor:pointer;min-height:30px;display:list-item;width:fit-content;max-width:100%}
 .answer-summary>div{margin:4px 0 8px;padding-left:10px;border-left:2px solid currentColor;white-space:pre-wrap;overflow-wrap:anywhere}
+.reasoning-fold{margin:4px 0 10px;color:var(--muted);font-size:13px;min-width:0;max-width:100%;border:1px solid var(--line,currentColor);border-radius:10px}
+.reasoning-fold>summary{cursor:pointer;display:list-item;padding:11px 12px;min-height:44px;box-sizing:border-box;line-height:22px;touch-action:manipulation}
+.reasoning-fold>div{white-space:pre-wrap;overflow-wrap:anywhere;max-height:min(45vh,340px);overflow:auto;overscroll-behavior:contain;padding:0 12px 12px;line-height:1.65}
+.reasoning-fold>summary:focus-visible,.reasoning-fold>div:focus-visible{outline:2px solid currentColor;outline-offset:-2px}
 .svg-preview{margin:12px 0;border:1px solid #dde2ec;border-radius:12px;overflow:hidden;background:#fff;max-width:100%;white-space:normal}.svg-preview img{display:block;width:100%;height:auto;max-height:480px;object-fit:contain;padding:10px;box-sizing:border-box}.svg-preview.svg-preview-raster img{max-height:none}.svg-preview img[hidden]{display:none}.svg-export-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:6px 10px 0}.svg-export-bar button{font:inherit;font-size:12px;cursor:pointer;border:1px solid #dce2ec;border-radius:6px;background:#fff;color:#34445c;padding:5px 10px}.svg-export-bar button:disabled{opacity:.6;cursor:wait}.svg-export-bar span{font-size:11px;color:#64748b}.svg-preview details{border-top:1px solid #e5e7eb;padding:8px 12px;font-size:12px;color:#536075}.svg-preview summary{cursor:pointer}.svg-preview pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:8px 0}
 .bubble.ai .observe-card{margin:0 0 12px;padding:0;border:0;font-size:13px;color:#77727f;min-width:0;width:100%}
 .bubble.ai .observe-card>summary{display:flex;align-items:center;gap:9px;width:fit-content;max-width:100%;list-style:none;min-height:30px;line-height:1.5;overflow-wrap:anywhere}
@@ -792,7 +796,12 @@ function bubble(who,content,cls,meta={}){
  const d=document.createElement('div');d.className='bubble '+cls;const s=document.createElement('small');s.textContent=who+(meta.created?' · '+shortStamp(meta.created):'');d.append(s);
  if(meta.quote)d.append(quoteBox(meta.quote));
  if(meta.observe)d.append(observation(meta.observe,current));
- if(meta.role==='ai'&&typeof meta.answerSummary==='string'&&meta.answerSummary.trim()){
+ if(meta.role==='ai'&&typeof meta.reasoning==='string'&&meta.reasoning.trim()){
+  const box=document.createElement('details');box.className='reasoning-fold';
+  const title=document.createElement('summary');title.textContent='思考过程';
+  const body=document.createElement('div');body.tabIndex=0;body.textContent=meta.reasoning;
+  box.append(title,body);d.append(box);
+ }else if(meta.role==='ai'&&typeof meta.answerSummary==='string'&&meta.answerSummary.trim()){
   const box=document.createElement('details');box.className='answer-summary';
   const title=document.createElement('summary');title.textContent='思考摘要 · 回答依据';
   const basis=document.createElement('div');basis.textContent=meta.answerSummary;box.append(title,basis);d.append(box);
@@ -824,9 +833,11 @@ async function history(){
  if(!current)return;const id=current;const rows=await api('/api/history/'+id);if(id!==current)return;
  lastDone=rows.filter(r=>r.state==='done').at(-1)?.id||null;controls();
  const openTurns=new Set(Array.from($('messages').querySelectorAll('.observe-card[open]')).map(e=>e.closest('.bubble')?.dataset.turn).filter(Boolean));
+ const openReasoning=new Map(Array.from($('messages').querySelectorAll('.reasoning-fold[open]')).map(e=>[e.closest('.bubble')?.dataset.turn,e.querySelector('div')?.scrollTop||0]));
  $('messages').replaceChildren();visibleMessages=[];if(!rows.length)emptyState();else welcomeText=null;
  for(const r of rows){bubble('我',r.prompt,'user',{turn:r.id,role:'user',created:r.created,quote:r.quote});
- const b=r.state==='done'?bubble(r.display_provider||r.provider,r.answer,'ai',{turn:r.id,role:'ai',observe:r.id,answerSummary:r.answer_summary}):bubble('状态',r.state==='pending'?'处理中或待核实':'未确认结果；未自动重发','ai',{observe:r.id});b.dataset.turn=r.id;const detail=b.querySelector('.observe-card');if(detail&&(openTurns.has(r.id)||(adminView&&r.id===rows.at(-1)?.id)))detail.open=true;}
+ const b=r.state==='done'?bubble(r.display_provider||r.provider,r.answer,'ai',{turn:r.id,role:'ai',observe:r.id,answerSummary:r.answer_summary,reasoning:r.reasoning_content}):bubble('状态',r.state==='pending'?'处理中或待核实':'未确认结果；未自动重发','ai',{observe:r.id});b.dataset.turn=r.id;const detail=b.querySelector('.observe-card');if(detail&&(openTurns.has(r.id)||(adminView&&r.id===rows.at(-1)?.id)))detail.open=true;
+ const fold=b.querySelector('.reasoning-fold');if(fold&&openReasoning.has(r.id)){fold.open=true;fold.querySelector('div').scrollTop=openReasoning.get(r.id);}}
  shareCount();$('messages').scrollTop=$('messages').scrollHeight;updateChatStarMap();return rows;
 }
 async function liveObservation(session,turn,panel,bubbleNode,epoch,onConfirmed){
