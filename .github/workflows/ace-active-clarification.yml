@@ -19,4 +19,13 @@ jobs:
         with:
           node-version: '22'
       - run: python -m pip install -r rebuild/requirements.txt
+      - name: Compare two failed feedback regressions against unchanged release
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/baseline" 152a501178dc6a47dbca603d0a6e41b4f4d04ec0
+          cd "$RUNNER_TEMP/baseline"
+          set +e
+          python -m unittest rebuild.test_cognitive_routing.CognitiveRoutingTests.test_environment_updates_only_on_significant_change rebuild.test_cognitive_routing.CognitiveRoutingTests.test_qwen_selects_only_useful_context -v
+          baseline_status=$?
+          echo "UNCHANGED_RELEASE_FEEDBACK_STATUS=$baseline_status"
+          exit 0
       - run: python -m unittest rebuild.test_active_clarification rebuild.test_ace_dispatch rebuild.test_cognition rebuild.test_cognitive_prompts rebuild.test_cognitive_routing rebuild.test_ma_advisor -v
