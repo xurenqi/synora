@@ -149,6 +149,16 @@ def prepare(db,owner,query,rows,request,*,before,policy_mode):
                        if ma_learning.safe(r["prompt"])])
     report={"mode":policy_mode,"query_types":dist,"observations":0,"learned_pairs":0,"bonuses":{}}
     if not dist:return report
+    samples=historical_samples(db,owner,request,before=before,rows=rows,tags=tags)
+    matrix=accumulate(samples)
+    report.update(observations=len(samples),learned_pairs=len(matrix),
+        bonuses={r["id"]:bonus(dist,tags.get(r["id"],[]),matrix) for r in rows})
+    return report
+
+
+def historical_samples(db,owner,request,*,before,rows=(),tags=None):
+    """Shared validated observation set for scoring and read-only projection."""
+    if tags is None:tags={}
     receipts=db.execute("""SELECT f.turn,f.offers FROM rebuild_dialogue_type_feedback f
         JOIN rebuild_turns t ON t.id=f.turn JOIN rebuild_sessions s ON s.id=t.session
         LEFT JOIN rebuild_session_options o ON o.session=s.id
@@ -172,7 +182,57 @@ def prepare(db,owner,query,rows,request,*,before,policy_mode):
             # Direct MA projection is not independent evidence of relevance.
             # Old receipts lacking a selector marker are neutral.
             samples.append((qtypes,stypes,reward(db,owner,turn,o),o.get("qwen_selected") is True))
+    return samples
+
+
+def graph_view(db,owner,*,request=None):
+    """Read-only type layer for a star map, not a replay of neuronal activation.
+
+    Global view uses the same bounded observations and signed bonuses as the
+    learner. A turn view uses only history preceding that turn, and reports
+    post-response labels separately. No message text, source IDs or digests
+    are emitted; graph nodes are type labels, not extra MA token nodes.
+    """
+    if not isinstance(owner,str) or not owner:raise ValueError("owner required")
+    before=float("inf")
+    current={"user":[],"ai":[]}
+    if request is not None:
+        if not isinstance(request,str) or len(request)!=32:raise ValueError("invalid turn")
+        row=db.execute("""SELECT t.created FROM rebuild_turns t
+            JOIN rebuild_sessions s ON s.id=t.session
+            LEFT JOIN rebuild_session_options o ON o.session=s.id
+            WHERE t.id=? AND s.owner=? AND t.state='done' AND o.deleted_at IS NULL""",
+            (request,owner)).fetchone()
+        if row is None:raise KeyError("turn unavailable")
+        before=row["created"]
+        tags=dt.read(db,owner,[request])
+        current={role:tags.get(request+":"+role,[]) for role in current}
+    recent=db.execute("""SELECT t.id FROM rebuild_turns t
+        JOIN rebuild_sessions s ON s.id=t.session
+        LEFT JOIN rebuild_session_options o ON o.session=s.id
+        WHERE s.owner=? AND t.state='done' AND o.deleted_at IS NULL
+        AND t.created<=? AND t.id<>? ORDER BY t.created DESC,t.event DESC LIMIT ?""",
+        (owner,before,request or "",HISTORY)).fetchall()
+    tags=dt.read(db,owner,[r["id"] for r in recent])
+    counts=Counter(label for labels in tags.values() for label in labels)
+    samples=historical_samples(db,owner,request or "",before=before)
     matrix=accumulate(samples)
-    report.update(observations=len(samples),learned_pairs=len(matrix),
-        bonuses={r["id"]:bonus(dist,tags.get(r["id"],[]),matrix) for r in rows})
-    return report
+    edges=[]
+    active=set(current["user"]+current["ai"])
+    for (q,t),(pos,neg,used,exposure) in sorted(matrix.items()):
+        if request is not None and q not in current["user"]:continue
+        score=bonus({q:1.},[t],matrix)
+        # Unknown and unselected observations alone do not create edges.
+        if not score:continue
+        active.update((q,t))
+        edges.append({"source":"type:"+q,"target":"type:"+t,"weight":abs(score)/LIMIT,
+                      "signed_bonus":score,"positive_mass":pos,"negative_mass":neg,
+                      "qwen_mass":used,"exposure_mass":exposure,"directed":True})
+    if request is None:active.update(counts)
+    nodes=[{"id":"type:"+label,"label":label,"kind":"dialogue_type",
+            "count":counts[label],"current_user":label in current["user"],
+            "current_ai":label in current["ai"]}
+           for label in dt.TYPES if label in active]
+    return {"schema":"synora.dialogue-type-graph.v1","scope":"turn" if request is not None else "global",
+            "label_phase":"post_response","edge_semantics":"current_feedback_on_prior_observations",
+            "window":WINDOW,"observations":len(samples),"nodes":nodes,"edges":edges}
