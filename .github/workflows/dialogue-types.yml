@@ -12,8 +12,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-python@v4
         with:
           python-version: '3.12'
       - run: python -m pip install -r rebuild/requirements.txt
+      - name: Compare two pre-existing regression failures on unchanged release
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/dialogue-baseline" 152a501178dc6a47dbca603d0a6e41b4f4d04ec0
+          cd "$RUNNER_TEMP/dialogue-baseline"
+          python -m unittest rebuild.test_chat.ChatTests.test_multiturn_and_reopen rebuild.test_chat.ChatTests.test_recover_saved_receipt_without_model_call -v
+        continue-on-error: true
       - run: python -m unittest rebuild.test_dialogue_types rebuild.test_chat rebuild.test_ace_dispatch rebuild.test_ace_memory_tasks -v

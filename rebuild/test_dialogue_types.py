@@ -42,6 +42,11 @@ class DialogueTypeTests(unittest.TestCase):
   self.run_route("A",[tagged("答复")],[],"答复",1)
  def test_preflight(self):
   self.run_route("B",[tagged("答复")],['{"context":"","need":""}'],"答复",2)
+ def test_postjudge_pass(self):
+  self.run_route("C",[tagged("答复")],['{"decision":"pass","reply":"答复","context":"","need":"","ace_route":"C"}'],"答复",2)
+ def test_postjudge_revision(self):
+  self.run_route("C",[tagged("初答",("日常",),("闲聊",)),tagged("答复")],
+      ['{"decision":"revise","reply":"","context":"复核","need":"","ace_route":"C"}'],"答复",3)
  def test_disabled_and_missing(self):
   for mode,output in (("off","普通回复"),("collect","普通回复"),("collect","普通回复\n"+dt.OPEN+"bad")):
    with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":mode}):
