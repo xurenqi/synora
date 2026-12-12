@@ -1118,7 +1118,7 @@ $('form').onsubmit=e=>{
  input.value='';clearQuote();resizeInput();renderQueue();drainQueue();
 };
 let cognitionData=null,cognitionTab="base_l0",cognitionDraft=null,cognitionView=null;
-const cognitionNames={base_l0:'L0 基础认知',L0:'L0 补充认知',L1:'L1 长期认知',L2:'L2 参考记忆',L3:'L3 对话上下文',L4:'L4 历史记忆',temporary:'临时认知',needs:'信息需求',automatic:'自动认知',prompts:'认知提示词',ace:'自适应认知编排（ACO）'};
+const cognitionNames={base_l0:'L0 基础认知',L0:'L0 补充认知',L1:'L1 长期认知',L2:'L2 参考记忆',L3:'L3 对话上下文',L4:'L4 历史记忆',temporary:'临时认知',needs:'信息需求',automatic:'自动认知',dsnotes:'DS 自主笔记',prompts:'认知提示词',ace:'自适应认知编排（ACO）'};
 const cognitionHints={base_l0:'这是当前实际生效的基础认知正文，可随时修改。保存后从下一轮对话起使用。',L0:'独立补充认知，保留原有内容，与基础认知共同使用。',L1:'长期背景，供交流模型与认知整理使用。',L2:'参考资料，由认知模型按需筛选，不默认全部传给交流模型。',temporary:'你补充的临时背景，与自动认知独立存在，清空即可停止使用。',needs:'你建议模型关注的信息，不会直接触发工具或替代权限判断。'};
 function cognitionTime(t){return typeof t==='number'?new Date(t*1000).toLocaleString('zh-CN'):'时间未知';}
 function cognitionStatus(c){return '有效 '+(c?.valid||0)+' · 未确认 '+(c?.uncertain||0)+' · 格式无效 '+(c?.invalid||0)+' · 进行中 '+(c?.pending||0);}
@@ -1434,6 +1434,65 @@ async function renderMA(host){
   await renderMAObservations(host);
  }catch(e){note.textContent='读取失败：'+e.message;}
 }
+async function openNoteSource(source){
+ if(!source?.available)return;
+ if(composerLocked()||firstRetry){$('cognition-status').textContent='请先结束当前发送或核对未确认消息。';return;}
+ try{
+  if(!sessions.some(s=>s.id===source.session)){const data=await api('/api/sessions');sessions=data.sessions;deletedSessions=data.deleted_sessions||[];}
+  if(!sessions.some(s=>s.id===source.session))throw Error('原会话已不可用');
+  $('cognition-dialog').close();await selectSession(source.session);
+  const node=[...$('messages').querySelectorAll('.bubble')].find(e=>e.dataset.turn===source.turn);
+  if(!node)throw Error('原消息已不可用');
+  node.scrollIntoView({block:'center',behavior:'smooth'});node.animate([{outline:'3px solid #e8a33a',backgroundColor:'rgba(232,163,58,.17)'},{outline:'0 solid transparent',backgroundColor:'transparent'}],{duration:2500});
+ }catch(e){status(e.message);}
+}
+function noteSource(host,source){
+ if(!source?.available){const m=document.createElement('small');m.textContent='原文不可用';host.append(m);return;}
+ const b=smallButton('跳转原文 · '+cognitionTime(source.created),()=>openNoteSource(source));host.append(b);
+}
+function noteBadge(card,state){
+ const palette={new:'#278a5c',changed:'#c47a19',pending:'#8c63c9',inactive:'#7c8490',error:'#c14949'};
+ card.style.borderLeft='4px solid '+(palette[state]||palette.new);
+}
+function noteDiff(host,before,after){
+ // Character-level common prefix/suffix; safe text nodes, no innerHTML.
+ const a=Array.from(before),b=Array.from(after);let i=0,j=0;
+ while(i<Math.min(a.length,b.length)&&a[i]===b[i])i++;
+ while(j<Math.min(a.length,b.length)-i&&a[a.length-1-j]===b[b.length-1-j])j++;
+ const p=document.createElement('p');p.append(document.createTextNode(a.slice(0,i).join('')));
+ const del=document.createElement('del');del.textContent=a.slice(i,a.length-j).join('');del.style.background='rgba(196,73,73,.16)';
+ const ins=document.createElement('ins');ins.textContent=b.slice(i,b.length-j).join('');ins.style.background='rgba(39,138,92,.18)';
+ p.append(del,ins,document.createTextNode(j?b.slice(b.length-j).join(''):''));host.append(p);
+}
+async function renderDSNotes(host){
+ host.textContent='正在读取自主笔记…';
+ try{
+  const data=await api('/api/cognition/ds-notes');if(cognitionTab!=='dsnotes'||!host.isConnected)return;
+  host.replaceChildren();
+  const labels={L1:'长期认知',L2:'参考记忆',TEMP:'临时认知',NEEDS:'信息需求'};
+  cognitionCard(host,'DS 自主笔记','仅展示由 DS 自主提交的认知。来源、时间、版本与处理状态由程序管理。');
+  for(const layer of ['L1','L2','TEMP','NEEDS']){
+   const section=document.createElement('section'),title=document.createElement('h3');const records=data.records.filter(r=>r.layer===layer);title.textContent=labels[layer]+' · '+records.filter(r=>r.active).length+' 条有效';section.append(title);host.append(section);
+   for(const r of records){
+    const card=cognitionCard(section,(r.active?(r.revision===1?'新增':'已修正'):'已失效')+' · v'+r.revision,r.body);
+    noteBadge(card,!r.active?'inactive':r.revision>1?'changed':'new');
+    const meta=document.createElement('p');meta.className='cognition-meta';meta.textContent='创建 '+cognitionTime(r.created_at)+' · 更新 '+cognitionTime(r.updated_at)+' · 可追溯来源 '+r.source_count+' 个';card.append(meta);noteSource(card,r.source);
+    const history=document.createElement('details'),summary=document.createElement('summary');summary.textContent='历史版本 · '+r.history.length;history.append(summary);card.append(history);
+    r.history.forEach((v,i)=>{const old=r.history[i+1];const item=cognitionCard(history,'v'+v.revision+' · '+cognitionTime(v.created)+(v.active?'':' · 失效'),v.body);if(old&&old.body!==v.body)noteDiff(item,old.body,v.body);noteSource(item,v.source);});
+   }
+   if(!records.length)cognitionCard(section,'暂无记录','尚无已沉淀的自主认知。');
+  }
+  const pending=document.createElement('h3');pending.textContent='提交与处理历史';host.append(pending);
+  for(const t of data.tasks){
+   const card=cognitionCard(host,({pending:'等待沉淀',done:'已处理',rejected:'未接受'}[t.state]||t.state)+' · '+labels[t.layer]+' · '+({ADD:'新增',REPLACE:'修正',DELETE:'删除'}[t.op]||t.op),t.body);
+   noteBadge(card,t.state==='pending'?(t.reason?'error':'pending'):t.state==='rejected'?'error':t.op==='REPLACE'?'changed':t.op==='DELETE'?'inactive':'new');
+   noteSource(card,t.source);
+   const detail=document.createElement('details'),summary=document.createElement('summary');summary.textContent='处理记录 · '+cognitionTime(t.created);detail.append(summary);card.append(detail);
+   for(const e of t.timeline){const p=document.createElement('p');p.textContent=cognitionTime(e.time)+' · '+({submitted:'已提交',committed:'已写入',transition:'状态变化'}[e.type]||e.type)+(e.to?' · '+e.to:'')+(e.reason?' · '+e.reason:'');detail.append(p);}
+   if(!t.timeline.length){const p=document.createElement('p');p.textContent='旧任务未保留完整事件历史。';detail.append(p);}
+  }
+ }catch(e){if(cognitionTab==='dsnotes')host.textContent='读取失败：'+e.message;}
+}
 function renderCognition(){
  const host=$('cognition-body'),tabs=$('cognition-tabs');host.replaceChildren();tabs.replaceChildren();cognitionDraft=null;
  if(!cognitionData){host.textContent='暂无数据';return;}
@@ -1443,6 +1502,7 @@ function renderCognition(){
  }
  if(cognitionTab==='ma'){renderMA(host);return;}
  if(cognitionTab==='ace'){renderACE(host);return;}
+ if(cognitionTab==='dsnotes'){renderDSNotes(host);return;}
  if(cognitionTab==='prompts'){renderCognitivePrompts(host);return;}
  if(cognitionTab==='L3'||cognitionTab==='L4'){renderLayerView(host,cognitionTab);return;}
  if(cognitionTab==='automatic'){
