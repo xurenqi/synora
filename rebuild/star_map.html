@@ -57,7 +57,7 @@ function closeReceipts(){
  receiptVersion++;receiptOpen=false;$('receiptPanel').hidden=true;$('receiptPanel').replaceChildren();$('receiptButton').setAttribute('aria-expanded','false');
 }
 function receiptAvailability(){
- const allowed=canReceipts&&scope==='turn'&&!!graph;
+ const allowed=canReceipts&&scope==='turn'&&!!graph&&graph.mode!=='dialogue_type';
  $('receiptButton').hidden=!allowed;$('receiptButton').disabled=!allowed||loadPending;
 }
 function receiptEvidence(parent,c,title,status){
@@ -200,7 +200,7 @@ async function load(){
  renderCoverage();
  const semantic=$('mode').value==='semantic',concept=$('mode').value==='concept',types=$('mode').value==='dialogue_type';
  $('edgeKind').hidden=!concept;$('edgeLabel').hidden=!concept;$('edgeKind').disabled=true;
- $('legendLow').textContent=types?'蓝绿 · 正向 / 红虚线 · 负向':concept?'低 · 冷':semantic?'单条来源 · 冷':'弱关联 · 冷';$('legendKind').textContent=types?'紫色类型节点 · 金色词语节点':concept?'各边类型独立尺度（不可直接比较）':semantic?'来源条数（非置信度）':'固定尺度 MA 权重';$('legendHigh').textContent=types?'灰线 · 同消息共现':concept?'高 · 暖':semantic?'多条来源 · 暖':'强关联 · 暖';
+ $('legendLow').textContent=types?'蓝绿 · 正向 / 红虚线 · 负向 / 紫虚线 · 双向不同':concept?'低 · 冷':semantic?'单条来源 · 冷':'弱关联 · 冷';$('legendKind').textContent=types?'紫色类型节点 · 金色词语节点':concept?'各边类型独立尺度（不可直接比较）':semantic?'来源条数（非置信度）':'固定尺度 MA 权重';$('legendHigh').textContent=types?'灰线 · 同消息共现':concept?'高 · 暖':semantic?'多条来源 · 暖':'强关联 · 暖';
  try{
   const response=await fetch((personal?'/api/star-map':'/api/ma/star-map')+'?mode='+$('mode').value+(concept&&$('edgeKind').value!=='all'?'&edges='+$('edgeKind').value:'')+(scope!=='global'?'&scope=current&session='+encodeURIComponent(session)+(turn?'&turn='+encodeURIComponent(turn):'')+(scope==='turn'?'&window=turn':''):'&scope=global'),{credentials:'same-origin',cache:'no-store'});
   if(response.status===401||response.status===403){clear('当前登录已失效或无星图访问权限。');return}
@@ -211,7 +211,7 @@ async function load(){
   if(!Array.isArray(data.nodes)||!Array.isArray(data.edges)||data.nodes.length>600||data.edges.length>2400)throw Error('invalid graph');
   graph=data;
   if(concept&&Array.isArray(data.groups)){for(const g of data.groups){const o=document.createElement('option');o.value=g.root;o.textContent=g.label+' · '+g.size+' 个词语';$('groupSelect').append(o)}$('clusters').hidden=!data.groups.length}
-  for(const n of data.nodes){const o=document.createElement('option');o.value=n.id;o.textContent=n.label;$('nodeSelect').append(o)}
+  for(const n of data.nodes){const o=document.createElement('option');o.value=n.id;o.textContent=types?(n.kind==='dialogue_type'?'类型 · ':'词语 · ')+n.label:n.label;$('nodeSelect').append(o)}
   view.setData(data.nodes,data.edges,[],'ma-'+$('mode').value+'-'+scope);
   const focus=concept&&scope!=='global'&&Array.isArray(data.focus_nodes)?data.focus_nodes:[];
   const focusLabels=focus.map(id=>data.nodes.find(n=>n.id===id)?.label).filter(Boolean);
@@ -220,7 +220,7 @@ async function load(){
    view.select(focus[0]);
   }else if(types){const focus=data.nodes.find(n=>n.current_user)||data.nodes.find(n=>n.kind==='dialogue_type');if(focus)view.select(focus.id)}else if(concept&&data.groups?.length)view.select(data.groups[0].root);
   view.setActivation(data.activation_status==='recorded'&&Array.isArray(data.activation)?data.activation:[]);
-  $('status').textContent=(types?'对话类型 · ':concept?'概念星图 · ':semantic?'语义候选 · ':(scope==='turn'?'本轮特征重算 · ':scope==='current'?'会话特征重算 · ':'近期索引 · '))+data.nodes.length+' / '+data.total_nodes+' 个节点 · '+data.edges.length+(concept?' 条关联 · '+data.groups.length+' 个星群':' 条有向关系');
+  $('status').textContent=(types?'对话类型 · ':concept?'概念星图 · ':semantic?'语义候选 · ':(scope==='turn'?'本轮特征重算 · ':scope==='current'?'会话特征重算 · ':'近期索引 · '))+data.nodes.length+' / '+data.total_nodes+' 个节点 · '+data.edges.length+(types?' 条关联':concept?' 条关联 · '+data.groups.length+' 个星群':' 条有向关系');
   $('activation').textContent=types?'类型关系来自标签与反馈；词语边仅共现，不代表激活或权重奖励。':data.activation_status==='recorded'?'显示已记录的激活路径。':'暂无可核实的激活路径，不生成模拟动画。';
   syncPulse();
   showSelection(view.nodes.find(n=>n.id===view.selected));
