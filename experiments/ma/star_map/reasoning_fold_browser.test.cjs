@@ -26,13 +26,18 @@ const rows=[
      }
      return route.fulfill({json:savedSettings});
     }
-    if(path==='/api/sessions')return route.fulfill({json:{sessions:[{id:sid,title:'Test',created:1700000000}],deleted_sessions:[],providers:['DeepSeek'],web_available:false,ma_available:false}});
+    if(path==='/api/sessions')return route.fulfill({json:{sessions:[{id:sid,title:'Test',created:1700000000}],deleted_sessions:[],providers:['DeepSeek'],thinking_default:'enabled',web_available:false,ma_available:false}});
     if(path==='/api/history/'+sid)return route.fulfill({json:rows});
     return route.fulfill({json:{},status:404});
    });
    await page.goto('http://chat.test/');
    await page.locator('.session-title').waitFor({state:'attached'});
    await page.evaluate(id=>selectSession(id),sid);
+   assert.equal(await page.locator('#provider').inputValue(),'enabled');
+   assert.deepEqual(await page.locator('#provider option').allTextContents(),['思考开启','思考关闭']);
+   await page.locator('#provider').selectOption('disabled');
+   await page.evaluate(()=>load());
+   assert.equal(await page.locator('#provider').inputValue(),'disabled');
    const fold=page.locator('.reasoning-fold'),body=fold.locator('div');
    assert.equal(await fold.count(),1);
    assert.equal(await fold.evaluate(e=>e.open),false);
