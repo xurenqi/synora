@@ -792,6 +792,28 @@ function renderMessage(body,content,assistant){
  if(count){parts.push(document.createTextNode(value.slice(last)));body.replaceChildren(...parts);}
 }
 // END STATIC SVG PREVIEW
+function reasoningFold(node,text,label='思考过程',slot=''){
+ let box=node.querySelector('.reasoning-fold');
+ if(!box){box=document.createElement('details');box.className='reasoning-fold';
+  const title=document.createElement('summary'),body=document.createElement('div');body.tabIndex=0;
+  box.append(title,body);node.insertBefore(box,node.querySelector('.message-body'));}
+ const body=box.querySelector('div'),title=box.querySelector('summary');
+ const follow=body.scrollHeight-body.scrollTop-body.clientHeight<24;
+ const changed=box.dataset.slot!==slot;box.dataset.slot=slot;
+ title.textContent=label;
+ if(body.textContent!==text){body.textContent=text;if(changed)body.scrollTop=0;else if(follow&&box.open)body.scrollTop=body.scrollHeight;}
+ return box;
+}
+function renderLiveReasoning(node,x){
+ if(!canManage)return;
+ const value=x.live_reasoning;
+ if(x.state==='pending'&&value&&typeof value.text==='string'){
+  const label=value.status==='review'?'思考过程 · 回答核对中':value.slot==='rebuild-chat-final'?'思考过程 · 修订中':'思考过程 · 实时';
+  reasoningFold(node,value.text||'等待模型返回思考内容…',label,value.slot);
+ }else if(x.state==='uncertain'||x.state==='pending'&&!value){
+  node.querySelector('.reasoning-fold')?.remove();
+ }
+}
 function bubble(who,content,cls,meta={}){
  const d=document.createElement('div');d.className='bubble '+cls;const s=document.createElement('small');s.textContent=who+(meta.created?' · '+shortStamp(meta.created):'');d.append(s);
  if(meta.quote)d.append(quoteBox(meta.quote));
@@ -844,6 +866,7 @@ async function liveObservation(session,turn,panel,bubbleNode,epoch,onConfirmed){
  while(epoch===liveEpoch&&current===session){
   try{const x=await api(observationPath(session,turn));if(epoch!==liveEpoch||current!==session)return;
    renderObservation(panel,x);
+   renderLiveReasoning(bubbleNode,x);
    if(x.state==='done'&&typeof x.answer==='string'){renderMessage(bubbleNode.querySelector('.message-body'),x.answer,true);bubbleNode.classList.remove('pending');onConfirmed();}
    else if(x.state==='uncertain')bubbleNode.querySelector('.message-body').textContent='结果未确认，不会自动重发';
   }catch{/* Observation is independent of the chat request. */}
