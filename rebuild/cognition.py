@@ -220,7 +220,8 @@ def _messages(instruction, data):
     if isinstance(data.get("recent_context"),list):
         # Cognition selectors need evidence, not dialogue-only ACO commands.
         # Classify using trusted assembly metadata, never message wording.
-        history,auxiliary=_partition_context(data["recent_context"],include_memory_tasks=False)
+        from . import dialogue_types
+        history,auxiliary=_partition_context(dialogue_types.selector_context(data["recent_context"]),include_memory_tasks=False)
         data={**data,"recent_context":history}
         if auxiliary:
             data["auxiliary_context"]=auxiliary
