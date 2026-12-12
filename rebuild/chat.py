@@ -290,7 +290,10 @@ class Chat:
     def _display_reasoning(self, db, event, answer, payload):
         if not payload.get("reasoning_display") or payload.get("memory_task_input_isolated") or not answer:
             return None
-        if not any(transient_reasoning(self.store,event,s) for s in ("rebuild-chat","rebuild-chat-final")):
+        turn=payload.get("turn")
+        if not isinstance(turn,str) or not turn:
+            return None
+        if not any(transient_reasoning(self.store,event,turn,s) for s in ("rebuild-chat","rebuild-chat-final")):
             return None
         row=db.execute("""SELECT slot,status,result FROM model_calls
             WHERE event_seq=? AND provider='DeepSeek' AND slot IN ('rebuild-chat','rebuild-chat-final')
@@ -306,7 +309,7 @@ class Chat:
         body=mt.parse(body)[0]
         if cognition.fmt.control_signal(body) or cognition._direct_public(body)!=answer:
             return None
-        return transient_reasoning(self.store,event,row["slot"])
+        return transient_reasoning(self.store,event,turn,row["slot"])
 
     def history(self, owner, session, *, include_reasoning=False):
         with self.store.transaction(write=False) as db:
