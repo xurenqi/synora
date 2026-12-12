@@ -103,6 +103,11 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       if (a === b || !byId.has(a) || !byId.has(b) || weight <= 0) continue
       const [source, target] = [a, b].sort(stable), key = JSON.stringify([source, target])
       const prev=pairs.get(key)||{source,target,weight:0,directions:[]}
+      if(e.kind==='type_feedback'){
+        prev.typeFeedback=true
+        if(e.signed_bonus>0)prev.positiveType=true
+        if(e.signed_bonus<0)prev.negativeType=true
+      }else if(e.kind==='type_word_observation')prev.typeWord=true
       prev.weight=Math.max(prev.weight,weight)
       if(e.directed===true)prev.directions.push({source:a,target:b,weight,raw_weight:number(e.raw_weight)})
       pairs.set(key,prev)
@@ -553,7 +558,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
       if(this.growth&&growthAge>this.growth.duration)this.growth=null
       const growthPulse=this.growth?1-growthAge/this.growth.duration:0
       const points = new Map(this.nodes.map(n => [n.id, this.point(n, now)])), byId = new Map(this.nodes.map(n => [n.id, n]))
-      const color = level => (sim?['#e0caff','#b9dcff','#cec0ff','#abc9ff']:['#c99249', '#d89a73', '#b7a271', '#ae9cbe'])[Math.min(3,level)]
+      const color = (level,kind) => kind==='dialogue_type'?'#b394ee':kind==='type_word'?'#d7aa61':(sim?['#e0caff','#b9dcff','#cec0ff','#abc9ff']:['#c99249', '#d89a73', '#b7a271', '#ae9cbe'])[Math.min(3,level)]
       const wake=Number.isFinite(this.wakeAt)?this.wakeLevel*wakeVisibility((now-this.wakeAt)/1000):0
       this.visualOpacity=new Map(this.nodes.map(n=>[n.id,sim?starVisibility(sim.brightness(n.id),sim.time,wake):1]))
       const rest=sim?(.085*(1-smooth01(sim.time/12))+.075*wake):0
@@ -566,7 +571,7 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
         const baseAlpha=level<4?[1,.42,.27,.17][level]:.17*Math.pow(.78,level-3),strength=Math.min(1,.45+edge.weight/4)
         ctx.globalAlpha = hovered ? .76 : growing ? .2+growthPulse*.6 : (edge.tree ? Math.max(.28,baseAlpha) : .13) * edgeDepth * strength
         if(sim)ctx.globalAlpha=hovered?.26:rest
-        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = sim?'#a6a0e9':thermal(edge.weight); ctx.lineWidth = (edge.tree?0.85:0.55)+2.1*clamp(edge.weight,0,1); ctx.stroke()
+        ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.strokeStyle = edge.negativeType&&edge.positiveType?'#a78bfa':edge.negativeType?'#df707f':edge.positiveType?'#48a9a6':edge.typeWord?'#9ca3af':sim?'#a6a0e9':thermal(edge.weight); ctx.lineWidth = (edge.tree?0.85:0.55)+2.1*clamp(edge.weight,0,1); if(edge.negativeType)ctx.setLineDash([4,4]);ctx.stroke();if(edge.negativeType)ctx.setLineDash([])
         if (!sim && edge.tree && this.wave && !this.reducedMotion.matches) {
           const child = na.parent === nb.id ? na : nb, parent = child === na ? nb : na
           const t = (waveAge - 300 - (child.level - 1) * 500) / 560
@@ -626,28 +631,28 @@ explicit directed trace overlay, low-power mode and browser fallbacks.
           if(visible<=.001){ctx.restore();continue}
           const halo=r*(2.4+visible*4.8)
           if(visible>.015){
-            if(this.lowPower){ctx.globalAlpha=visible*.22;ctx.fillStyle=color(n.level);ctx.beginPath();ctx.arc(0,0,halo*.72,0,TAU);ctx.fill()}
-            else{const glow=ctx.createRadialGradient(0,0,0,0,0,halo);glow.addColorStop(0,color(n.level)+'af');glow.addColorStop(1,color(n.level)+'00');ctx.globalAlpha=visible*.85;ctx.fillStyle=glow;ctx.fillRect(-halo,-halo,halo*2,halo*2)}
+            if(this.lowPower){ctx.globalAlpha=visible*.22;ctx.fillStyle=color(n.level,n.kind);ctx.beginPath();ctx.arc(0,0,halo*.72,0,TAU);ctx.fill()}
+            else{const glow=ctx.createRadialGradient(0,0,0,0,0,halo);glow.addColorStop(0,color(n.level,n.kind)+'af');glow.addColorStop(1,color(n.level,n.kind)+'00');ctx.globalAlpha=visible*.85;ctx.fillStyle=glow;ctx.fillRect(-halo,-halo,halo*2,halo*2)}
           }
-          ctx.globalAlpha=visible;ctx.fillStyle=visible>.65?'#fff5ff':color(n.level);ctx.beginPath();ctx.arc(0,0,r*(.85+.55*visible),0,TAU);ctx.fill();ctx.restore();continue
+          ctx.globalAlpha=visible;ctx.fillStyle=visible>.65?'#fff5ff':color(n.level,n.kind);ctx.beginPath();ctx.arc(0,0,r*(.85+.55*visible),0,TAU);ctx.fill();ctx.restore();continue
         }
-        if(this.lowPower){ctx.globalAlpha=opacity;ctx.fillStyle=color(n.level);ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();ctx.restore();continue}
+        if(this.lowPower){ctx.globalAlpha=opacity;ctx.fillStyle=color(n.level,n.kind);ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.fill();ctx.restore();continue}
         // A tiny light source with feathered bloom, not an outlined star symbol.
         const halo=r*(isCore?5.5:4)+light*5
         const glow=ctx.createRadialGradient(0,0,0,0,0,halo)
-        glow.addColorStop(0,color(n.level)+'65');glow.addColorStop(.25,color(n.level)+'29');glow.addColorStop(.65,color(n.level)+'09');glow.addColorStop(1,color(n.level)+'00')
+        glow.addColorStop(0,color(n.level,n.kind)+'65');glow.addColorStop(.25,color(n.level,n.kind)+'29');glow.addColorStop(.65,color(n.level,n.kind)+'09');glow.addColorStop(1,color(n.level,n.kind)+'00')
         ctx.globalAlpha=opacity*(.6+light*.35);ctx.fillStyle=glow;ctx.fillRect(-halo,-halo,halo*2,halo*2)
         // Faint diffraction light only becomes noticeable at the twinkle peak.
         ctx.save();ctx.rotate(Math.sin(n.starPhase)*.12)
         const rayLength=r*(isCore?3.5:2.7)+light*5
         const ray=ctx.createLinearGradient(-rayLength,0,rayLength,0)
-        ray.addColorStop(0,color(n.level)+'00');ray.addColorStop(.38,color(n.level)+'38');ray.addColorStop(.5,'#fff7d9');ray.addColorStop(.62,color(n.level)+'38');ray.addColorStop(1,color(n.level)+'00')
-        ctx.strokeStyle=ray;ctx.lineWidth=isCore?1:.65;ctx.shadowColor=color(n.level);ctx.shadowBlur=4
+        ray.addColorStop(0,color(n.level,n.kind)+'00');ray.addColorStop(.38,color(n.level,n.kind)+'38');ray.addColorStop(.5,'#fff7d9');ray.addColorStop(.62,color(n.level,n.kind)+'38');ray.addColorStop(1,color(n.level,n.kind)+'00')
+        ctx.strokeStyle=ray;ctx.lineWidth=isCore?1:.65;ctx.shadowColor=color(n.level,n.kind);ctx.shadowBlur=4
         ctx.globalAlpha=opacity*((isCore?.14:.025)+light*.25)
         for(let axis=0;axis<2;axis++){ctx.beginPath();ctx.moveTo(-rayLength,0);ctx.lineTo(rayLength,0);ctx.stroke();ctx.rotate(Math.PI/2)}
         ctx.restore()
         const point=ctx.createRadialGradient(0,0,0,0,0,r*1.7)
-        point.addColorStop(0,'#fffefa');point.addColorStop(.1,'#fff9e6');point.addColorStop(.27,color(n.level)+'d5');point.addColorStop(.46,color(n.level)+'70');point.addColorStop(.73,color(n.level)+'18');point.addColorStop(1,color(n.level)+'00')
+        point.addColorStop(0,'#fffefa');point.addColorStop(.1,'#fff9e6');point.addColorStop(.27,color(n.level,n.kind)+'d5');point.addColorStop(.46,color(n.level,n.kind)+'70');point.addColorStop(.73,color(n.level,n.kind)+'18');point.addColorStop(1,color(n.level,n.kind)+'00')
         ctx.globalAlpha=opacity*(.86+light*.14);ctx.fillStyle=point;ctx.fillRect(-r*1.7,-r*1.7,r*3.4,r*3.4)
         ctx.restore()
       }
