@@ -1,0 +1,53 @@
+name: Native dialogue type learning evaluation
+on:
+  push:
+    branches: [feature/dialogue-type-learning-20261212]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HF_HUB_DISABLE_TELEMETRY: '1'
+      HF_HUB_DISABLE_XET: '1'
+      SYNORA_MA_DOMAIN_DIR: ${{ github.workspace }}/.research-thuocl/data
+      OMP_NUM_THREADS: '2'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: thunlp/THUOCL
+          ref: a30ce79d895d01ab5132a5c74c29703ff7efb4cc
+          path: .research-thuocl
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r rebuild/requirements.txt
+      - run: python -m pip install numpy==1.26.4 onnxruntime==1.20.1 onnx==1.17.0 tokenizers==0.22.1 transformers==4.57.3 huggingface_hub==0.36.0 jieba==0.42.1
+      - name: Fetch BGE
+        run: |
+          python - <<'PY'
+          import os
+          from huggingface_hub import hf_hub_download,HfApi
+          root=os.path.join(os.environ['RUNNER_TEMP'],'bge')
+          rev='75c43b069aac4d136ba6bc1122f995fedcfd2781'
+          print('BGE revision',rev)
+          for n in ('tokenizer.json','onnx/model.onnx'):
+              hf_hub_download(repo_id='Xenova/bge-small-zh-v1.5',filename=n,revision=rev,local_dir=root)
+          with open(os.environ['GITHUB_ENV'],'a') as f:f.write('SYNORA_MA_MODEL_CACHE='+root+'\n')
+          PY
+      - run: python -c 'from rebuild.ma_runtime.lexical_adapter import prior; prior()'
+      - run: python -m rebuild.bench_dialogue_type_native
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dialogue-type-native
+          path: m2-online-bound.json
+          if-no-files-found: error
