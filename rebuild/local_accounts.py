@@ -212,6 +212,29 @@ def page(title,body,script):
 def field(name,label,kind="text",auto="off"):
     return '<label for="'+name+'">'+label+'</label><input id="'+name+'" name="'+name+'" type="'+kind+'" autocomplete="'+auto+'" required maxlength="'+("128" if kind=="password" else "64")+'">'
 
+def environment_privacy_parts():
+    body = ('<hr><h2>隐私与环境</h2><p>允许 Synora 使用中国大陆网络出口推断的粗略城市，'
+        '辅助当前天气与环境感知。可能与实际所在城市不同。默认关闭，不使用 GPS，不读取原始访客 IP，'
+        '不建立定位历史。仅向 Open-Meteo 提供城市名和约 0.1° 的城市中心坐标，不发送账号或聊天。'
+        '明确指定城市的天气查询不受此设置影响。</p>'
+        '<form id="environment-privacy"><label><input name="auto" type="checkbox" '
+        'style="width:auto" disabled>允许使用粗略城市信息</label>'
+        '<button disabled>保存隐私偏好</button></form><p id="environment-privacy-note"></p>'
+        '<small>气象来源：Open-Meteo（CC BY 4.0）</small>')
+    script = """const envForm=document.getElementById('environment-privacy');
+const envCheck=envForm.elements.auto,envSave=envForm.querySelector('button'),envNote=document.getElementById('environment-privacy-note');
+async function refreshEnvironmentPrivacy(){
+ const r=await fetch('/api/environment');const x=await r.json();
+ if(!r.ok)throw Error(x.error||'无法读取隐私偏好');
+ envCheck.checked=x.mode==='auto'||x.mode==='manual';
+ envCheck.disabled=false;envSave.disabled=false;
+ envNote.textContent=x.mode==='manual'?'此前手动指定的城市仍有效；保存会改为自动或关闭。':x.auto_available?'':'自动城市来源尚未启用。';
+}
+bind('environment-privacy',async()=>{await post('/api/environment',{mode:envCheck.checked?'auto':'off',city:'',country:''});await refreshEnvironmentPrivacy();status.textContent='隐私偏好已保存';});
+refreshEnvironmentPrivacy().catch(e=>envNote.textContent=e.message);"""
+    return body,script
+
+
 def mount(existing,native,accounts,access_principal,access_origin,local_origin):
     """Two explicit HTTPS origins; never accept a local password as admin."""
     access_host=origin_host(access_origin);local_host=origin_host(local_origin)
@@ -219,8 +242,9 @@ def mount(existing,native,accounts,access_principal,access_origin,local_origin):
     login=page("Synora · 账号登录",
         '<p>使用管理员分配的账号和密码。</p><form method="post" id="login">'+field("username","账号",auto="username")+field("password","密码","password","current-password")+'<input type="hidden" name="csrf" value="__LOGIN_CSRF_PLACEHOLDER__"><button>登录</button></form><a href="'+html.escape(access_origin,quote=True)+'/">邮箱登录</a>',
         "bind('login',async d=>{await post('/api/account/login',d);location.replace('/');});")
-    account=page("我的账号",'<a href="/">返回聊天</a><form method="post" id="change">'+field("old","当前密码","password","current-password")+field("new","新密码（至少12字符）","password","new-password")+'<button>修改密码</button></form><form method="post" id="logout"><button>退出登录</button></form>',
-        "bind('change',async d=>{await post('/api/account/change',d);location.replace('/login');});bind('logout',async()=>{await post('/api/account/logout',{});location.replace('/login');});")
+    privacy_body,privacy_script=environment_privacy_parts()
+    account=page("我的账号",'<a href="/">返回聊天</a><form method="post" id="change">'+field("old","当前密码","password","current-password")+field("new","新密码（至少12字符）","password","new-password")+'<button>修改密码</button></form><form method="post" id="logout"><button>退出登录</button></form>'+privacy_body,
+        "bind('change',async d=>{await post('/api/account/change',d);location.replace('/login');});bind('logout',async()=>{await post('/api/account/logout',{});location.replace('/login');});"+privacy_script)
     admin=page("账号密码管理",'<a href="/admin">返回后台</a><p>创建普通账号，不需要邮箱。初始密码请私下交给朋友；密码不可查看，只能重置。</p><form method="post" id="create">'+field("username","账号")+field("password","初始密码（至少12字符）","password","new-password")+'<button>创建账号</button></form><hr><h2>已有账号</h2><ul id="list"></ul><form method="post" id="reset">'+field("resetname","要重置的账号")+field("resetpassword","新密码（至少12字符）","password","new-password")+'<button>重置密码</button></form><p>密码重置后原会话失效。</p><a href="'+html.escape(local_origin,quote=True)+'/login">朋友密码登录入口</a>',
         "async function refresh(){let r=await fetch('/api/admin/accounts');let d=await r.json();if(!r.ok)throw Error(d.error||'请求失败');let list=document.getElementById('list');list.replaceChildren();for(let a of d.accounts){let li=document.createElement('li');li.textContent=a.username;list.append(li);}}refresh().catch(e=>status.textContent=e.message);bind('create',async(d,f)=>{await post('/api/admin/accounts',{action:'create',...d});status.textContent='账号已创建';f.reset();await refresh();});bind('reset',async(d,f)=>{await post('/api/admin/accounts',{action:'reset',username:d.resetname,password:d.resetpassword});status.textContent='密码已重置';f.reset();});")
     def request(env,expected,*,login=False):
