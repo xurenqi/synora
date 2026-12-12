@@ -2,8 +2,10 @@
 from __future__ import annotations
 import json
 import os
+import re
 import time
 from dataclasses import replace
+from . import cognition_format as fmt
 
 VERSION=1
 PROVIDER="DeepSeek"
@@ -73,33 +75,130 @@ def _unique(pairs):
         obj[k]=v
     return obj
 
+# Exact, curated synonyms only. Distinct canonical labels always win.
+ALIASES={
+ "闲聊":("聊天","small talk","chitchat"),
+ "日常":("日常交流","daily life"),
+ "问候":("打招呼","greeting"),
+ "玩笑":("开玩笑","joke"),
+ "情感":("情绪表达","emotion"),
+ "安慰":("comfort",),
+ "感谢":("道谢","thanks","gratitude"),
+ "道歉":("apology",),
+ "提问":("询问","question","ask"),
+ "追问":("follow-up question","followup question"),
+ "解答":("回答","answer"),
+ "解释":("说明","explanation"),
+ "澄清":("clarification",),
+ "确认":("confirmation",),
+ "回忆":("recall","recollection"),
+ "推测":("猜测","speculation"),
+ "讨论":("discussion",),
+ "观点":("opinion",),
+ "建议":("suggestion","advice"),
+ "比较":("comparison",),
+ "评价":("evaluation",),
+ "反馈":("feedback",),
+ "异议":("objection",),
+ "偏好":("preference",),
+ "经历":("experience",),
+ "自述":("self-description",),
+ "计划":("plan",),
+ "决策":("decision",),
+ "承诺":("promise",),
+ "指令":("instruction",),
+ "请求":("request",),
+ "汇报":("report",),
+ "总结":("summary",),
+ "提醒":("reminder",),
+ "创作":("creative writing",),
+ "教学":("teaching",),
+ "修正":("纠正","correction"),
+ "同意":("agreement","agree"),
+ "拒绝":("refusal","refuse"),
+ "转题":("topic change",),
+}
+# Group headings are not synonyms. In particular 日常交流 is a group.
+_GROUP_NAMES={fmt.keyword_form(name) for name,_ in GROUPS}
+_EXACT={fmt.keyword_form(t):t for t in TYPES}
+for target,aliases in ALIASES.items():
+    for alias in aliases:
+        key=fmt.keyword_form(alias)
+        if key in _GROUP_NAMES:continue
+        if key in _EXACT and _EXACT[key]!=target:raise ValueError("ambiguous dialogue alias")
+        _EXACT[key]=target
+# Reuse the original edit distance, but only for long ASCII aliases. A
+# one-character change in a two-character Chinese label is too ambiguous.
+_ASCII_ALIASES={k:v for k,v in _EXACT.items() if re.fullmatch(r"[a-z][a-z-]{4,39}",k)}
+def canonical_label(value):
+    if not isinstance(value,str) or len(value)>64:return None
+    key=fmt.keyword_form(value)
+    if key in _GROUP_NAMES:return None
+    if key in _EXACT:return _EXACT[key]
+    if not re.fullmatch(r"[a-z][a-z-]{4,39}",key):return None
+    scores={}
+    for alias,target in _ASCII_ALIASES.items():
+        # At most one edit, and never select a tied/near-tied target.
+        if abs(len(key)-len(alias))>1:continue
+        sim=fmt.keyword_similarity(key,alias)
+        scores[target]=max(scores.get(target,0.),sim)
+    ranked=sorted(scores.items(),key=lambda p:-p[1])
+    if not ranked:return None
+    target,best=ranked[0]
+    runner=ranked[1][1] if len(ranked)>1 else 0.
+    if best>=.8 and best>=1-1/max(len(key),5)-1e-9 and best-runner>=.15:return target
+    return None
+
+_OPEN_RE=re.compile(r"^<\s*dialogue[_ ]types\s*>",re.I|re.ASCII)
+_CLOSE_RE=re.compile(r"<\s*/\s*dialogue[_ ]types\s*>\s*$",re.I|re.ASCII)
+# Normalize delimiters, not public prose or JSON string contents.
+_DELIMITERS=str.maketrans("＜＞／","<>/")
 def parse(text):
-    """Only reserved standalone lines outside fenced code are metadata."""
+    """Bounded explicit metadata only; no classification of ordinary prose."""
     if not isinstance(text,str):return text,None
     public=[];found=[];fence=None
-    for line in text.splitlines(keepends=True):
-        s=line.strip()
+    lines=text.splitlines(keepends=True)
+    i=0
+    while i<len(lines):
+        line=lines[i];s=line.strip().translate(_DELIMITERS);i+=1
         if s.startswith(("~~~","\x60\x60\x60")):
             marker=s[:3]
             if fence is None:fence=marker
             elif marker==fence:fence=None
             public.append(line);continue
-        if fence is None and s.startswith(OPEN):
-            found.append(s);continue
-        public.append(line)
+        opening=_OPEN_RE.match(s) if fence is None else None
+        if not opening:
+            public.append(line);continue
+        packet=s[opening.end():]
+        # Multi-line JSON is allowed, but do not consume unrelated prose
+        # following an incomplete packet. Require an explicit closing tag.
+        if not _CLOSE_RE.search(packet) and (not packet.strip() or packet.lstrip().startswith("{")):
+            parts=[packet];size=len(packet);j=i
+            while j<len(lines) and j-i<16 and size<=1024:
+                candidate=lines[j].strip().translate(_DELIMITERS)
+                if candidate.startswith(("~~~","\x60\x60\x60")) or _OPEN_RE.match(candidate):break
+                parts.append(candidate);size+=len(candidate)+1;j+=1
+                if _CLOSE_RE.search(candidate):
+                    packet="\n".join(parts);i=j;break
+        found.append(packet)
     if not found:return text,None
     body="".join(public).rstrip()
     if len(found)!=1:return body,None
-    s=found[0]
-    if len(s)>256 or not s.endswith(CLOSE):return body,None
-    try:obj=json.loads(s[len(OPEN):-len(CLOSE)],object_pairs_hook=_unique)
+    packet=found[0];close=_CLOSE_RE.search(packet)
+    if len(packet)>1024 or close is None:return body,None
+    try:obj=json.loads(packet[:close.start()],object_pairs_hook=_unique)
     except (ValueError,TypeError,RecursionError):return body,None
     if not isinstance(obj,dict) or set(obj)!={"user","ai"}:return body,None
-    for value in obj.values():
-        if not isinstance(value,list) or len(value)>3 or any(not isinstance(v,str) or v not in TYPES for v in value):
-            return body,None
-        if len(set(value))!=len(value):return body,None
-    return body,obj
+    result={}
+    for role,values in obj.items():
+        if not isinstance(values,list) or len(values)>12:return body,None
+        labels=[]
+        for value in values:
+            label=canonical_label(value)
+            if label and label not in labels:labels.append(label)
+        result[role]=labels[:3]
+    if not any(result.values()) and any(obj.values()):return body,None
+    return body,result
 
 def clean_reply(reply,messages):
     if not instructed(messages):return reply
