@@ -1147,6 +1147,11 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
             if method=="GET" and path=="/api/cognition/ds-notes":
                 with chat.store.transaction(write=False) as db:
                     return response("200 OK",mt.ledger(db,owner))
+            if method=="GET" and path.startswith("/api/cognition/ds-source/"):
+                turn=path.rsplit("/",1)[-1]
+                if not ID.fullmatch(turn):raise ValueError("invalid source reference")
+                with chat.store.transaction(write=False) as db:
+                    return response("200 OK",mt.source_text(db,owner,turn))
             if method=="GET" and path=="/api/cognition/manage":
                 with chat.store.transaction(write=False) as db:
                     activity=feedback.activity(db,owner)
