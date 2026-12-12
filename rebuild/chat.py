@@ -237,8 +237,13 @@ class Chat:
                     if isinstance(value,dict) and isinstance(value.get("text"),str):
                         candidate=value["text"]
                         payload=json.loads(db.execute("SELECT payload FROM events WHERE seq=?",(row["event"],)).fetchone()[0])
-                        if payload.get("dialogue_types_version")==dt.VERSION and row["provider"]==dt.PROVIDER:
-                            candidate=mt.parse(dt.parse(candidate)[0])[0]
+                        if row["provider"]==dt.PROVIDER:
+                            if payload.get("answer_summary_version")==dt.SUMMARY_VERSION:
+                                candidate=dt.parse_summary(candidate)[0]
+                            if payload.get("dialogue_types_version")==dt.VERSION:
+                                candidate=dt.parse(candidate)[0]
+                            if payload.get("dialogue_types_version")==dt.VERSION or payload.get("answer_summary_version")==dt.SUMMARY_VERSION:
+                                candidate=mt.parse(candidate)[0]
                         if not self.independent_environment:
                             answer=candidate
                         elif row["final_status"]=="done":
@@ -299,12 +304,14 @@ class Chat:
                     lock.release()
         with self.store.transaction(write=False) as db:
             self._owner(db,owner,session)
-            rows=db.execute("""SELECT t.id,t.provider,t.prompt,t.answer,t.state,t.created,e.payload
+            rows=db.execute("""SELECT t.id,t.provider,t.prompt,t.answer,t.state,t.created,e.payload,a.body AS answer_summary
                 FROM (SELECT * FROM rebuild_turns WHERE session=? ORDER BY created DESC,rowid DESC LIMIT 100) t
-                JOIN events e ON e.seq=t.event ORDER BY t.created ASC""",(session,)).fetchall()
+                JOIN events e ON e.seq=t.event LEFT JOIN rebuild_answer_summaries a ON a.turn=t.id AND a.version=1
+                ORDER BY t.created ASC""",(session,)).fetchall()
             result=[]
             for row in rows:
                 item=dict(row)
+                if item.get("answer_summary") is None or item["state"]!="done":item.pop("answer_summary",None)
                 payload=observe.obj(item.pop("payload"))
                 quote=payload.get("quote")
                 if payload.get("direct_tool")=="fflogs":
@@ -640,6 +647,8 @@ class Chat:
                     evidence["source_context_version"]=1
                     messages=source_context(plan,reversed(rows[:visible]),current_user_message,safe_quote)
                     model_prompt=current_user_message
+                if self.independent_environment and command is None and dt.summary_enabled(runtime.providers[provider]):
+                    evidence["answer_summary_version"]=dt.SUMMARY_VERSION
                 if self.independent_environment and dt.enabled(provider):
                     evidence["dialogue_types_version"]=dt.VERSION
                     evidence["dialogue_type_learning"]=dl.mode()
@@ -750,8 +759,10 @@ class Chat:
                 ma_lookup=None
                 logging.getLogger(__name__).warning("MA observer skipped: %s",type(exc).__name__)
         had_demand=False
-        if evidence.get("dialogue_types_version")==dt.VERSION:
-            messages=dt.instruct(messages)
+        labels=evidence.get("dialogue_types_version")==dt.VERSION
+        summary=evidence.get("answer_summary_version")==dt.SUMMARY_VERSION
+        if labels or summary:
+            messages=dt.instruct(messages,labels=labels,summary=summary)
         try:
             if self.independent_environment:
                 extras={k:v for k,v in self.cognitive_tools.items() if k not in ({WEB_TOOL}|DIRECT_WEB_TOOLS) or web_allowed}
@@ -778,7 +789,7 @@ class Chat:
                 answer=grounded
             db.execute("UPDATE rebuild_turns SET answer=?,state='done' WHERE id=? AND state='pending'",(answer,request_id))
             self._completion(db,owner,event,"done")
-            if evidence.get("dialogue_types_version")==dt.VERSION:
+            if labels or summary:
                 self._capture_dialogue_types(db,owner,session,request_id,event,provider,answer)
             if self.independent_environment:
                 db.execute("SAVEPOINT ace_memory_capture")
