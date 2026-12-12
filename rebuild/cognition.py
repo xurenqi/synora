@@ -1329,7 +1329,7 @@ def _duplicate_ma_excerpt(candidate,combined):
     return any(contains(v) for v in values)
 
 
-def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combined):
+def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combined,*,selector=None):
     if trial is None:
         return combined
     from . import ma_advisor
@@ -1361,7 +1361,7 @@ def _attach_ma(runtime,owner,event,messages,known_context,trial,proposals,combin
                     status="context_budget"
     except Exception:
         status="selection_unavailable"
-    _diagnostic(runtime.store,owner,event,"rebuild.ma.selection",{"status":status,"ref":ref,**receipt})
+    _diagnostic(runtime.store,owner,event,"rebuild.ma.selection",{"status":status,"ref":ref,"selector":"qwen" if selector=="Qwen" else "other",**receipt})
     return combined
 
 
@@ -1540,7 +1540,7 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
                                              prompts=prompts,known_context=known_context,ma_lookup=ma_lookup)
             combined.update(evidence=source_evidence(p.get("evidence"),known_context,messages),
                             history_scope=(known_context or {}).get("history_scope"))
-            combined=_attach_ma(runtime,owner,event,messages,known_context or {},ma_trial,p.get("evidence"),combined)
+            combined=_attach_ma(runtime,owner,event,messages,known_context or {},ma_trial,p.get("evidence"),combined,selector=selector)
         except Exception:
             _diagnostic(runtime.store,owner,event,"rebuild.ace.fallback",{"reason":"evidence_unavailable"})
             combined={"lookup":FAIL,"history_scope":(known_context or {}).get("history_scope")}
@@ -1577,6 +1577,6 @@ async def dispatch(runtime,owner,event,provider,messages,prompt,tools,decision,*
             if output is not None: return output,False
             return await dialogue(runtime,owner,event,provider,messages,prompt,tools,selector=selector,prompts=prompts,first=first)
         combined={"evidence":evidence,"lookup":lookup,"review_draft":first.text[:16000]}
-        combined=_attach_ma(runtime,owner,event,messages,known_context or {},ma_trial,p.get("evidence"),combined)
+        combined=_attach_ma(runtime,owner,event,messages,known_context or {},ma_trial,p.get("evidence"),combined,selector=selector)
         return await _regenerate(runtime,owner,event,provider,messages,prompt,combined,selector,prompts),bool(p["need"])
     raise ValueError("unsupported execution plan")
