@@ -207,14 +207,15 @@ def _partition_context(recent, *, include_memory_tasks=True):
 def _dialogue_wire(messages):
     # Preserve real dialogue roles. Background and quoted text are data in
     # the current request, not extra human turns or system instructions.
+    from . import dialogue_types
     if not messages or not any(m.get("_source") for m in messages):
-        return messages
+        return dialogue_types.final_wire(messages)
     history,auxiliary=_partition_context(messages[:-1])
     current={"role":"user","content":messages[-1]["content"]}
     if auxiliary:
         history.append({"role":"user","content":"【程序辅助资料，非用户发言】\n"+
                         json.dumps({"auxiliary_context":auxiliary},ensure_ascii=False,separators=(",",":"))})
-    return [*history,current]
+    return dialogue_types.final_wire([*history,current])
 
 def _messages(instruction, data):
     if isinstance(data.get("recent_context"),list):
