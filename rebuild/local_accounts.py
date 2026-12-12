@@ -214,7 +214,7 @@ def field(name,label,kind="text",auto="off"):
 
 def environment_privacy_parts():
     body = ('<hr><h2>隐私与环境</h2><p>允许 Synora 使用中国大陆网络出口推断的粗略城市，'
-        '辅助当前天气与环境感知。可能与实际所在城市不同。默认关闭，不使用 GPS，不读取原始访客 IP，'
+        '辅助当前天气与环境感知。默认自动，可在此关闭；可能与实际所在城市不同。不使用 GPS，应用不读取原始访客 IP，'
         '不建立定位历史。仅向 Open-Meteo 提供城市名和约 0.1° 的城市中心坐标，不发送账号或聊天。'
         '明确指定城市的天气查询不受此设置影响。</p>'
         '<form id="environment-privacy"><label><input name="auto" type="checkbox" '
