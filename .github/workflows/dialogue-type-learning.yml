@@ -17,3 +17,5 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install -r rebuild/requirements.txt numpy==1.26.4
       - run: python -m unittest rebuild.test_dialogue_type_learning rebuild.test_dialogue_types rebuild.test_ace_dispatch rebuild.test_ace_memory_tasks rebuild.test_ma_learning -v
+      - run: node --check rebuild/ma_runtime/star_map.mjs
+      - run: python -c "import re,pathlib; p=pathlib.Path('rebuild/star_map.html'); pathlib.Path('/tmp/dialogue-star-map-ui.js').write_text('\\n'.join(re.findall(r'<script[^>]*>(.*?)</script>',p.read_text(),re.S)))" && node --check /tmp/dialogue-star-map-ui.js
