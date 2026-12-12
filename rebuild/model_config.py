@@ -22,6 +22,13 @@ class KeyProvider(CompatibleProvider):
         super().__init__(name,endpoint,model,"",max_tokens=4096 if name=="DeepSeek" and thinking=="enabled" else 2048,**dialogue_sampling(name,thinking))
         self._key=key
 
+    @property
+    def supports_live_reasoning(self):
+        return type(self) is KeyProvider
+
+    def _stream_key(self):
+        return self._key
+
     def _complete(self,messages):
         payload=self._payload(messages)
         req=Request(self.endpoint,data=json.dumps(payload).encode(),headers={
