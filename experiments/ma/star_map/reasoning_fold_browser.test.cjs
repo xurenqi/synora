@@ -1,0 +1,53 @@
+const {chromium}=require('playwright');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const pageHtml=fs.readFileSync('rebuild/index.html','utf8').replace('<body>','<body data-admin="true" data-view="chat">');
+const sid='a'.repeat(32),first='b'.repeat(32),second='c'.repeat(32),third='d'.repeat(32);
+const raw='synthetic <img src=x onerror=alert(1)>\n'+('Long explanation of test conditions.\n'.repeat(100));
+const rows=[
+ {id:first,provider:'DeepSeek',prompt:'test',answer:'Final answer only',state:'done',created:1700000000,reasoning_content:raw,answer_summary:'fallback'},
+ {id:second,provider:'DeepSeek',prompt:'ordinary',answer:'Ordinary answer',state:'done',created:1700000001},
+ {id:third,provider:'DeepSeek',prompt:'summary',answer:'Summary answer',state:'done',created:1700000002,answer_summary:'Existing public summary'}
+];
+(async()=>{
+ const browser=await chromium.launch({channel:'chrome',headless:true,args:['--no-sandbox']});
+ try{
+  for(const [name,cfg] of [['desktop',{viewport:{width:1280,height:800}}],['mobile',{viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true}]]){
+   const context=await browser.newContext(cfg),page=await context.newPage(),errors=[];
+   page.on('pageerror',e=>errors.push(e.message));
+   await page.route('http://chat.test/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path==='/')return route.fulfill({contentType:'text/html',body:pageHtml});
+    if(path==='/api/sessions')return route.fulfill({json:{sessions:[{id:sid,title:'Test',created:1700000000}],deleted_sessions:[],providers:['DeepSeek'],web_available:false,ma_available:false}});
+    if(path==='/api/history/'+sid)return route.fulfill({json:rows});
+    return route.fulfill({json:{},status:404});
+   });
+   await page.goto('http://chat.test/');
+   await page.locator('.session-title').waitFor({state:'attached'});
+   await page.evaluate(id=>selectSession(id),sid);
+   const fold=page.locator('.reasoning-fold'),body=fold.locator('div');
+   assert.equal(await fold.count(),1);
+   assert.equal(await fold.evaluate(e=>e.open),false);
+   assert.equal(await fold.locator('summary').textContent(),'思考过程');
+   assert.equal(await body.isVisible(),false);
+   assert.equal(await page.locator('.answer-summary').count(),1);
+   assert.equal(await body.locator('img').count(),0);
+   assert.equal(await body.textContent(),raw);
+   assert.equal(await page.locator('.bubble[data-turn="'+first+'"] .message-body').textContent(),'Final answer only');
+   assert(await fold.locator('summary').evaluate(e=>e.getBoundingClientRect().height>=44));
+   await fold.locator('summary').click();
+   assert.equal(await fold.evaluate(e=>e.open),true);
+   assert(await body.evaluate(e=>e.scrollHeight>e.clientHeight&&e.clientHeight<=360));
+   await body.evaluate(e=>e.scrollTop=110);
+   await page.evaluate(()=>history());
+   assert.equal(await fold.evaluate(e=>e.open),true);
+   assert(await body.evaluate(e=>e.scrollTop>0));
+   await fold.locator('summary').click();
+   assert.equal(await fold.evaluate(e=>e.open),false);
+   assert.equal(await page.evaluate(()=>visibleMessages.some(m=>m.body.includes('synthetic'))),false);
+   assert.deepEqual(errors,[]);
+   console.log('REASONING_FOLD_BROWSER_PASS',name);
+   await context.close();
+  }
+ }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1});
