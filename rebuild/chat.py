@@ -16,7 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs
 from filelock import FileLock, Timeout
 from synora.store import Store, Conflict
-from synora.runtime import Runtime, CompatibleProvider
+from synora.runtime import Runtime, CompatibleProvider, transient_reasoning, discard_reasoning
 from .layers import Layers, selection_message, auxiliary_message, DEFAULT_L0, history_limit
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
@@ -167,6 +167,7 @@ class Chat:
                         if action=="delete":
                             from . import ma_learning
                             ma_learning.remove_session(db,owner,session)
+                            discard_reasoning(self.store,(r[0] for r in db.execute("SELECT event FROM rebuild_turns WHERE session=?",(session,))))
         finally:
             lock.release()
         return self.session_lists(owner)
@@ -286,7 +287,28 @@ class Chat:
         finally:
             db.execute("RELEASE dialogue_type_feedback")
 
-    def history(self, owner, session):
+    def _display_reasoning(self, db, event, answer, payload):
+        if not payload.get("reasoning_display") or payload.get("memory_task_input_isolated") or not answer:
+            return None
+        if not any(transient_reasoning(self.store,event,s) for s in ("rebuild-chat","rebuild-chat-final")):
+            return None
+        row=db.execute("""SELECT slot,status,result FROM model_calls
+            WHERE event_seq=? AND provider='DeepSeek' AND slot IN ('rebuild-chat','rebuild-chat-final')
+            ORDER BY CASE WHEN slot='rebuild-chat-final' THEN 0 ELSE 1 END LIMIT 1""",(event,)).fetchone()
+        if not row or row["status"]!="done":
+            return None
+        receipt=json.loads(row["result"])
+        if receipt.get("thinking_mode")!="enabled":
+            return None
+        body=receipt["text"]
+        if payload.get("answer_summary_version")==dt.SUMMARY_VERSION:body=dt.parse_summary(body)[0]
+        if payload.get("dialogue_types_version")==dt.VERSION:body=dt.parse(body)[0]
+        body=mt.parse(body)[0]
+        if cognition.fmt.control_signal(body) or cognition._direct_public(body)!=answer:
+            return None
+        return transient_reasoning(self.store,event,row["slot"])
+
+    def history(self, owner, session, *, include_reasoning=False):
         with self.store.transaction(write=False) as db:
             self._owner(db,owner,session)
             pending=db.execute("SELECT 1 FROM rebuild_turns WHERE session=? AND state='pending'",(session,)).fetchone()
@@ -304,7 +326,7 @@ class Chat:
                     lock.release()
         with self.store.transaction(write=False) as db:
             self._owner(db,owner,session)
-            rows=db.execute("""SELECT t.id,t.provider,t.prompt,t.answer,t.state,t.created,e.payload,a.body AS answer_summary
+            rows=db.execute("""SELECT t.id,t.event,t.provider,t.prompt,t.answer,t.state,t.created,e.payload,a.body AS answer_summary
                 FROM (SELECT * FROM rebuild_turns WHERE session=? ORDER BY created DESC,rowid DESC LIMIT 100) t
                 JOIN events e ON e.seq=t.event LEFT JOIN rebuild_answer_summaries a ON a.turn=t.id AND a.version=1
                 ORDER BY t.created ASC""",(session,)).fetchall()
@@ -313,6 +335,13 @@ class Chat:
                 item=dict(row)
                 if item.get("answer_summary") is None or item["state"]!="done":item.pop("answer_summary",None)
                 payload=observe.obj(item.pop("payload"))
+                event=item.pop("event")
+                if include_reasoning and item["state"]=="done" and item["provider"]=="DeepSeek":
+                    try:
+                        reasoning=self._display_reasoning(db,event,item["answer"],payload)
+                        if reasoning:item["reasoning_content"]=reasoning
+                    except (ValueError,TypeError,KeyError):
+                        pass
                 quote=payload.get("quote")
                 if payload.get("direct_tool")=="fflogs":
                     item["display_provider"]="FF Logs"
@@ -649,6 +678,8 @@ class Chat:
                     model_prompt=current_user_message
                 if self.independent_environment and command is None and dt.summary_enabled(runtime.providers[provider]):
                     evidence["answer_summary_version"]=dt.SUMMARY_VERSION
+                if not guest and provider=="DeepSeek" and getattr(runtime.providers[provider],"thinking",None)=="enabled":
+                    evidence["reasoning_display"]=True
                 if self.independent_environment and dt.enabled(provider):
                     evidence["dialogue_types_version"]=dt.VERSION
                     evidence["dialogue_type_learning"]=dl.mode()
@@ -1099,7 +1130,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     raise ValueError("invalid observation reference")
                 return response("200 OK",observe.snapshot(chat,owner,parts[3],parts[4]))
             if method=="GET" and path.startswith("/api/history/"):
-                history=chat.history(owner,path.rsplit("/",1)[-1])
+                history=chat.history(owner,path.rsplit("/",1)[-1],include_reasoning=admin)
                 chat.prepare_next(owner,guest=not admin)
                 return response("200 OK",history)
             if method=="POST":
