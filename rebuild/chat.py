@@ -5,6 +5,7 @@ The host must supply a verified user identity and explicitly configured provider
 """
 from __future__ import annotations
 import asyncio
+import copy
 import hashlib
 import logging
 import json
@@ -353,7 +354,9 @@ class Chat:
                 result.append(item)
             return result
 
-    def send(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False, environment_headers=None):
+    def send(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False, environment_headers=None, thinking=None):
+        if thinking is not None and (provider!="DeepSeek" or thinking not in ("enabled","disabled")):
+            raise ValueError("invalid per-turn thinking mode")
         if type(new_session) is not bool:
             raise ValueError("invalid new session flag")
         if new_session:
@@ -379,7 +382,7 @@ class Chat:
             weather_headers={k:environment_headers[k] for k in
                 ("HTTP_X_SYNORA_ENV_AUTO","HTTP_X_SYNORA_COUNTRY","HTTP_X_SYNORA_CITY")
                 if environment_headers and k in environment_headers}
-            result=self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session,guest=guest,observed_environment=observed,weather_headers=weather_headers)
+            result=self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session,guest=guest,observed_environment=observed,weather_headers=weather_headers,thinking=thinking)
         finally:
             lock.release()
         if result.get("state")=="done":
@@ -522,7 +525,7 @@ class Chat:
             # A cognitive error must not invalidate a committed chat reply.
             logging.getLogger(__name__).warning("automatic feedback skipped: %s",type(exc).__name__)
 
-    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False, observed_environment=None, weather_headers=None):
+    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False, observed_environment=None, weather_headers=None, thinking=None):
         from .web_lookup import TOOL as WEB_TOOL
         from .direct_web import NAMES as DIRECT_WEB_TOOLS
         if type(web_allowed) is not bool:
@@ -539,6 +542,18 @@ class Chat:
         runtime=self.runtime
         if not isinstance(provider,str) or provider not in runtime.providers:
             raise ValueError("provider not configured")
+        if thinking is not None:
+            configured=runtime.providers[provider]
+            if provider!="DeepSeek" or thinking not in ("enabled","disabled") or not isinstance(configured,CompatibleProvider):
+                raise ValueError("invalid per-turn thinking mode")
+            # Per-request copy: shared configuration and other users stay unchanged.
+            runtime=copy.copy(runtime)
+            runtime.providers=dict(runtime.providers)
+            active=copy.copy(configured)
+            active.thinking=thinking
+            if thinking!=configured.thinking:
+                active.max_tokens=4096 if thinking=="enabled" else 2048
+            runtime.providers[provider]=active
         if not isinstance(prompt,str) or not prompt.strip() or len(prompt)>8000:
             raise ValueError("invalid message")
         command=ace.recognize_command(prompt)
@@ -570,7 +585,7 @@ class Chat:
                 if (old["session"],old["provider"],old["prompt"])!=(session,provider,prompt):
                     raise Conflict("request id already used")
                 old_payload=observe.obj(db.execute("SELECT payload FROM events WHERE seq=?",(old["event"],)).fetchone()["payload"])
-                if old_payload.get("web_allowed",False)!=web_allowed:
+                if old_payload.get("web_allowed",False)!=web_allowed or old_payload.get("requested_thinking")!=thinking:
                     raise Conflict("request id already used")
                 old_quote=old_payload.get("quote")
                 old_ref={k:old_quote[k] for k in ("turn","role")} if old_quote else None
@@ -596,6 +611,7 @@ class Chat:
             if command is not None:
                 evidence={"session":session,"turn":request_id,"requested_at":requested_at,"direct_tool":command["tool"],"web_allowed":web_allowed,"explicit_command":True}
                 if quote is not None:evidence["quote"]=quote
+                if thinking is not None:evidence["requested_thinking"]=thinking
                 event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
                 db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
                 dispatch=ace.choose_dispatch(db,owner,request_id,None,cognition_available=False,web_allowed=web_allowed,direct_tool=command["tool"])
@@ -681,6 +697,7 @@ class Chat:
                     model_prompt=current_user_message
                 if self.independent_environment and command is None and dt.summary_enabled(runtime.providers[provider]):
                     evidence["answer_summary_version"]=dt.SUMMARY_VERSION
+                if thinking is not None:evidence["requested_thinking"]=thinking
                 if not guest and provider=="DeepSeek" and getattr(runtime.providers[provider],"thinking",None)=="enabled":
                     evidence["reasoning_display"]=True
                 if self.independent_environment and dt.enabled(provider):
@@ -1118,6 +1135,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 sessions=chat.session_lists(owner)
                 chat.prepare_next(owner,guest=not admin)
                 return response("200 OK",{**sessions,"providers":list(chat.runtime.providers) if admin else [name for name in chat.runtime.providers if name=="DeepSeek"],"web_available":"public_web_search" in chat.cognitive_tools,
+                    "thinking_default":"enabled" if getattr(chat.runtime.providers.get("DeepSeek"),"thinking",None)=="enabled" else "disabled",
                     **({"ma_available":ma_settings.available(chat)} if admin else {"ma_active":ma_settings.flags(chat,owner,guest=True)[1]})})
             if method=="GET" and path.startswith("/api/progress/"):
                 parts=path.split("/")
@@ -1217,9 +1235,11 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 if path=="/api/send":
                     if not admin and body.get("provider")!="DeepSeek":
                         return response("403 Forbidden",{"error":"普通用户仅可使用 DeepSeek"})
+                    if "thinking" in body and (body.get("provider")!="DeepSeek" or body["thinking"] not in ("enabled","disabled")):
+                        raise ValueError("invalid per-turn thinking mode")
                     if settings is not None:
                         chat.configure(settings.providers())
-                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False),new_session=body.get("new_session",False),guest=not admin,environment_headers=env))
+                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False),new_session=body.get("new_session",False),guest=not admin,environment_headers=env,thinking=body.get("thinking")))
             return response("404 Not Found",{"error":"not found"})
         except PermissionError:
             return response("403 Forbidden",{"error":"operation not permitted"})
