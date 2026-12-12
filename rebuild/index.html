@@ -155,6 +155,9 @@ aside h2{font-size:11px;font-weight:600;letter-spacing:.06em;margin:25px 10px 9p
 .bubble.ai{width:100%;max-width:100%;min-width:0;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;align-self:stretch;font-size:16px;line-height:1.8;color:#262531}
 .bubble.ai>small{font-size:11px;font-weight:500;color:#8a8492;margin:0 0 6px;line-height:1.4}
 .bubble.ai .message-body{font-size:inherit;line-height:inherit;min-width:0}
+.answer-summary{color:var(--muted);font-size:13px;line-height:1.6;margin:0 0 10px;min-width:0;max-width:100%}
+.answer-summary>summary{cursor:pointer;min-height:30px;display:list-item;width:fit-content;max-width:100%}
+.answer-summary>div{margin:4px 0 8px;padding-left:10px;border-left:2px solid currentColor;white-space:pre-wrap;overflow-wrap:anywhere}
 .svg-preview{margin:12px 0;border:1px solid #dde2ec;border-radius:12px;overflow:hidden;background:#fff;max-width:100%;white-space:normal}.svg-preview img{display:block;width:100%;height:auto;max-height:480px;object-fit:contain;padding:10px;box-sizing:border-box}.svg-preview.svg-preview-raster img{max-height:none}.svg-preview img[hidden]{display:none}.svg-export-bar{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:6px 10px 0}.svg-export-bar button{font:inherit;font-size:12px;cursor:pointer;border:1px solid #dce2ec;border-radius:6px;background:#fff;color:#34445c;padding:5px 10px}.svg-export-bar button:disabled{opacity:.6;cursor:wait}.svg-export-bar span{font-size:11px;color:#64748b}.svg-preview details{border-top:1px solid #e5e7eb;padding:8px 12px;font-size:12px;color:#536075}.svg-preview summary{cursor:pointer}.svg-preview pre{max-height:240px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;margin:8px 0}
 .bubble.ai .observe-card{margin:0 0 12px;padding:0;border:0;font-size:13px;color:#77727f;min-width:0;width:100%}
 .bubble.ai .observe-card>summary{display:flex;align-items:center;gap:9px;width:fit-content;max-width:100%;list-style:none;min-height:30px;line-height:1.5;overflow-wrap:anywhere}
@@ -789,6 +792,11 @@ function bubble(who,content,cls,meta={}){
  const d=document.createElement('div');d.className='bubble '+cls;const s=document.createElement('small');s.textContent=who+(meta.created?' · '+shortStamp(meta.created):'');d.append(s);
  if(meta.quote)d.append(quoteBox(meta.quote));
  if(meta.observe)d.append(observation(meta.observe,current));
+ if(meta.role==='ai'&&typeof meta.answerSummary==='string'&&meta.answerSummary.trim()){
+  const box=document.createElement('details');box.className='answer-summary';
+  const title=document.createElement('summary');title.textContent='思考摘要 · 回答依据';
+  const basis=document.createElement('div');basis.textContent=meta.answerSummary;box.append(title,basis);d.append(box);
+ }
  const body=document.createElement('div');body.className='message-body';renderMessage(body,content,meta.role==='ai');d.append(body);
  if(meta.turn&&meta.role){const m={turn:meta.turn,role:meta.role,author:who,body:content??''};visibleMessages.push(m);
  const actions=document.createElement('div');actions.className='message-actions';
@@ -818,7 +826,7 @@ async function history(){
  const openTurns=new Set(Array.from($('messages').querySelectorAll('.observe-card[open]')).map(e=>e.closest('.bubble')?.dataset.turn).filter(Boolean));
  $('messages').replaceChildren();visibleMessages=[];if(!rows.length)emptyState();else welcomeText=null;
  for(const r of rows){bubble('我',r.prompt,'user',{turn:r.id,role:'user',created:r.created,quote:r.quote});
- const b=r.state==='done'?bubble(r.display_provider||r.provider,r.answer,'ai',{turn:r.id,role:'ai',observe:r.id}):bubble('状态',r.state==='pending'?'处理中或待核实':'未确认结果；未自动重发','ai',{observe:r.id});b.dataset.turn=r.id;const detail=b.querySelector('.observe-card');if(detail&&(openTurns.has(r.id)||(adminView&&r.id===rows.at(-1)?.id)))detail.open=true;}
+ const b=r.state==='done'?bubble(r.display_provider||r.provider,r.answer,'ai',{turn:r.id,role:'ai',observe:r.id,answerSummary:r.answer_summary}):bubble('状态',r.state==='pending'?'处理中或待核实':'未确认结果；未自动重发','ai',{observe:r.id});b.dataset.turn=r.id;const detail=b.querySelector('.observe-card');if(detail&&(openTurns.has(r.id)||(adminView&&r.id===rows.at(-1)?.id)))detail.open=true;}
  shareCount();$('messages').scrollTop=$('messages').scrollHeight;updateChatStarMap();return rows;
 }
 async function liveObservation(session,turn,panel,bubbleNode,epoch,onConfirmed){
