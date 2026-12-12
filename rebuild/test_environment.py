@@ -79,6 +79,27 @@ class RealEnvironmentTests(unittest.TestCase):
    self.assertIsNone(chat.environment_context.at("friend",event))
    self.assertFalse(e.available(call("/api/state/live")[1]))
    self.assertTrue(call("/api/state",{"blocks":[],"revision":0})[0].startswith("403"))
+ def test_chat_ui_and_existing_account_privacy(self):
+  with tempfile.TemporaryDirectory() as root,patch.dict(os.environ,{"SYNORA_TRUST_CF_CITY":"1"}):
+   chat=Chat(root,[],independent_environment=True,automatic_feedback=False)
+   app=make_app(chat,lambda _:None,"https://example.test",verified_principal=lambda env:(env["owner"],env.get("admin",False)) if env.get("owner") else None)
+   def get(path,owner=None,admin=False):
+    status=[]
+    data=b"".join(app({"PATH_INFO":path,"REQUEST_METHOD":"GET","owner":owner,"admin":admin},lambda s,h:status.append(s))).decode()
+    return status[0],data
+   self.assertTrue(get("/account")[0].startswith("401"))
+   for admin in (False,True):
+    status,html=get("/","friend",admin)
+    self.assertTrue(status.startswith("200"))
+    self.assertNotIn('id="environment-open"',html)
+    self.assertNotIn('id="environment-dialog"',html)
+    self.assertNotIn('data-environment-auto="true"',html)
+    self.assertIn('id="environment-privacy"',get("/account","friend",admin)[1])
+   chat.environment_preferences("friend",self.auto)
+   self.assertIn('data-environment-auto="true"',get("/","friend")[1])
+   self.assertNotIn('data-environment-auto="true"',get("/","other")[1])
+   chat.environment_preferences("friend",{"mode":"off","city":"","country":""})
+   self.assertNotIn('data-environment-auto="true"',get("/","friend")[1])
  def test_local_forecast_and_explicit_city_precedence(self):
   today=datetime.fromtimestamp(self.now,ZoneInfo("Asia/Shanghai")).date()
   def response(kind,params):
