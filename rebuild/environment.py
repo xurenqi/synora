@@ -6,7 +6,9 @@ No GPS, raw visitor IP, account or dialogue is sent to Open-Meteo.
 """
 from __future__ import annotations
 from collections import OrderedDict
-from datetime import datetime,timezone
+from datetime import date,datetime,timedelta,timezone
+from zoneinfo import ZoneInfo
+import asyncio
 from threading import Lock
 import copy,json,math,os,re,time
 from urllib.parse import urlencode,unquote
@@ -161,6 +163,57 @@ def read_weather(coords,now):
         "风速(km/h)":round(number(c["wind_speed_10m"],0,400),1),
         "时段":"白天" if day else "夜晚",
         "气象数据时间(UTC)":datetime.fromtimestamp(ts,timezone.utc).isoformat()}
+
+def local_forecast(loc,now):
+    """On-demand weather for an authorised transient city; no raw IP or account."""
+    unavailable={"source":"weather","status":"no_results","results":[]}
+    if not loc:return unavailable
+    city,country=loc
+    coords=cached(("geo",norm(city),country),lambda:geocode(city,country),now)
+    if not coords:return unavailable
+    def read():
+        data=fetch("weather",{"latitude":coords[0],"longitude":coords[1],
+            "timezone":"auto","forecast_days":3,
+            "daily":"weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max"})
+        tz=data["timezone"]
+        if not isinstance(tz,str) or len(tz)>80:raise ValueError("invalid timezone")
+        today=datetime.fromtimestamp(now,ZoneInfo(tz)).date()
+        daily=data["daily"]
+        rows=[]
+        for i,day in enumerate(daily["time"][:3]):
+            if date.fromisoformat(day)!=today+timedelta(days=i):
+                raise ValueError("stale or nonconsecutive forecast")
+            lo=number(daily["temperature_2m_min"][i],-90,65)
+            hi=number(daily["temperature_2m_max"][i],-90,65)
+            if hi<lo:raise ValueError("invalid range")
+            pop=number(daily["precipitation_probability_max"][i],0,100)
+            desc=weather_code(number(daily["weather_code"][i],0,99))
+            rows.append(f"{day}：{desc}，{lo}～{hi}℃，最高降水概率{pop}%。")
+        if len(rows)<2:raise ValueError("forecast incomplete")
+        return {"timezone":tz,"days":rows}
+    forecast=cached(("forecast",*coords,int(now//TTL)),read,now)
+    if not forecast:return unavailable
+    try:
+        today=datetime.fromtimestamp(now,ZoneInfo(forecast["timezone"])).date().isoformat()
+        if not forecast["days"][0].startswith(today):return unavailable
+    except Exception:return unavailable
+    return {"source":"weather","status":"selected",
+        "retrieved_at":datetime.fromtimestamp(now,timezone.utc).isoformat(),
+        "evidence_kind":"approximate_network_city_forecast",
+        "results":[{"title":"粗略地区天气预报（Open-Meteo）","url":"https://open-meteo.com/",
+            "excerpt":"按已授权的城市级环境查询，可能与真实所在地不同。"+" ".join(forecast["days"])}]}
+
+
+def scoped_weather_tool(tool,location_provider):
+    """Resolve the local sentinel in this request, not global state."""
+    description,invoke=tool
+    description+=" 天气query可为本地（仅用户询问当地天气且未指定城市）；指定城市优先。本地无法取得可靠结果时请询问城市，不猜测。"
+    async def scoped(args):
+        if args.get("source")=="weather" and args.get("query")=="本地":
+            return await asyncio.to_thread(local_forecast,location_provider(),time.time())
+        return await invoke(args)
+    return description,scoped
+
 
 def sample(owner,now,*,pref=None,headers=None,trust=None):
     pref=pref or {"mode":"off","city":"","country":""}
