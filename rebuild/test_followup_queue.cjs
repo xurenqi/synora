@@ -10,7 +10,7 @@ function harness(){
  const nodes=new Map(),requests=[],storage=new Map(),events={};
  function node(){return {value:'',checked:false,hidden:false,children:[],dataset:{},textContent:'',style:{},append(...v){this.children.push(...v);},replaceChildren(...v){this.children=v;},querySelector(){return null;},focus(){},remove(){}};}
  function get(id){if(!nodes.has(id))nodes.set(id,node());return nodes.get(id);}
- get('provider').value='DeepSeek';
+ get('provider').value='enabled';
  const ctx=vm.createContext({document:{getElementById:get,createElement:node},window:{addEventListener:(k,v)=>events[k]=v},sessionStorage:{setItem:(k,v)=>storage.set(k,v),getItem:k=>storage.get(k)??null},crypto:{randomUUID:crypto.randomUUID},Date,console,requests});
  const prefix=script.slice(0,script.indexOf('const canManage='));
  const controls=script.slice(script.indexOf('function controls()'),script.indexOf('const input='));
@@ -62,4 +62,10 @@ test('uncertain restores empty draft; confirmed history avoids duplicate resend'
 test('queue bounded and unsent text remains in input at limit',()=>{
  const h=harness();h.select('s');h.submit('active');for(let i=0;i<8;i++)h.submit('queued '+i);h.submit('overflow');
  assert.equal(h.requests.length,1);assert.equal(h.run('followups.length'),8);assert.equal(h.get('text').value,'overflow');assert.equal(h.get('send').disabled,true);
+});
+
+test('thinking mode is frozen per queued message',async()=>{
+ const h=harness();h.select('s');h.submit('first');assert.equal(h.requests[0].body.provider,'DeepSeek');assert.equal(h.requests[0].body.thinking,'enabled');
+ h.get('provider').value='disabled';h.submit('second');h.get('provider').value='enabled';
+ h.requests[0].resolve({state:'done'});await h.flush();assert.equal(h.requests[1].body.thinking,'disabled');h.requests[1].resolve({state:'done'});await h.flush();
 });
