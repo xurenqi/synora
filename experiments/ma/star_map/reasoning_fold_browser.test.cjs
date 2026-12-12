@@ -2,7 +2,7 @@ const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const pageHtml=fs.readFileSync('rebuild/index.html','utf8').replace('<body>','<body data-admin="true" data-view="chat">');
-const sid='a'.repeat(32),first='b'.repeat(32),second='c'.repeat(32),third='d'.repeat(32),otherSid='e'.repeat(32);
+const sid='a'.repeat(32),first='b'.repeat(32),second='c'.repeat(32),third='d'.repeat(32),otherSid='e'.repeat(32),archivedTurn='f'.repeat(32);
 const raw='synthetic <img src=x onerror=alert(1)>\n'+('Long explanation of test conditions.\n'.repeat(100));
 const rows=[
  {id:first,provider:'DeepSeek',prompt:'test',answer:'Final answer only',state:'done',created:1700000000,reasoning_content:raw,answer_summary:'fallback'},
@@ -29,9 +29,10 @@ const rows=[
     if(path==='/api/sessions')return route.fulfill({json:{sessions:[{id:sid,title:'Test',created:1700000000},{id:otherSid,title:'Source',created:1700000001}],deleted_sessions:[],providers:['DeepSeek'],thinking_default:'enabled',web_available:false,ma_available:false}});
     if(path==='/api/history/'+sid)return route.fulfill({json:rows});
     if(path==='/api/history/'+otherSid)return route.fulfill({json:[{id:second,provider:'DeepSeek',prompt:'原始证据',answer:'原文回复',state:'done',created:1700000001}]});
+    if(path==='/api/cognition/ds-source/'+archivedTurn)return route.fulfill({json:{turn:archivedTurn,session:otherSid,created:1600000000,provider:'DeepSeek',prompt:'百轮之前的原文',answer:'归档回答',available:true}});
     if(path==='/api/cognition/ds-notes'){
      const source={session:otherSid,turn:second,created:1700000001,provider:'DeepSeek',available:true};
-     const history=[{revision:2,body:'项目第二阶段',active:1,source,created:1700000002},{revision:1,body:'项目第一阶段',active:1,source,created:1700000001}];
+     const history=[{revision:2,body:'项目第二阶段',active:1,source,created:1700000002},{revision:1,body:'项目第一阶段',active:1,source:{...source,turn:archivedTurn,created:1600000000},created:1700000001}];
      return route.fulfill({json:{records:[{...history[0],id:first,layer:'L2',created_at:1700000001,updated_at:1700000002,source_count:1,history}],tasks:[]}});
     }
     return route.fulfill({json:{},status:404});
@@ -147,6 +148,12 @@ const rows=[
    await page.locator('.bubble.user .message-body').filter({hasText:'原始证据'}).waitFor();
    assert.equal(await page.evaluate(()=>current),otherSid);
    assert.equal(await page.locator('#cognition-dialog').evaluate(e=>e.open),false);
+   await page.evaluate(()=>{$('cognition-dialog').showModal();});
+   await ledger.getByRole('button',{name:/跳转原文/}).last().click();
+   await ledger.getByText('百轮之前的原文',{exact:true}).waitFor();
+   await ledger.getByRole('button',{name:'返回自主笔记'}).click();
+   await ledger.getByText('项目第二阶段',{exact:true}).first().waitFor();
+   await page.locator('#cognition-close').click();
    assert.deepEqual(errors,[]);
    console.log('REASONING_FOLD_AND_DS_LEDGER_BROWSER_PASS',name);
    await context.close();
