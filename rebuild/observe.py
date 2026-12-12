@@ -1,7 +1,8 @@
 """Read-only, owner-scoped projection of already recorded chat activity.
 
 Short snapshot requests work with synchronous WSGI workers. No inference,
-long-lived connections, raw provider reasoning, credentials or tool payloads.
+long-lived connections, credentials or tool payloads. Optional live provider
+reasoning is separate from the ordinary snapshot and export projection.
 """
 from __future__ import annotations
 import json
@@ -71,7 +72,7 @@ def sum_usage(usages):
     totals["cache_hit_ratio"]=hit/inputs if inputs and hit is not None else None
     return totals
 
-def snapshot(chat,owner,session,turn):
+def snapshot(chat,owner,session,turn,*,include_live_reasoning=False):
     with chat.store.transaction(write=False) as db:
         chat._owner(db,owner,session)
         row=db.execute("""SELECT t.*,e.payload,e.created AS assembled_at
@@ -183,7 +184,18 @@ def snapshot(chat,owner,session,turn):
         context=clip(selection.get("body")) if isinstance(selection,dict) else None
         decision=db.execute("SELECT decision FROM rebuild_ace_dispatch WHERE owner=? AND turn=?",(owner,turn)).fetchone()
         operations=[dict(r) for r in db.execute("SELECT op,layer,state FROM rebuild_ace_memory_tasks WHERE owner=? AND session=? AND turn=? ORDER BY ordinal",(owner,session,turn))]
-        return {"memory_operations":operations,"ace_dispatch":obj(decision["decision"]) if decision else None,"turn":turn,"state":row["state"],"answer":row["answer"] if row["state"]=="done" else None,
+        live={}
+        if (include_live_reasoning and row["state"]=="pending" and row["provider"]=="DeepSeek"
+                and evidence.get("reasoning_display") is True
+                and not evidence.get("memory_task_input_isolated")):
+            from synora.runtime import transient_reasoning
+            chosen=next((c for slot in ("rebuild-chat-final","rebuild-chat")
+                         for c in calls if c["slot"]==slot and c["provider"]=="DeepSeek"),None)
+            if chosen and chosen["status"] in ("pending","done"):
+                value=transient_reasoning(chat.store,event,turn,chosen["slot"])
+                live={"live_reasoning":{"slot":chosen["slot"],"text":value or "",
+                                       "status":"pending" if chosen["status"]=="pending" else "review"}}
+        return {**live,"memory_operations":operations,"ace_dispatch":obj(decision["decision"]) if decision else None,"turn":turn,"state":row["state"],"answer":row["answer"] if row["state"]=="done" else None,
             "provider":"FF Logs" if evidence.get("direct_tool")=="fflogs" else row["provider"],"requested":requested,"assembled":row["assembled_at"],
             "finished":finished,"elapsed":max(0,finished-requested) if finished is not None else None,
             "stages":stages,"call_count":len(usages),"usage":totals,"usage_by_model":by_model,"selected_context":context}
