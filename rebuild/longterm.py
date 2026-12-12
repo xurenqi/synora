@@ -41,10 +41,10 @@ def _public(r):
 def entries(db,owner):
     return [_public(r) for r in _rows(db,owner)]
 
-def selected(db,owner):
+def selected(db,owner,*,origin=None):
     out=[]
     for r in _rows(db,owner):
-        if not r["active"]: continue
+        if not r["active"] or (origin is not None and r["origin"]!=origin): continue
         candidate=out+[{"id":r["id"],"body":r["body"],"source_turn":r["source_turn"],"revision":r["revision"]}]
         if len(candidate)>MAX_ACTIVE or len(message(candidate)["content"])>MAX_CONTEXT:
             break
