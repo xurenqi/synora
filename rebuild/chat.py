@@ -21,7 +21,7 @@ from .layers import Layers, selection_message, auxiliary_message, DEFAULT_L0, hi
 from .state_space import StateSpace
 from . import state_dynamics as dynamics
 from . import recall, environment, fflogs_commands
-from . import feedback, auto_feedback, cognition, observe, layer_view, longterm, ace, ace_memory_tasks as mt, cognitive_prompts as cp, dialogue_types as dt
+from . import feedback, auto_feedback, cognition, observe, layer_view, longterm, ace, ace_memory_tasks as mt, cognitive_prompts as cp, dialogue_types as dt, dialogue_type_learning as dl
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 
@@ -70,6 +70,7 @@ class Chat:
             db.execute("CREATE INDEX IF NOT EXISTS rebuild_turns_session ON rebuild_turns(session,created)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS rebuild_one_pending ON rebuild_turns(session) WHERE state='pending'")
             dt.init(db)
+            dl.init(db)
 
     def live_state(self, owner):
         if self.independent_environment:
@@ -261,6 +262,14 @@ class Chat:
             logging.getLogger(__name__).warning("Dialogue type capture skipped: %s",type(exc).__name__)
         finally:
             db.execute("RELEASE dialogue_type_capture")
+        db.execute("SAVEPOINT dialogue_type_feedback")
+        try:
+            dl.capture(db,owner,turn,event)
+        except Exception as exc:
+            db.execute("ROLLBACK TO dialogue_type_feedback")
+            logging.getLogger(__name__).warning("Dialogue type feedback skipped: %s",type(exc).__name__)
+        finally:
+            db.execute("RELEASE dialogue_type_feedback")
 
     def history(self, owner, session):
         with self.store.transaction(write=False) as db:
@@ -597,6 +606,7 @@ class Chat:
                     model_prompt=current_user_message
                 if self.independent_environment and dt.enabled(provider):
                     evidence["dialogue_types_version"]=dt.VERSION
+                    evidence["dialogue_type_learning"]=dl.mode()
                 event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
                 db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
                 dispatch={"kind":"legacy"}
@@ -621,8 +631,16 @@ class Chat:
                     ma_started=time.perf_counter()
                     with self.store.transaction(write=ma_archive_enabled) as db:
                         snapshot = ma_unified.prepare(db,owner,request_id,prompt,sampled_at,visible_ids,ma_archive_enabled)
+                        type_policy=None
+                        if evidence.get("dialogue_type_learning") in dl.MODES:
+                            try:
+                                type_policy=dl.prepare(db,owner,prompt,snapshot[0],request_id,before=sampled_at,
+                                                       policy_mode=evidence["dialogue_type_learning"])
+                            except Exception as exc:
+                                logging.getLogger(__name__).warning("Dialogue type prediction skipped: %s",type(exc).__name__)
                     snapshot_finished=time.perf_counter()
-                    proposal = ma_unified.propose(snapshot,owner,request_id,prompt,dispatch,sampled_at,visible_ids)
+                    proposal = ma_unified.propose(snapshot,owner,request_id,prompt,dispatch,sampled_at,visible_ids,
+                                                  **({"type_policy":type_policy} if type_policy is not None else {}))
                     proposal["diagnostics"].update(
                         context_prepare_ms=round((ma_started-prepare_started)*1000,2),
                         ma_snapshot_ms=round((snapshot_finished-ma_started)*1000,2),
