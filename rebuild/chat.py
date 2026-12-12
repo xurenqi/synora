@@ -633,7 +633,8 @@ class Chat:
                 if self.independent_environment:
                     db.execute("SAVEPOINT ace_memory_roll")
                     try:
-                        mt.roll(db,self.store,owner,session,max(0,total-5) if joint_context else total-len(rows))
+                        if not joint_context:
+                            mt.roll(db,self.store,owner,session,total-len(rows))
                     except Exception as exc:
                         db.execute("ROLLBACK TO ace_memory_roll")
                         logging.getLogger(__name__).warning("ACO memory roll skipped: %s",type(exc).__name__)
@@ -643,6 +644,23 @@ class Chat:
                 if joint_context:
                     rows=rows[:5]
                 plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary,joint_context=joint_context)
+                if joint_context:
+                    # Use the actual budgeted window, not a session counter.
+                    db.execute("SAVEPOINT ace_memory_global_roll")
+                    try:
+                        # Rebuild once after promotion; if the budget shrinks,
+                        # repeat over the smaller window (never more than 5 cuts).
+                        for _ in range(6):
+                            if not mt.roll_visible(db,self.store,owner,[r["id"] for r in rows[:plan.retained_turns]]):
+                                break
+                            rows=rows[:plan.retained_turns]
+                            plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary,joint_context=joint_context)
+                    except Exception as exc:
+                        db.execute("ROLLBACK TO ace_memory_global_roll")
+                        logging.getLogger(__name__).warning("ACO global memory roll skipped: %s",type(exc).__name__)
+                        plan=self.layers.assemble(db,owner,[mt.history_pair(db,owner,r) for r in reversed(rows)],model_prompt,observed,perspectives,remembered,selected,task_provider=provider,auxiliary=auxiliary,joint_context=joint_context)
+                    finally:
+                        db.execute("RELEASE ace_memory_global_roll")
                 messages=plan.messages
                 visible=plan.retained_turns
                 history_scope={"total_completed_turns":total,"visible_turns":visible,
@@ -663,8 +681,9 @@ class Chat:
                     "units":plan.units,"layers":self.layers._read(db,owner),"history_scope":history_scope,
                     "feedback_route":selector if self.independent_environment else "dialogue","ds_records":mt.records(db,owner)}
                 durable=longterm.selected(db,owner)
-                if durable and longterm.message(durable) in messages:
-                    evidence["layer_view"]["long_term"]=durable
+                ds_durable=longterm.selected(db,owner,origin="ds_task") if provider==mt.PROVIDER else durable
+                if ds_durable and longterm.message(ds_durable) in messages:
+                    evidence["layer_view"]["long_term"]=ds_durable
                 manual=self.layers.manual(db,owner)
                 if any(item["body"] for item in manual.values()):
                     evidence["manual_context_snapshot"]=manual
@@ -847,7 +866,12 @@ class Chat:
                 try:
                     mt.capture(db,self.store,owner,session,request_id,event,provider,task_blocked or grounded is not None)
                     if joint_context:
-                        mt.roll(db,self.store,owner,session,max(0,total+1-5))
+                        # Only the newest request can advance the account window.
+                        newer=db.execute("""SELECT 1 FROM events WHERE actor=? AND topic='rebuild.chat.requested'
+                            AND seq>? AND json_extract(payload,'$.ma_joint_context')=1 LIMIT 1""",(owner,event)).fetchone()
+                        if not newer:
+                            visible=evidence["layer_view"]["history_turns"]+[request_id]
+                            mt.roll_visible(db,self.store,owner,visible[-5:])
                 except Exception as exc:
                     db.execute("ROLLBACK TO ace_memory_capture")
                     logging.getLogger(__name__).warning("ACO memory capture skipped: %s",type(exc).__name__)
@@ -1119,6 +1143,9 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 if len(parts)!=6 or (parts[4]!="none" and not ID.fullmatch(parts[4])):
                     raise ValueError("invalid layer view reference")
                 return response("200 OK",layer_view.view(chat,owner,None if parts[4]=="none" else parts[4],int(parts[5])))
+            if method=="GET" and path=="/api/cognition/ds-notes":
+                with chat.store.transaction(write=False) as db:
+                    return response("200 OK",mt.ledger(db,owner))
             if method=="GET" and path=="/api/cognition/manage":
                 with chat.store.transaction(write=False) as db:
                     activity=feedback.activity(db,owner)
