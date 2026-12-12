@@ -38,7 +38,13 @@ class TypeLearningTests(unittest.TestCase):
     ma_learning.remember_offers(db,owner,q,query,{"candidates":[dict(turn=src,role="user",ref=ref,digest=ma_advisor._digest(body))]})
     # Simulate actual validated projection receipt from MA, not model assertion.
     event=db.execute("SELECT event FROM rebuild_turns WHERE id=?",(q,)).fetchone()[0]
-    chat.store._event(db,"rebuild.ma.selection",{"chat_event":event,"status":"projected","ref":ref,"digest":ma_advisor._digest(body)},owner)
+    chat.store._event(db,"rebuild.ma.direct_projection",{"chat_event":event,"ref":ref,"digest":ma_advisor._digest(body)},owner)
+    db.execute("DELETE FROM rebuild_dialogue_type_feedback WHERE turn=?",(q,))
+    dl.capture(db,owner,q,event)
+    receipt=json.loads(db.execute("SELECT offers FROM rebuild_dialogue_type_feedback WHERE turn=?",(q,)).fetchone()[0])
+    self.assertTrue(receipt[0]["projected"]);self.assertFalse(receipt[0]["qwen_selected"])
+    self.assertEqual(dl.prepare(db,owner,query,[{"id":ref}],"future",before=time.time()+1,policy_mode="shadow")["bonuses"][ref],0)
+    chat.store._event(db,"rebuild.ma.selection",{"chat_event":event,"status":"projected","selector":"qwen","ref":ref,"digest":ma_advisor._digest(body)},owner)
     db.execute("DELETE FROM rebuild_dialogue_type_feedback WHERE turn=?",(q,))
     dl.capture(db,owner,q,event)
     dl.capture(db,owner,q,event)
@@ -47,6 +53,8 @@ class TypeLearningTests(unittest.TestCase):
     rows=[{"id":ref}]
     def score(who=owner):
      return dl.prepare(db,who,query,rows,"future",before=time.time()+1,policy_mode="shadow")
+    receipt=json.loads(db.execute("SELECT offers FROM rebuild_dialogue_type_feedback WHERE turn=?",(q,)).fetchone()[0])
+    self.assertTrue(receipt[0]["qwen_selected"])
     weak=score()["bonuses"][ref]
     self.assertGreater(weak,0);self.assertLess(weak,.02)
     ma_learning.rate(db,owner,q,ref,1)
