@@ -291,19 +291,30 @@ class Runtime:
                     max_tokens=provider.max_tokens,structured=True)
         # Snapshot the request before any await; the caller cannot mutate it mid-flight.
         messages = json.loads(json.dumps(messages, ensure_ascii=False, allow_nan=False))
-        ticket, cached = self.calls.begin(event_seq, provider, slot, messages)
-        if cached is not None:
-            return Reply(cached["text"], cached["usage"],cached.get("remember",False),cached.get("decision_detail"))
-        start = time.monotonic()
         display = (name == "DeepSeek" and getattr(provider,"thinking",None) == "enabled"
                    and slot in ("rebuild-chat","rebuild-chat-final")
                    and trigger["topic"] == "rebuild.chat.requested"
                    and trigger["payload"].get("reasoning_display") is True
                    and not trigger["payload"].get("memory_task_input_isolated"))
         turn = trigger["payload"].get("turn") if display else None
+        native = (display and getattr(provider,"native_mode","independent")=="native"
+                  and getattr(provider,"supports_live_reasoning",False))
+        if native:
+            from .native_tools import native_messages, run_native
+            messages = native_messages(messages)
+        # The native group has a distinct identity; its receipt aggregates the
+        # actual requests, and cannot be reused as an independent request.
+        fingerprint_input = {"messages":messages,"native_tools":"clock-v1"} if native else messages
+        ticket, cached = self.calls.begin(event_seq, provider, slot, fingerprint_input)
+        if cached is not None:
+            return Reply(cached["text"],cached["usage"],cached.get("remember",False),cached.get("decision_detail"))
+        start = time.monotonic()
         try:
             once=getattr(provider,"complete_once",None)
-            if display and getattr(provider,"supports_live_reasoning",False):
+            if native:
+                reply=await asyncio.to_thread(run_native,provider,messages,lambda value:
+                    _remember_reasoning(self.store,event_seq,turn,slot,value))
+            elif display and getattr(provider,"supports_live_reasoning",False):
                 reply=await provider.complete_stream(messages,lambda value:
                     _remember_reasoning(self.store,event_seq,turn,slot,value))
             else:
