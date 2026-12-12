@@ -12,12 +12,19 @@ jobs:
       HF_HUB_DISABLE_TELEMETRY: '1'
       HF_HUB_DISABLE_XET: '1'
       SYNORA_MA_TOKENIZER: lexical
+      SYNORA_MA_DOMAIN_DIR: ${{ github.workspace }}/.research-thuocl/data
       SYNORA_MA_M2_MODE: review
       OPENBLAS_NUM_THREADS: '1'
       OMP_NUM_THREADS: '1'
     steps:
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: thunlp/THUOCL
+          ref: a30ce79d895d01ab5132a5c74c29703ff7efb4cc
+          path: .research-thuocl
           persist-credentials: false
       - uses: actions/setup-python@v5
         with:
