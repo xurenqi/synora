@@ -2,6 +2,7 @@
 from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from contextlib import closing
+from contextvars import ContextVar
 from pathlib import Path
 import hashlib
 import sqlite3
@@ -33,6 +34,8 @@ class Reply:
 _REASONING_TTL = 3600
 _REASONING_LIMIT = 128
 _REASONING_CHARS = 32768
+# Scoped to one authenticated streaming POST; copied into asyncio.to_thread.
+reasoning_sink = ContextVar('synora_reasoning_sink', default=None)
 
 def _reasoning_path(store, create=False):
     uid = os.getuid()
@@ -149,7 +152,7 @@ class CompatibleProvider:
                                "Content-Type": "application/json", "Accept": "text/event-stream"},
                       method="POST")
         text, reasoning, usage = [], "", {}
-        total, last, published = 0, 0.0, ""
+        total, published = 0, ""
         finished, done = None, False
         with build_opener(NoRedirect()).open(req, timeout=self.timeout) as response:
             while True:
@@ -182,10 +185,9 @@ class CompatibleProvider:
                 fragment = delta.get("content")
                 if isinstance(fragment, str):
                     text.append(fragment)
-                now = time.monotonic()
-                if reasoning != published and (now-last >= 0.25 or isinstance(fragment,str) and fragment):
+                if reasoning != published:
                     on_reasoning(reasoning)
-                    published, last = reasoning, now
+                    published = reasoning
                 if choice.get("finish_reason") is not None:
                     finished = choice["finish_reason"]
                     if finished == "content_filter":
@@ -309,14 +311,23 @@ class Runtime:
         if cached is not None:
             return Reply(cached["text"],cached["usage"],cached.get("remember",False),cached.get("decision_detail"))
         start = time.monotonic()
+        sink = reasoning_sink.get() if display else None
+        last_cache = -1.0
+        def publish(value):
+            nonlocal last_cache
+            if sink is not None:
+                # Push first. The history/fallback cache never gates delivery.
+                sink(slot,value)
+            now=time.monotonic()
+            if now-last_cache>=0.25:
+                _remember_reasoning(self.store,event_seq,turn,slot,value)
+                last_cache=now
         try:
             once=getattr(provider,"complete_once",None)
             if native:
-                reply=await asyncio.to_thread(run_native,provider,messages,lambda value:
-                    _remember_reasoning(self.store,event_seq,turn,slot,value))
+                reply=await asyncio.to_thread(run_native,provider,messages,publish)
             elif display and getattr(provider,"supports_live_reasoning",False):
-                reply=await provider.complete_stream(messages,lambda value:
-                    _remember_reasoning(self.store,event_seq,turn,slot,value))
+                reply=await provider.complete_stream(messages,publish)
             else:
                 reply=await once(messages,request_id=ticket) if once is not None else await provider.complete(messages)
             if not isinstance(reply, Reply) or not isinstance(reply.text, str) or not isinstance(reply.usage, dict):
