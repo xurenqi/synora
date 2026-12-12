@@ -91,6 +91,8 @@ def snapshot(chat,owner,session,turn,*,include_live_reasoning=False):
         stages=[]
         usages=[]
         model_usages={}
+        model_counts={}
+        request_count=0
         prepared={}
         for r in db.execute("""SELECT payload FROM events WHERE actor=?
             AND topic='rebuild.cognition.prompt.used' AND json_extract(payload,'$.chat_event')=?
@@ -105,7 +107,12 @@ def snapshot(chat,owner,session,turn,*,include_live_reasoning=False):
             receipt=obj(c["result"])
             usage=normalize_usage(receipt.get("usage"))
             usages.append(usage)
-            model_usages.setdefault((c["provider"],c["model"]),[]).append(usage)
+            key=(c["provider"],c["model"])
+            model_usages.setdefault(key,[]).append(usage)
+            count=(receipt.get("usage") or {}).get("native_request_count",1)
+            if type(count) is not int or not 1<=count<=3:count=1
+            request_count+=count
+            model_counts[key]=model_counts.get(key,0)+count
             stages.append({"kind":"model","key":c["provider"]+":"+c["slot"],
                 "label":SLOTS[c["slot"]],"provider":c["provider"],"model":c["model"],"status":c["status"],
                 "started":c["created"],"finished":c["finished"],"elapsed":c["elapsed"],"usage":usage,
@@ -178,7 +185,7 @@ def snapshot(chat,owner,session,turn,*,include_live_reasoning=False):
         totals=sum_usage(usages)
         if evidence.get("direct_tool")=="fflogs" and not calls and row["state"]=="done":
             totals={k:0 if k!="cache_hit_ratio" else None for k in totals}
-        by_model=[{"provider":provider,"model":model,"call_count":len(group),"usage":sum_usage(group)}
+        by_model=[{"provider":provider,"model":model,"call_count":model_counts[(provider,model)],"usage":sum_usage(group)}
                   for (provider,model),group in model_usages.items()]
         selection=evidence.get("selected_context_snapshot")
         context=clip(selection.get("body")) if isinstance(selection,dict) else None
@@ -198,7 +205,7 @@ def snapshot(chat,owner,session,turn,*,include_live_reasoning=False):
         return {**live,"memory_operations":operations,"ace_dispatch":obj(decision["decision"]) if decision else None,"turn":turn,"state":row["state"],"answer":row["answer"] if row["state"]=="done" else None,
             "provider":"FF Logs" if evidence.get("direct_tool")=="fflogs" else row["provider"],"requested":requested,"assembled":row["assembled_at"],
             "finished":finished,"elapsed":max(0,finished-requested) if finished is not None else None,
-            "stages":stages,"call_count":len(usages),"usage":totals,"usage_by_model":by_model,"selected_context":context}
+            "stages":stages,"call_count":request_count,"usage":totals,"usage_by_model":by_model,"selected_context":context}
 
 # Public activity is a strict projection of recorded events, not model reasoning.
 _PUBLIC_MODEL_LABELS = {
