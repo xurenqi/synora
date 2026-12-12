@@ -876,14 +876,22 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
         method=env.get("REQUEST_METHOD","GET")
         # Positive allowlist for ordinary chat users. New endpoints default to
         # administrator-only. Check before any handler, body parsing or data read.
-        ordinary=(method=="GET" and (path in ("/","/api/sessions","/star-map","/api/star-map","/api/environment","/api/state/live") or path.startswith("/api/history/") or path.startswith("/api/progress/"))) or (method=="POST" and path in ("/api/sessions","/api/sessions/update","/api/sessions/export","/api/send","/api/environment"))
+        ordinary=(method=="GET" and (path in ("/","/account","/api/sessions","/star-map","/api/star-map","/api/environment","/api/state/live") or path.startswith("/api/history/") or path.startswith("/api/progress/"))) or (method=="POST" and path in ("/api/sessions","/api/sessions/update","/api/sessions/export","/api/send","/api/environment"))
         if not admin and not ordinary:
             return response("403 Forbidden",{"error":"administrator access required"})
         try:
+            if method=="GET" and path=="/account" and chat.independent_environment:
+                from .local_accounts import page,environment_privacy_parts
+                body,script=environment_privacy_parts()
+                return response("200 OK",page("我的账号",'<a href="/">返回聊天</a>'+body,script),html=True)
             if method=="GET" and path in ("/","/admin","/admin/"):
                 html=index.read_text(encoding="utf-8")
                 view="admin" if path!="/" else "chat"
-                account_marker=(' data-local-account="true"' if account_ui=="native" and not admin else ' data-local-accounts-admin="true"' if account_ui=="admin" and admin else "")
+                account_marker=(' data-local-account="true"' if not admin and (account_ui=="native" or chat.independent_environment) else ' data-local-accounts-admin="true"' if account_ui=="admin" and admin else "")
+                if chat.independent_environment:
+                    pref=chat.environment_preferences(owner)
+                    if pref["mode"]=="auto" and pref["auto_available"]:
+                        account_marker+=' data-environment-auto="true"'
                 html=html.replace("<body>",'<body data-view="'+view+'" data-admin="'+("true" if admin else "false")+'"'+account_marker+'>',1)
                 return response("200 OK",html,html=True,chat_frame=path=="/")
             if method=="GET" and path=="/api/admin/invites" and invites is not None:
