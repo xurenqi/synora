@@ -40,6 +40,7 @@ class Chat:
         ace.init(self.store)
         self.states = StateSpace(self.store)
         self.independent_environment = independent_environment
+        self.environment_context = environment.Transient()
         self.automatic_feedback = automatic_feedback
         self.defer_maintenance = defer_maintenance
         self.ma_shadow = ma_shadow is True
@@ -55,6 +56,7 @@ class Chat:
         for provider in providers:
             self.runtime.register_provider(provider)
         with self.store.transaction() as db:
+            environment.init(db)
             db.execute("""CREATE TABLE IF NOT EXISTS rebuild_sessions(
                 id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL,
                 created REAL NOT NULL)""")
@@ -70,12 +72,20 @@ class Chat:
             db.execute("CREATE INDEX IF NOT EXISTS rebuild_turns_session ON rebuild_turns(session,created)")
             db.execute("CREATE UNIQUE INDEX IF NOT EXISTS rebuild_one_pending ON rebuild_turns(session) WHERE state='pending'")
 
-    def live_state(self, owner):
+    def live_state(self, owner, headers=None):
         if self.independent_environment:
             if not isinstance(owner,str) or not owner:
                 raise PermissionError("owner required")
-            return environment.sample(owner,time.time())
+            with self.store.transaction(write=False) as db:
+                pref=environment.preferences(db,owner)
+            return environment.sample(owner,time.time(),pref=pref,headers=headers)
         return self.states.live(owner)
+
+    def environment_preferences(self,owner,body=None):
+        with self.store.transaction(write=body is not None) as db:
+            pref=environment.preferences(db,owner) if body is None else environment.save(db,owner,body)
+        if body is not None:self.environment_context.clear(owner)
+        return {**pref,"auto_available":environment.trusted_auto()}
 
     def configure(self, providers):
         runtime=Runtime(self.store)
@@ -279,7 +289,7 @@ class Chat:
                 result.append(item)
             return result
 
-    def send(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False):
+    def send(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False, environment_headers=None):
         if type(new_session) is not bool:
             raise ValueError("invalid new session flag")
         if new_session:
@@ -299,7 +309,9 @@ class Chat:
             with self.store.transaction() as db:
                 if not new_session or db.execute("SELECT 1 FROM rebuild_sessions WHERE id=?",(session,)).fetchone():
                     self._recover_pending(db,owner,session)
-            result=self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session,guest=guest)
+            # Network only outside a SQLite transaction, never for direct tools.
+            observed=self.live_state(owner,environment_headers) if self.independent_environment and isinstance(prompt,str) and not ace.recognize_command(prompt) else None
+            result=self._send_locked(owner,session,request_id,provider,prompt,reply_to,web_allowed=web_allowed,new_session=new_session,guest=guest,observed_environment=observed)
         finally:
             lock.release()
         if result.get("state")=="done":
@@ -326,10 +338,14 @@ class Chat:
             event=turn["event"]
             event_data=json.loads(db.execute("SELECT payload FROM events WHERE seq=?", (event,)).fetchone()["payload"])
             observed=self.states._read(db,owner,event_data.get("state_revision",0))
-            if "state_snapshot" in event_data:
+            if self.independent_environment:
+                # Old simulated receipts are never interpreted as live data.
+                observed=self.environment_context.at(owner,event) if (
+                    event_data.get("environment_engine")==environment.VERSION
+                    and event_data.get("environment_update") is True
+                    and environment.preferences(db,owner)["mode"]!="off") else None
+            elif "state_snapshot" in event_data:
                 observed={**observed,"blocks":event_data["state_snapshot"]}
-            if self.independent_environment and event_data.get("environment_update") is False:
-                observed=None
             teaching_window=ace.teaching_window(db,owner,session,event,selector) if self.independent_environment else []
             width=ace.review_window_size(event_data)
             if event_data.get("ma_review_due") and len(teaching_window)==width:
@@ -346,7 +362,12 @@ class Chat:
             basis=None
             if provider==cp.DEFAULT_PROVIDER and self.independent_environment:
                 messages,basis=feedback.compact_messages(messages,teaching_window,prompts,skip_refs=skip_refs)
+            if self.independent_environment:
+                messages[0]["content"]+="\n"+environment.GUIDE
             context=cp.context_view(messages,feedback.SLOT)
+            if self.independent_environment and isinstance(context,dict):
+                # The model sees temporary weather, not the durable diagnostics.
+                context.get("data",{}).pop("configured_state_at_observation",None)
             if basis is not None:
                 context["review_basis"]=basis
             cp.record(self.store,owner,event,feedback.SLOT,provider,messages[0]["content"],context=context)
@@ -359,6 +380,8 @@ class Chat:
         with self.store.transaction() as db:
             result=feedback.existing(db,event,provider,turn_id)
             if self.independent_environment and provider==selector and result and result.get("note"):
+                if environment.available(observed) and environment.preferences(db,owner)["mode"]!="off":
+                    self.environment_context.mark(owner,observed)
                 # Only a confirmed feedback receipt grounded in a still-live source turn.
                 self._owner(db,owner,session)
                 proposal=result["note"].get("long_term")
@@ -431,7 +454,7 @@ class Chat:
             # A cognitive error must not invalidate a committed chat reply.
             logging.getLogger(__name__).warning("automatic feedback skipped: %s",type(exc).__name__)
 
-    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False):
+    def _send_locked(self, owner, session, request_id, provider, prompt, reply_to=None, *, web_allowed=False, new_session=False, guest=False, observed_environment=None):
         from .web_lookup import TOOL as WEB_TOOL
         from .direct_web import NAMES as DIRECT_WEB_TOOLS
         if type(web_allowed) is not bool:
@@ -511,9 +534,14 @@ class Chat:
             else:
                 state=self.states._read(db,owner)
                 sampled_at=time.time()
-                observed=environment.sample(owner,sampled_at) if self.independent_environment else dynamics.evaluate(state,sampled_at)
+                if self.independent_environment:
+                    observed=observed_environment or environment.sample(owner,sampled_at)
+                    if environment.preferences(db,owner)["mode"]=="off":
+                        observed=environment.sample(owner,sampled_at)
+                else:
+                    observed=dynamics.evaluate(state,sampled_at)
                 perspectives=feedback.perspectives(db,owner)
-                remembered=recall.choose(db,owner,observed,perspectives,sampled_at,request_id)
+                remembered=recall.choose(db,owner,{"blocks":[]} if self.independent_environment else observed,perspectives,sampled_at,request_id)
                 selector=cp.role(db,owner)
                 prompts=cp.snapshot(db,owner)
                 selected=feedback.selected_context(db,owner,sampled_at,selector) if self.independent_environment else None
@@ -569,9 +597,13 @@ class Chat:
                     evidence["recall_snapshot"]=remembered
                 if self.independent_environment:
                     evidence["base_cognition_snapshot"]=self.layers.base(db,owner)["body"]
-                    evidence.update(environment_engine=observed["engine"],state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
-                    baseline=auto_feedback.last_delivered_environment(db,owner,selector)
-                    evidence["environment_update"]=auto_feedback.significant_change(baseline,evidence)
+                    # No durable per-turn weather/location snapshot. Keep only
+                    # the change bit; the actual values expire in process memory.
+                    evidence["environment_engine"]=environment.VERSION
+                    previous=self.environment_context.previous(owner)
+                    evidence["environment_update"]=bool(environment.available(observed) and
+                        auto_feedback.significant_change({"state_snapshot":previous["blocks"]} if previous else {},
+                                                         {"state_snapshot":observed["blocks"]}))
                 elif dynamics.has_rules(state):
                     evidence.update(state_snapshot=observed["blocks"],state_sampled_at=sampled_at)
                 if self.independent_environment:
@@ -580,6 +612,8 @@ class Chat:
                     messages=source_context(plan,reversed(rows[:visible]),current_user_message,safe_quote)
                     model_prompt=current_user_message
                 event=self.store._event(db,"rebuild.chat.requested",evidence,owner)
+                if self.independent_environment and evidence.get("environment_update"):
+                    self.environment_context.observe(owner,event,observed)
                 db.execute("INSERT INTO rebuild_turns VALUES(?,?,?,?,?,NULL,'pending',?)",(request_id,session,event,provider,prompt,time.time()))
                 dispatch={"kind":"legacy"}
                 try:
@@ -832,7 +866,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
         method=env.get("REQUEST_METHOD","GET")
         # Positive allowlist for ordinary chat users. New endpoints default to
         # administrator-only. Check before any handler, body parsing or data read.
-        ordinary=(method=="GET" and (path in ("/","/api/sessions","/star-map","/api/star-map") or path.startswith("/api/history/") or path.startswith("/api/progress/"))) or (method=="POST" and path in ("/api/sessions","/api/sessions/update","/api/sessions/export","/api/send"))
+        ordinary=(method=="GET" and (path in ("/","/api/sessions","/star-map","/api/star-map","/api/environment","/api/state/live") or path.startswith("/api/history/") or path.startswith("/api/progress/"))) or (method=="POST" and path in ("/api/sessions","/api/sessions/update","/api/sessions/export","/api/send","/api/environment"))
         if not admin and not ordinary:
             return response("403 Forbidden",{"error":"administrator access required"})
         try:
@@ -934,8 +968,10 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     return response("200 OK",{"note":notes[0] if notes else None,"perspectives":notes,"activity":feedback.activity(db,owner)})
             if method=="GET" and path=="/api/state":
                 return response("200 OK",chat.states.read(owner))
+            if method=="GET" and path=="/api/environment":
+                return response("200 OK",chat.environment_preferences(owner))
             if method=="GET" and path=="/api/state/live":
-                return response("200 OK",chat.live_state(owner))
+                return response("200 OK",chat.live_state(owner,env))
             if method=="GET" and path=="/api/state/history":
                 return response("200 OK",chat.states.history(owner))
             if method=="GET" and path.startswith("/api/cognition/long-term/"):
@@ -1041,6 +1077,9 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                     if settings is not None:
                         chat.configure(settings.providers())
                     return response("200 OK",chat.reflect(owner,body["session"],body["turn"],body["provider"]))
+                if path=="/api/environment":
+                    if not chat.independent_environment:raise PermissionError("environment unavailable")
+                    return response("200 OK",chat.environment_preferences(owner,body))
                 if path=="/api/state":
                     if chat.independent_environment:
                         return response("403 Forbidden",{"error":"independent environment is read-only"})
@@ -1062,7 +1101,7 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                         return response("403 Forbidden",{"error":"普通用户仅可使用 DeepSeek"})
                     if settings is not None:
                         chat.configure(settings.providers())
-                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False),new_session=body.get("new_session",False),guest=not admin))
+                    return response("200 OK",chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False),new_session=body.get("new_session",False),guest=not admin,environment_headers=env))
             return response("404 Not Found",{"error":"not found"})
         except PermissionError:
             return response("403 Forbidden",{"error":"operation not permitted"})

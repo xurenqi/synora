@@ -1,63 +1,212 @@
-"""Independent virtual environment; deterministic sampling, not real sensors.
+"""Optional real outdoor weather context, never a physical sensor.
 
-A virtual room at UTC+8. Weather persists for six hours; temperature and
-light vary continuously before quantization. Brief sounds occur independently
-of conversations. No timers, writes or model calls.
+Only explicit per-account consent and city-level preferences persist.
+Automatic city, coordinates and weather cache are not linked to accounts.
+No GPS, raw visitor IP, account or dialogue is sent to Open-Meteo.
 """
 from __future__ import annotations
+from collections import OrderedDict
+from datetime import datetime,timezone
+from threading import Lock
+import copy,json,math,os,re,time
+from urllib.parse import urlencode,unquote
+from urllib.request import build_opener,HTTPRedirectHandler,Request
 
-import hashlib
-import math
+VERSION="real-weather-v1"
+SOURCE="weather_model"
+NAME="现实环境（室外气象估算）"
+TTL=1800
+FAIL_TTL=300
+MAX_CACHE=128
+GUIDE=("环境数据仅为临时的城市级室外气象模型估算，不是用户室内温度、本人感官或当前位置事实。"
+       "缺少数据时不猜测，不根据天气推断身份、所在地或行为；天气仅在自然相关时用于当前交流，"
+       "不要将气象值、地点、自动定位结果或由此推测的用户偏好写入认知摘要、长期记忆、联想或训练反馈。"
+       "历史模拟环境不是当前现实。")
 
-VERSION = "virtual-room-v1"
-OFFSET = 8 * 3600
+def init(db):
+    db.execute("""CREATE TABLE IF NOT EXISTS rebuild_environment_preferences(
+        owner TEXT PRIMARY KEY, mode TEXT NOT NULL CHECK(mode IN ('off','auto','manual')),
+        city TEXT NOT NULL,country TEXT NOT NULL)""")
 
+def preferences(db,owner):
+    row=db.execute("SELECT mode,city,country FROM rebuild_environment_preferences WHERE owner=?",(owner,)).fetchone()
+    return dict(row) if row else {"mode":"off","city":"","country":""}
 
-def _draw(owner, channel, interval):
-    raw = hashlib.sha256(f"{VERSION}:{owner}:{channel}:{interval}".encode()).digest()
-    return int.from_bytes(raw[:8], "big") / 2**64
+def city_name(value):
+    if not isinstance(value,str) or not 1<=len(value.strip())<=60:return None
+    value=" ".join(value.strip().split())
+    if not any(c.isalpha() for c in value) or not all(c.isalpha() or c in " -.'’" for c in value):
+        return None
+    return value
 
+def save(db,owner,body):
+    if not isinstance(body,dict) or set(body)!={"mode","city","country"} or body["mode"] not in ("off","auto","manual"):
+        raise ValueError("invalid environment preference")
+    mode=body["mode"];city="";country=""
+    if mode=="manual":
+        city=city_name(body["city"])
+        country=body["country"]
+        if not city or not isinstance(country,str) or not re.fullmatch("[A-Za-z]{2}",country):
+            raise ValueError("city and ISO country required")
+        country=country.upper()
+    db.execute("""INSERT INTO rebuild_environment_preferences VALUES(?,?,?,?)
+       ON CONFLICT(owner) DO UPDATE SET mode=excluded.mode,city=excluded.city,country=excluded.country""",
+       (owner,mode,city,country))
+    return preferences(db,owner)
 
-def _weather(owner, period):
-    n = _draw(owner,"weather",period)
-    return "晴朗" if n < .5 else "多云" if n < .8 else "下雨"
+def trusted_auto():
+    # Only enable after verifying that the actual origin is isolated behind
+    # Cloudflare and headers are populated/overwritten by its trusted edge.
+    return os.environ.get("SYNORA_TRUST_CF_CITY")=="1"
 
+def location(pref,headers=None,*,trust=None):
+    if pref["mode"]=="manual":return (pref["city"],pref["country"])
+    if pref["mode"]!="auto" or not (trusted_auto() if trust is None else trust):return None
+    headers=headers or {}
+    # Do not read overseas city or any original IP/coordinates.
+    if headers.get("HTTP_CF_IPCOUNTRY")!="CN":return None
+    value=headers.get("HTTP_CF_IPCITY","")
+    if not isinstance(value,str) or len(value)>240:return None
+    city=city_name(unquote(value))
+    return (city,"CN") if city else None
 
-def sample(owner, now):
-    """Same owner and time yield the same sample across workers/restarts."""
-    local = now + OFFSET
-    hour = (local % 86400) / 3600
-    # A single virtual climate; no geolocation or physical perception.
-    daylight = max(0.0, math.sin(math.pi * (hour-6)/12)) if 6 <= hour <= 18 else 0
-    weather_period = math.floor(local/21600)
-    weather = _weather(owner, weather_period)
-    previous = _weather(owner,weather_period-1)
-    transition = min(1.0, (local%21600)/1800)
-    def blend(values):
-        return values[previous]*(1-transition)+values[weather]*transition
-    cloud = blend({"晴朗":1.0,"多云":.65,"下雨":.35})
-    cooling = blend({"晴朗":0,"多云":-.8,"下雨":-2})
-    # Peak warmth in mid-afternoon; continuity even at day boundaries.
-    temp = 22 + 2.8*math.cos(2*math.pi*(hour-15)/24)+cooling
-    light = round(10+80*daylight*cloud)
-    period = math.floor(local/600)
-    within = local%600
-    event = _draw(owner,"sound",period)
-    duration = 60 + int(_draw(owner,"duration",period)*120)
-    start = int(_draw(owner,"start",period)*(600-duration))
-    background = "细密雨声" if weather=="下雨" else "安静"
-    sound = background
-    if start <= within < start+duration and event < .22:
-        if weather=="下雨":
-            sound = "雨声夹杂短暂风声"
-        elif 6 <= hour < 20:
-            sound = "短暂的鸟鸣" if event < .11 else "远处的脚步声"
-        else:
-            sound = "远处轻微声响"
-    daypart = "清晨" if 5<=hour<8 else "白天" if 8<=hour<17 else "傍晚" if 17<=hour<20 else "夜晚"
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self,*a,**kw):return None
+
+def fetch(kind,params):
+    endpoint={"geo":"https://geocoding-api.open-meteo.com/v1/search",
+              "weather":"https://api.open-meteo.com/v1/forecast"}[kind]
+    req=Request(endpoint+"?"+urlencode(params),headers={"Accept":"application/json","User-Agent":"Synora-Environment/1"})
+    with build_opener(NoRedirect()).open(req,timeout=1.5) as result:
+        data=result.read(65537)
+    if len(data)>65536:raise ValueError("oversized weather response")
+    value=json.loads(data)
+    if not isinstance(value,dict):raise ValueError("invalid weather response")
+    return value
+
+_cache=OrderedDict()
+_lock=Lock()
+_network=Lock()
+
+def cached(key,fn,now):
+    # City-only cache. Bound concurrent misses; busy callers get unknown.
+    with _lock:
+        entry=_cache.get(key)
+        if entry and entry[0]>now:
+            _cache.move_to_end(key)
+            return copy.deepcopy(entry[1])
+    if not _network.acquire(blocking=False):return None
+    try:
+        with _lock:
+            entry=_cache.get(key)
+            if entry and entry[0]>now:return copy.deepcopy(entry[1])
+        try:value=fn()
+        except Exception:value=None  # Never log the URL, city or response.
+        with _lock:
+            _cache[key]=(now+(TTL if value is not None else FAIL_TTL),value)
+            _cache.move_to_end(key)
+            while len(_cache)>MAX_CACHE:_cache.popitem(last=False)
+        return copy.deepcopy(value)
+    finally:_network.release()
+
+def number(value,lo,hi):
+    if type(value) not in (float,int) or not math.isfinite(value) or not lo<=value<=hi:
+        raise ValueError("invalid weather value")
+    return value
+
+def norm(value):
+    return value.strip().casefold().removesuffix("市")
+
+def geocode(city,country):
+    data=fetch("geo",{"name":city,"countryCode":country,"count":5,
+        "language":"zh" if re.search(r"[\u3400-\u9fff]",city) else "en"})
+    rows=[]
+    for p in data.get("results",[]):
+        if not isinstance(p,dict) or p.get("country_code")!=country or not isinstance(p.get("name"),str):
+            continue
+        if norm(p["name"])!=norm(city) or not str(p.get("feature_code","")).startswith("PPL"):continue
+        try:
+            lat=round(number(p["latitude"],-90,90),1)
+            lon=round(number(p["longitude"],-180,180),1)
+        except (KeyError,ValueError):continue
+        rows.append((lat,lon))
+    if not rows:return None
+    # Reject genuinely ambiguous same-name cities rather than guess.
+    if any(abs(a-rows[0][0])>.2 or abs(b-rows[0][1])>.2 for a,b in rows[1:]):return None
+    return rows[0]
+
+def weather_code(code):
+    if code==0:return "晴朗"
+    if code in (1,2,3):return "多云"
+    if code in (45,48):return "雾"
+    if code in (51,53,55,56,57,61,63,65,66,67,80,81,82):return "下雨"
+    if code in (71,73,75,77,85,86):return "下雪"
+    if code in (95,96,99):return "雷雨"
+    raise ValueError("unknown weather code")
+
+def read_weather(coords,now):
+    data=fetch("weather",{"latitude":coords[0],"longitude":coords[1],
+        "current":"temperature_2m,relative_humidity_2m,weather_code,is_day,wind_speed_10m",
+        "timeformat":"unixtime","timezone":"UTC","forecast_days":1})
+    c=data["current"]
+    ts=number(c["time"],now-7200,now+900)
+    day=number(c["is_day"],0,1)
+    if day not in (0,1):raise ValueError("invalid daylight")
+    return {"天气":weather_code(number(c["weather_code"],0,99)),
+        "室外温度(℃)":round(number(c["temperature_2m"],-90,65),1),
+        "相对湿度(%)":round(number(c["relative_humidity_2m"],0,100)),
+        "风速(km/h)":round(number(c["wind_speed_10m"],0,400),1),
+        "时段":"白天" if day else "夜晚",
+        "气象数据时间(UTC)":datetime.fromtimestamp(ts,timezone.utc).isoformat()}
+
+def sample(owner,now,*,pref=None,headers=None,trust=None):
+    pref=pref or {"mode":"off","city":"","country":""}
+    loc=location(pref,headers,trust=trust)
+    p=None
+    if loc:
+        city,country=loc
+        coords=cached(("geo",norm(city),country),lambda:geocode(city,country),now)
+        if coords:
+            p=cached(("weather",*coords),lambda:read_weather(coords,now),now)
+            if p:
+                stamp=datetime.fromisoformat(p["气象数据时间(UTC)"]).timestamp()
+                if now-stamp>7200:p=None
+    if p is None:
+        p={"状态":"未开启" if pref["mode"]=="off" else "未知（未取得可靠城市级天气）"}
     return {"revision":0,"updated":now,"engine":VERSION,"blocks":[{
-        "name":"独立模拟环境","source":"simulated",
-        "properties":{"场景":"室内","时段":daypart,"天气":weather,
-                      "温度(℃)":round(temp,1),"光照(0–100)":light,"声音":sound},
-        "frequency":{"场景":"stable"},"body":""
+        "name":NAME,"source":SOURCE,"properties":p,"frequency":{},
+        "body":"Open-Meteo · 城市级室外气象模型估算；不是室内温度或实际感官。"
     }]}
+
+def available(state):
+    return bool(state and any(b.get("source")==SOURCE and "室外温度(℃)" in b.get("properties",{})
+                              for b in state.get("blocks",[])))
+
+class Transient:
+    """Short-lived per-instance observations; no location or durable history."""
+    def __init__(self):
+        self.lock=Lock();self.pending=OrderedDict();self.delivered=OrderedDict()
+    def _get(self,table,key):
+        now=time.monotonic()
+        with self.lock:
+            value=table.get(key)
+            if value is not None and value[0]>now:return copy.deepcopy(value[1])
+            table.pop(key,None)
+        return None
+    def _put(self,table,key,state):
+        if not available(state):return
+        now=time.monotonic()
+        with self.lock:
+            for k in list(table):
+                if table[k][0]<=now:table.pop(k,None)
+            table[key]=(now+TTL,copy.deepcopy(state));table.move_to_end(key)
+            while len(table)>MAX_CACHE:table.popitem(last=False)
+    def observe(self,owner,event,state):self._put(self.pending,(owner,event),state)
+    def at(self,owner,event):return self._get(self.pending,(owner,event))
+    def previous(self,owner):return self._get(self.delivered,owner)
+    def mark(self,owner,state):self._put(self.delivered,owner,state)
+    def clear(self,owner):
+        with self.lock:
+            for k in list(self.pending):
+                if k[0]==owner:self.pending.pop(k,None)
+            self.delivered.pop(owner,None)

@@ -24,6 +24,8 @@ def cues(blocks):
     for block in blocks:
         if not isinstance(block, dict):
             continue
+        if block.get("source")=="weather_model" or block.get("name")=="独立模拟环境":
+            continue
         props = block.get("properties", {})
         if isinstance(props, dict):
             freq = block.get("frequency", {})

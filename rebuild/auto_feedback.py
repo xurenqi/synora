@@ -10,6 +10,9 @@ LONG_PROMPT = 100
 
 def _environment_properties(data):
     for block in data.get("state_snapshot",[]):
+        if block.get("source")=="weather_model":
+            props=block.get("properties",{})
+            return props if "室外温度(℃)" in props else None
         if block.get("name")=="独立模拟环境":
             return block.get("properties",{})
     return None
@@ -22,11 +25,11 @@ def significant_change(previous, current):
         return False
     if a is None:
         return True
-    if (a.get("天气")=="下雨") != (b.get("天气")=="下雨"):
+    if (a.get("天气") in ("下雨","雷雨","下雪")) != (b.get("天气") in ("下雨","雷雨","下雪")):
         return True
     if (a.get("时段")=="夜晚") != (b.get("时段")=="夜晚"):
         return True
-    for key,threshold in (("温度(℃)",3),("光照(0–100)",30)):
+    for key,threshold in (("温度(℃)",3),("室外温度(℃)",3),("光照(0–100)",30)):
         x,y=a.get(key),b.get(key)
         if isinstance(x,(int,float)) and isinstance(y,(int,float)) and abs(x-y)>=threshold:
             return True
