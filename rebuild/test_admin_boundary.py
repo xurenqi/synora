@@ -59,7 +59,7 @@ class AdminBoundaryTests(unittest.TestCase):
         self.assertEqual(self.request("/api/state/live","friend","POST",{})[0],403)
         for path in ("/api/settings","/api/ace","/api/feedback","/api/state",
                      "/api/state/history","/api/layers","/api/cognition/manage","/api/cognition/prompts",
-                     "/api/cognition/view/none/0","/api/cognition/ds-notes","/api/observe/"+"a"*32+"/"+"b"*32,"/api/new-management"):
+                     "/api/cognition/view/none/0","/api/cognition/ds-notes","/api/cognition/ds-source/"+"b"*32,"/api/observe/"+"a"*32+"/"+"b"*32,"/api/new-management"):
             with self.subTest(path=path):
                 self.assertEqual(self.request(path,"friend")[0],403)
                 self.assertEqual(self.request(path,"friend","POST",{})[0],403)
