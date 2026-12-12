@@ -792,11 +792,22 @@ function renderMessage(body,content,assistant){
  if(count){parts.push(document.createTextNode(value.slice(last)));body.replaceChildren(...parts);}
 }
 // END STATIC SVG PREVIEW
+// Only user-initiated collapse of the newest reply returns to the live edge.
+function bindReasoningCollapse(box,node){
+ box.querySelector('summary').addEventListener('click',()=>{
+  if(!box.open)return;
+  requestAnimationFrame(()=>{
+   const messages=$('messages');
+   if(box.isConnected&&!box.open&&messages.lastElementChild===node)
+    messages.scrollTop=messages.scrollHeight;
+  });
+ });
+}
 function reasoningFold(node,text,label='思考过程',slot=''){
  let box=node.querySelector('.reasoning-fold');
  if(!box){box=document.createElement('details');box.className='reasoning-fold';
   const title=document.createElement('summary'),body=document.createElement('div');body.tabIndex=0;
-  box.append(title,body);node.insertBefore(box,node.querySelector('.message-body'));box.open=true;}
+  box.append(title,body);node.insertBefore(box,node.querySelector('.message-body'));bindReasoningCollapse(box,node);box.open=true;}
  const body=box.querySelector('div'),title=box.querySelector('summary');
  const follow=body.scrollHeight-body.scrollTop-body.clientHeight<24;
  const changed=box.dataset.slot!==slot;box.dataset.slot=slot;
@@ -809,7 +820,10 @@ function renderLiveReasoning(node,x){
  const value=x.live_reasoning;
  if(x.state==='pending'&&value&&typeof value.text==='string'){
   const label=value.status==='review'?'思考过程 · 回答核对中':value.slot==='rebuild-chat-final'?'思考过程 · 修订中':'思考过程 · 实时';
+  const messages=$('messages');
+  const follow=messages.scrollHeight-messages.scrollTop-messages.clientHeight<80;
   reasoningFold(node,value.text||'等待模型返回思考内容…',label,value.slot);
+  if(follow&&messages.lastElementChild===node)messages.scrollTop=messages.scrollHeight;
  }else if(x.state==='uncertain'||x.state==='pending'&&!value){
   node.querySelector('.reasoning-fold')?.remove();
  }
@@ -822,7 +836,7 @@ function bubble(who,content,cls,meta={}){
   const box=document.createElement('details');box.className='reasoning-fold';
   const title=document.createElement('summary');title.textContent='思考过程';
   const body=document.createElement('div');body.tabIndex=0;body.textContent=meta.reasoning;
-  box.append(title,body);d.append(box);
+  box.append(title,body);d.append(box);bindReasoningCollapse(box,d);
  }else if(meta.role==='ai'&&typeof meta.answerSummary==='string'&&meta.answerSummary.trim()){
   const box=document.createElement('details');box.className='answer-summary';
   const title=document.createElement('summary');title.textContent='思考摘要 · 回答依据';
