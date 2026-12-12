@@ -195,6 +195,7 @@ def run_si_diffusion(
     # Optional cap on maximum resonance boost rho_eff = min(rho, rho_cap) to prevent 4-way hub overshoot
     rho_cap: float = 0.55,
     observer=None,
+    resonance=None,
 ) -> ScaleInvariantMetrics:
     """
     Unified scale-invariant multi-source diffusion engine under strict compute budgets.
@@ -310,6 +311,8 @@ def run_si_diffusion(
                 continue
             if gamma > 0.0:
                 rho_u = compute_quad_purity(vec, a_val, D)
+                if resonance is not None:
+                    rho_u = resonance(u, vec, a_val, D, rho_u)
                 if rho_u > 0.0:
                     eff_rho = rho_u if rho_u <= rho_cap else rho_cap
                     mult = 1.0 + gamma * eff_rho
