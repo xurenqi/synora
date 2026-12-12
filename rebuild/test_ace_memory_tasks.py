@@ -112,6 +112,8 @@ class MemoryTaskTests(unittest.TestCase):
                 self.assertEqual([r["body"] for r in data["records"]],["项目一"])
                 self.assertEqual(data["records"][0]["source"]["session"],a)
                 self.assertEqual(data["records"][0]["history"][0]["source"]["turn"],first)
+                self.assertEqual(mt.source_text(db,owner,first)["prompt"],"项目一")
+                with self.assertRaises(KeyError):mt.source_text(db,"other",first)
                 self.assertEqual({t["state"] for t in data["tasks"]},{"pending","done"})
                 self.assertTrue(any(e["type"]=="committed" for t in data["tasks"] for e in t["timeline"]))
                 self.assertEqual(mt.ledger(db,"other")["records"],[])
