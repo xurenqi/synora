@@ -1,4 +1,4 @@
-name: Isolated M2 online source coherence
+name: Isolated M2 miss attribution
 on:
   push:
     branches: [research/ma-dllm-constraint-20261212]
@@ -45,10 +45,9 @@ jobs:
           with open(os.environ['GITHUB_ENV'],'a') as f:f.write('SYNORA_MA_MODEL_CACHE='+root+'\n')
           PY
       - run: python -c 'from rebuild.ma_runtime.lexical_adapter import prior; prior()'
-      - run: python -m unittest experiments.ma.dllm_constraint.test_online_bound -v
-      - run: python -m experiments.ma.dllm_constraint.online_bench
+      - run: python -m experiments.ma.dllm_constraint.miss_audit
       - uses: actions/upload-artifact@v4
         with:
-          name: m2-online-bound
-          path: m2-online-bound.json
+          name: m2-miss-audit
+          path: m2-miss-audit.json
           if-no-files-found: error
