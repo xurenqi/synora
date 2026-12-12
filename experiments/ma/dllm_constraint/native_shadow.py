@@ -35,7 +35,7 @@ CASES=[
 ([["我和岚音合作做播客片头。","岚音负责配乐，我负责剪辑。","片头音频最后存成 FLAC。"],["清野帮我整理会议录音。","清野只做文字转录。","音频原始文件是 WAV。"]],[("播客片头的最终音频格式是什么？",0,2),("清野负责录音的哪项工作？",1,1),("岚音把会议录音转录成了什么文件？",-1,-1)]),
 ([["Mira helped me restore an old radio.","The first repair failed because the connector was loose.","We finally replaced the socket."],["Nolan repaired a desk fan.","He replaced a cracked cable.","The spare cable is in a silver box."]],[("What did we finally replace in the radio Mira helped with?",0,2),("Where is Nolan's spare cable?",1,2),("Where is the spare socket Nolan bought for the radio?",-1,-1)]),
 ]
-def main():
+def main(cases=CASES,output='dllm-native-result.json',contrast=False):
  os.environ["SYNORA_MA_TOKENIZER"]="lexical";os.environ["SYNORA_MA_M2_MODE"]="review"
  root=Path(os.environ["RUNNER_TEMP"])/"dllm";manifest=download(root)
  tok=AutoTokenizer.from_pretrained(root,trust_remote_code=False,local_files_only=True)
@@ -77,10 +77,10 @@ def main():
   if not pos:return None
   return masked(prefix,tuple(ids),tuple(pos))-masked(base,tuple(ids),tuple(pos))
  records=[]
- for i,(episodes,queries) in enumerate(CASES):
+ for i,(episodes,queries) in enumerate(cases):
   rows=[];targets={}
-  for k in (i,(i+1)%len(CASES),(i+5)%len(CASES),(i+9)%len(CASES)):
-   for ei,ep in enumerate(CASES[k][0]):
+  for k in (i,(i+1)%len(cases),(i+5)%len(cases),(i+9)%len(cases)):
+   for ei,ep in enumerate(cases[k][0]):
     for j,txt in enumerate(ep):
      n=len(rows);ref=f"{n:032d}:user"
      rows.append(dict(id=ref,parent=f"{n-1:032d}:user" if j else "",day=20200+n/1440,text=txt))
@@ -97,6 +97,12 @@ def main():
    qids,qpos,qterms=select(q,la.cues(m,q),df,len(rows))
    qv=bge.encode([q],is_query=True)[0]
    rs=[]
+   def ancestors(ref):
+    result=[];ref=by[ref]["parent"]
+    for _ in range(2):
+     if ref not in by:break
+     a=by[ref];result.insert(0,a);ref=a["parent"]
+    return result
    for rank,c in enumerate(pool):
     r=by[c["ref"]];anc=[];ref=r["parent"]
     for _ in range(2):
@@ -110,8 +116,33 @@ def main():
     forward=diff("问题："+q+"\n"+pre,pre,tids,tpos)
     both=(reverse+forward)/2 if reverse is not None and forward is not None else None
     bges=float(bge.encode([path])[0]@qv)
+    extra_scores={}
+    if contrast:
+     # Actual information contributed by the endpoint, rather than the
+     # accumulated topical familiarity of the whole historical prefix.
+     hist=lambda parts:"历史：\n"+"\n".join(parts)+("\n" if parts else "")+"问题："
+     inc=diff(hist(anc+[r["text"]]),hist(anc),qids,qpos)
+     # A second control replaces only the ancestor context, holding both
+     # question and candidate text fixed. Choose the nearest competing
+     # parent chain from the retrieved pool; no target labels enter scoring.
+     real_anc=ancestors(r["id"]);foil=None;interaction=None
+     if real_anc:
+      options=[]
+      for other in pool:
+       chain=ancestors(other["ref"])
+       if len(chain)!=len(real_anc) or chain[0]["id"]==real_anc[0]["id"]:continue
+       parts=[a["text"] for a in chain]
+       similarity=float(bge.encode(["\n".join(parts)])[0]@qv)
+       options.append((similarity,other["ref"],parts))
+      if options:
+       _,foil,parts=max(options,key=lambda x:(x[0],x[1]))
+       alternate=diff(hist(parts+[r["text"]]),hist(parts),qids,qpos)
+       if inc is not None and alternate is not None:
+        interaction=inc-alternate
+     extra_scores=dict(incremental=inc,incremental_both=(inc+forward)/2 if inc is not None and forward is not None else None,
+                       interaction=interaction,foil=foil)
     rs.append(dict(ref=r["id"],text=r["text"],path=path,rank=rank,
-      extra=c.get("retriever")=="M2",target=r["id"]==target,bge=bges,forward=forward,reverse=reverse,both=both,terms=tterms,ms=(time.perf_counter()-started)*1000))
+      extra=c.get("retriever")=="M2",target=r["id"]==target,bge=bges,forward=forward,reverse=reverse,both=both,terms=tterms,ms=(time.perf_counter()-started)*1000,**extra_scores))
    records.append(dict(i=i,j=j,query=q,target=target,query_terms=qterms,state=p["diagnostics"].get("m2",{}).get("state","not_triggered"),rows=rs))
    print("NATIVE_CASE",i,j,"target",target,"pool",len(rs),"extra",sum(r["extra"] for r in rs),flush=True)
   masked.cache_clear()
@@ -121,11 +152,25 @@ def main():
   if not rs:return None
   return max(rs,key=lambda c:(float("-inf") if c[k] is None else c[k],-c["rank"]))
  methods={}
- for k in ("bge","forward","reverse","both"):
+ for k in (("bge","forward","reverse","both","incremental","incremental_both","interaction") if contrast else ("bge","forward","reverse","both")):
   methods[k]={"top1":sum(bool(r["rows"]) and best(r["rows"],k)["target"] for r in positives),"pool_hit_top1":sum(best(r["rows"],k)["target"] for r in hits)}
   # Matched comparison inside actual candidate pool (non-target can still support answer).
   pairs=[(t,c) for r in hits for t in r["rows"] if t["target"] for c in r["rows"] if not c["target"] and t[k] is not None and c[k] is not None]
   methods[k].update(pairs=len(pairs),wins=sum(t[k]>c[k] for t,c in pairs))
+  if contrast:
+   available=[r for r in hits if any(c["target"] and c[k] is not None for c in r["rows"])]
+   # Matched BGE baseline on the exact same valid comparison subset.
+   methods[k].update(target_coverage=len(available),paired_bge_wins=sum(t["bge"]>c["bge"] for t,c in pairs))
+   def carries(r,c):
+    if r["target"] is None:return False
+    t=int(r["target"].split(":")[0]);n=int(c["ref"].split(":")[0])
+    return n//3==t//3 and t<=n
+   path_pairs=[(t,c) for r in hits for t in r["rows"] if carries(r,t) for c in r["rows"] if not carries(r,c) and t[k] is not None and c[k] is not None]
+   same=[(t,c) for t,c in path_pairs if int(t["ref"].split(":")[0])//3==int(c["ref"].split(":")[0])//3]
+   methods[k].update(path_pairs=len(path_pairs),path_wins=sum(t[k]>c[k] for t,c in path_pairs),
+                     path_bge_wins=sum(t["bge"]>c["bge"] for t,c in path_pairs),
+                     same_episode_pairs=len(same),same_episode_wins=sum(t[k]>c[k] for t,c in same),
+                     same_episode_bge_wins=sum(t["bge"]>c["bge"] for t,c in same))
  # Fixed zero/positive gain thresholds, no threshold optimization or deployment.
  # Unknown scores are retained to preserve existing behavior.
  thresholds=[]
@@ -135,6 +180,6 @@ def main():
     negative_extras=sum(c["extra"] and keep(c) for r in negatives for c in r["rows"]),
     all_extras=sum(c["extra"] and keep(c) for r in records for c in r["rows"])))
  summary=dict(queries=len(records),positives=len(positives),negatives=len(negatives),base_recall=sum(any(c["target"] and not c["extra"] for c in r["rows"]) for r in positives),m2_recall=len(hits),base_top1=sum(bool(r["rows"]) and r["rows"][0]["target"] for r in positives),extra_total=sum(c["extra"] for r in records for c in r["rows"]),negative_extra=sum(c["extra"] for r in negatives for c in r["rows"]),missing_score=sum(c["both"] is None for r in records for c in r["rows"]),methods=methods,thresholds=thresholds,mean_score_ms=st.mean(c["ms"] for r in records for c in r["rows"]),peak_rss_mib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss/1024)
- Path("dllm-native-result.json").write_text(json.dumps(dict(summary=summary,records=records,manifest=manifest,model_hash=sha(patched)),ensure_ascii=False,indent=2))
+ Path(output).write_text(json.dumps(dict(summary=summary,records=records,manifest=manifest,model_hash=sha(patched)),ensure_ascii=False,indent=2))
  print("NATIVE_METRICS",json.dumps(summary,ensure_ascii=False),flush=True)
 if __name__=="__main__":main()

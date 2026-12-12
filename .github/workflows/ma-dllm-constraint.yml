@@ -45,9 +45,9 @@ jobs:
           with open(os.environ['GITHUB_ENV'],'a') as f:f.write('SYNORA_MA_MODEL_CACHE='+root+'\n')
           PY
       - run: python -c 'from rebuild.ma_runtime.lexical_adapter import prior; prior()'
-      - run: python -m experiments.ma.dllm_constraint.native_shadow
+      - run: python -m experiments.ma.dllm_constraint.native_contrast
       - uses: actions/upload-artifact@v4
         with:
-          name: dllm-native-result
-          path: dllm-native-result.json
+          name: dllm-contrast-result
+          path: dllm-contrast-result.json
           if-no-files-found: error
