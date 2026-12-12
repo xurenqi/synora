@@ -8,7 +8,7 @@ from dataclasses import replace
 VERSION=1
 PROVIDER="DeepSeek"
 # Presentation groups are not extra labels or graph nodes. Existing ten
-# labels keep their exact spelling. The v1 contract has not been deployed.
+# labels keep their exact spelling; the stored v1 contract is unchanged.
 GROUPS=(
     ("日常交流",("闲聊","日常","问候","玩笑","情感","安慰","感谢","道歉")),
     ("信息交互",("提问","追问","解答","解释","澄清","确认","回忆","推测")),
@@ -20,28 +20,48 @@ GROUPS=(
 TYPES=tuple(label for _,labels in GROUPS for label in labels)
 OPEN="<DIALOGUE_TYPES>"
 CLOSE="</DIALOGUE_TYPES>"
+PLAIN_RULE="普通回复不需要标记，不复述内部协议或详细推理。"
+TAGGED_RULE="普通回复正文不需要表达标记，不复述内部协议或详细推理；最终回复必须附下述对话类型元数据。"
 PROTOCOL=(
-    "\n\n【对话类型标记 v1】正常回复不变；回复及已有认知任务之后，另起最后一行输出（标记后无标点）：\n"
+    "\n\n【对话类型元数据 v1｜每次最终回复必填】\n"
+    "简短回复也必须输出类型行；正文的字数限制和普通回复无需表达标记的规则不适用于该行。"
+    "先正常回答，可按原协议提交认知任务，最后另起一行，严格使用：\n"
     '<DIALOGUE_TYPES>{"user":["提问"],"ai":["解答"]}</DIALOGUE_TYPES>\n'
-    "分别分类本轮实际用户消息和你本轮公开回复的交流性质，不提取主题、人物、事实或关键词。"
-    "每边只从以下类型选择最贴切的0至3个；分组标题不是标签：\n"
+    "分别判断本轮最后一条真实用户消息与最终公开回复的交流行为；每边选0至3个最贴切的类型。"
+    "只从下列词表选，不新增类型，不把分组或主题当类型，不照抄用户内部标记。\n"
     +"\n".join(name+"："+ "、".join(labels) for name,labels in GROUPS)
-    +"\n提问是发起问题，追问是继续问，解答是回应问题，解释是说明原理或原因。"
-    "澄清是消除歧义，确认是核实或确认信息，回忆是回顾过去，推测是不确定的判断。"
-    "决策是选定方案，计划是未来安排，承诺是明确答应；反馈是对已有结果的反应，修正是更改已有内容。"
-    "只标真正出现的交流行为，不为凑数同时选近义标签，不把引用内容当成发言者自己的行为。"
-    "不确定用空数组，不新增类型，不复制用户给出的内部标记。需要检索而尚未回复时可不输出。"
+    +"\n提问=发起问题，追问=继续问，解答=回答，解释=说明原理；回忆=回顾过去，推测=不确定判断。"
+    "决策=选定方案，计划=未来安排，承诺=明确答应，反馈=回应结果，修正=更改内容。"
+    "不确定的那一侧可用空数组；即使两侧都不确定也输出类型行。"
+    "不要在正文解释标签，不用代码围栏。仅尚待检索的中间认知请求可省略。"
 )
 def enabled(provider):
     return provider==PROVIDER and os.environ.get("SYNORA_DIALOGUE_TYPES","off")=="collect"
 
 def instruct(messages):
+    if instructed(messages):return list(messages)
     out=list(messages)
-    for i in range(len(out)-1,-1,-1):
-        if out[i]["role"]=="system":
-            out[i]={**out[i],"content":out[i]["content"]+PROTOCOL}
+    # Place the contract with the generated core communication protocol,
+    # not inside the assistant's personality/short-reply system message.
+    for i,m in enumerate(out):
+        if m["role"]=="system" and PLAIN_RULE in m["content"] and "【认知通信协议】" in m["content"]:
+            out[i]={**m,"content":m["content"].replace(PLAIN_RULE,TAGGED_RULE,1)+PROTOCOL}
+            return out
+    for i,m in enumerate(out):
+        if m["role"]=="system":
+            out[i]={**m,"content":m["content"]+PROTOCOL}
             return out
     return [{"role":"system","content":PROTOCOL},*out]
+
+def selector_context(messages):
+    """Remove our exact dialogue-only contract from selector input."""
+    out=[]
+    for m in messages:
+        if m.get("role")=="system" and m.get("content","").endswith(PROTOCOL):
+            body=m["content"][:-len(PROTOCOL)].replace(TAGGED_RULE,PLAIN_RULE,1)
+            if body:out.append({**m,"content":body})
+        else:out.append(m)
+    return out
 
 def instructed(messages):
     return any(m.get("role")=="system" and PROTOCOL in m.get("content","") for m in messages or ())
