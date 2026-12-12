@@ -49,5 +49,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: dialogue-type-native
-          path: m2-online-bound.json
+          path: dialogue-type-native.json
           if-no-files-found: error

@@ -97,8 +97,10 @@ def main():
    def select(messages):
     obj=json.loads(messages[-1]["content"])
     candidates=obj.get("known_context",{}).get("ma_candidates",[])
-    offered.extend(c["source"][3:] for c in candidates)
-    pick=next((c for c in candidates if c["source"]=="ma:"+case["target"]),None)
+    # Preflight wire may use ma:1 etc. The fixture may select only the
+    # actual offered verbatim source, and must echo its offered alias.
+    offered.extend({"source":c["source"],"role":c["role"],"quote":c["quote"]} for c in candidates)
+    pick=next((c for c in candidates if c.get("role")=="user" and c.get("quote")==case["body"]),None)
     return json.dumps({"context":"","need":"","evidence":[{"source":pick["source"],"quote":pick["quote"]}] if pick else []},ensure_ascii=False)
    def answer(messages):
     text="\n".join(m["content"] for m in messages)
@@ -114,13 +116,18 @@ def main():
     receipt=json.loads(row["offers"])
     assert any(json.loads(r[0]).get("turn")==turn for r in db.execute(
          "SELECT payload FROM events WHERE actor=? AND topic='rebuild.ma.shadow'",(owner,))),"native MA skipped"
-    hit=case["target"] in offered
+    hit=any(o["ref"]==case["target"] for o in receipt)
+    visible=any(c["role"]=="user" and c["quote"]==case["body"] for c in offered)
+    projected=any(o["projected"] and o["ref"]==case["target"] for o in receipt)
+    assert not visible or hit, "offered exact target not in canonical receipt"
+    assert not projected or visible, "unexpected projection receipt"
+    assert not visible or projected, ("valid offered alias was not projected", offered, row["state"])
     if hit:
-     assert any(o["ref"]==case["target"] for o in receipt)
      ma_learning.rate(db,owner,turn,case["target"],1)
     train_results.append(dict(query=case["query"],hit=hit,state=row["state"],offers=len(receipt),
-          projected=any(o["projected"] and o["ref"]==case["target"] for o in receipt)))
+          visible=visible,projected=projected,wire=offered))
    print("TYPE_TRAIN",json.dumps(train_results[-1],ensure_ascii=False),flush=True)
+  assert any(r["projected"] for r in train_results), "no valid positive training projection; cannot evaluate learning"
   # New source topics enter after training. No holdout query/label exists yet.
   ma_settings.save(chat,owner,{"mode":"off","archive":False})
   ace.save_settings(chat.store,owner,"manual","A",False)
