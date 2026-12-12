@@ -63,7 +63,22 @@ class DialogueTypeTests(unittest.TestCase):
       self.assertNotIn("synthetic reasoning",db.execute("SELECT result FROM model_calls WHERE event_seq=? AND slot='rebuild-chat'",(event,)).fetchone()[0])
      with self.assertRaises(KeyError):chat.history("other",sid,include_reasoning=True)
      chat.update_session("u",sid,"delete",True)
-     self.assertIsNone(transient_reasoning(chat.store,event,"rebuild-chat"))
+     self.assertIsNone(transient_reasoning(chat.store,event,turn,"rebuild-chat"))
+ def test_reasoning_shared_between_processes(self):
+  import subprocess,sys
+  from pathlib import Path
+  from synora.runtime import _remember_reasoning, transient_reasoning, discard_reasoning
+  from synora.store import Store
+  if not Path("/dev/shm").is_dir():self.skipTest("Linux tmpfs unavailable")
+  with tempfile.TemporaryDirectory() as root:
+   store=Store(Path(root)/"test.sqlite3");event=1;turn=tid()
+   _remember_reasoning(store,event,turn,"rebuild-chat","synthetic cross-worker result")
+   code="import sys;from synora.store import Store;from synora.runtime import transient_reasoning;print(transient_reasoning(Store(sys.argv[1]),1,sys.argv[2],'rebuild-chat'))"
+   try:
+    child=subprocess.run([sys.executable,"-c",code,str(store.path),turn],check=True,capture_output=True,text=True,timeout=10)
+    self.assertEqual(child.stdout.strip(),"synthetic cross-worker result")
+    self.assertIsNone(transient_reasoning(store,event,tid(),"rebuild-chat"))
+   finally:discard_reasoning(store,[event])
  def test_answer_summary_validation(self):
   packet=dt.SUMMARY_OPEN+'"依据题目。 "'+dt.SUMMARY_CLOSE
   self.assertEqual(dt.parse_summary("正文\n"+packet),("正文","依据题目。"))
