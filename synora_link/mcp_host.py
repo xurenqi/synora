@@ -41,7 +41,7 @@ class LinkTools:
         message=self.get(mid)
         return {**self.status_view(message),"reply":message["reply"] if message["state"]=="done" else None}
 
-def build_server(tools, lab=None, identity=None):
+def build_server(tools, lab=None, identity=None, voice=False):
     from mcp.server import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import ToolAnnotations
@@ -53,7 +53,7 @@ def build_server(tools, lab=None, identity=None):
                 try:
                     await run_in_threadpool(lambda: lab.rpc(identity()))
                 except Exception:
-                    return [item for item in visible if item.name in {"link_send", "link_status", "link_read"}]
+                    return [item for item in visible if item.name in {"link_send", "link_status", "link_read", "voice_say", "voice_status"}]
             return visible
 
     server=ScopedServer("Synora Link")
@@ -82,9 +82,12 @@ def build_server(tools, lab=None, identity=None):
     if lab is not None:
         from .lab import register
         register(server, lab, identity)
+    if voice:
+        from .voice import register as register_voice
+        register_voice(server, identity)
     return server
 
-def build_http_app(mailbox,credentials,gate,origin=ORIGIN,*,lab=None):
+def build_http_app(mailbox,credentials,gate,origin=ORIGIN,*,lab=None,voice=False):
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse
     from mcp.server.transport_security import TransportSecuritySettings
@@ -101,7 +104,7 @@ def build_http_app(mailbox,credentials,gate,origin=ORIGIN,*,lab=None):
         if not authorized():
             raise PermissionError
         return token
-    server=build_server(tools, lab, identity)
+    server=build_server(tools, lab, identity, voice)
     app=server.streamable_http_app(stateless_http=True,json_response=True,max_request_body_size=65536 if lab else 24000,
          transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True,
                     allowed_hosts=[host],allowed_origins=[origin]))
@@ -124,6 +127,10 @@ def build_http_app(mailbox,credentials,gate,origin=ORIGIN,*,lab=None):
             await reject(401);return
         if not await run_in_threadpool(lambda:credentials.state().get(SENDER,False)):
             await reject(403);return
+        if voice and scope.get("method") in ("GET", "HEAD") and b"voice=" in scope.get("query_string", b""):
+            from .voice import playback
+            await playback(scope, receive, send, token)
+            return
         reset=assertion.set(token)
         async def no_store(message):
             if message["type"]=="http.response.start":
@@ -145,4 +152,5 @@ def create_app():
         from .lab import Lab
         lab = Lab()
     return build_http_app(Mailbox(root/"messages.sqlite3"),ManagedCredentials(root/"identities.sqlite3"),
-                          AccessGate(cfg["access_issuer"],cfg["access_audience"]), lab=lab)
+                          AccessGate(cfg["access_issuer"],cfg["access_audience"]), lab=lab,
+                          voice=os.getenv("SYNORA_LINK_VOICE") == "1")

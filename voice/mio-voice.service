@@ -1,0 +1,38 @@
+[Unit]
+Description=Star Mio isolated voice renderer
+Requires=mio-voice.socket
+After=mio-voice.socket
+
+[Service]
+User=mio-voice
+Group=mio-voice
+WorkingDirectory=/opt/mio-voice
+ExecStart=/opt/mio-voice/env/bin/python -IB /opt/mio-voice/worker.py
+Environment=OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1
+MemoryHigh=780M
+MemoryMax=900M
+MemorySwapMax=0
+CPUQuota=100%
+CPUWeight=10
+IOWeight=10
+Nice=15
+TasksMax=32
+UMask=0027
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/mio-voice
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectProc=invisible
+RestrictSUIDSGID=yes
+LockPersonality=yes
+LimitCORE=0
+OOMScoreAdjust=700
+TimeoutStopSec=5

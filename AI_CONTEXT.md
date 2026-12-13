@@ -14,3 +14,8 @@
 
 ## 2026-12-14 配额上线回执
 最后更新：2026-12-14（新加坡时间）。此前待审批状态已结束。腾讯云 4a98a5a 已部署，rebuild/model_lab.py、synora_link/lab.py 和 99-lab-quota.conf 生效。Linux 25 项通过。实测 list_models 为每日 1000、单批 32、已使用或预留 94，两端 MCP 参数已同步，信箱与收件未重启。未发起付费实验。详见 docs/lab-quota.md。
+
+## 星澪语音（最后更新：2026-12-14，新加坡时间）
+接手见 docs/voice.md，现有 Link 的独立语音功能。仅允许重启 synora-link-mcp，严禁连带重启其他业务。语音文件和参考片段不纳入仓库。
+
+腾讯云已部署，仅重启 synora-link-mcp。ChatGPT 和直连均核验 10 个工具，浏览器加载 5.07 秒音频，手机实机待验。

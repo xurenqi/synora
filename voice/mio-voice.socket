@@ -1,0 +1,13 @@
+[Unit]
+Description=Star Mio voice on demand
+
+[Socket]
+ListenStream=/run/mio-voice.sock
+SocketMode=0660
+SocketUser=mio-voice
+SocketGroup=synora-link
+RemoveOnStop=yes
+Backlog=3
+
+[Install]
+WantedBy=sockets.target
