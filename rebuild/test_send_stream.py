@@ -7,7 +7,7 @@ from rebuild.test_live_reasoning import GatedResponse
 from rebuild.test_ace_dispatch import tid
 
 class SendStreamTests(unittest.TestCase):
-    def fixture(self,broken=False):
+    def fixture(self,broken=False,guest=False):
         root=tempfile.TemporaryDirectory();self.addCleanup(root.cleanup)
         first,release=threading.Event(),threading.Event();self.addCleanup(release.set)
         requests=[]
@@ -23,11 +23,11 @@ class SendStreamTests(unittest.TestCase):
         raw=json.dumps({"session":sid,"id":turn,"provider":"DeepSeek","thinking":"enabled","text":"hello"}).encode()
         env={"REQUEST_METHOD":"POST","PATH_INFO":"/api/send","HTTP_ORIGIN":"https://example.test",
              "CONTENT_TYPE":"application/json","CONTENT_LENGTH":str(len(raw)),"wsgi.input":io.BytesIO(raw),
-             "HTTP_ACCEPT":"application/x-ndjson","principal":("owner",True)}
+             "HTTP_ACCEPT":"application/x-ndjson","principal":("owner",not guest)}
         return chat,sid,turn,app,env,first,release,requests,Opener()
 
-    def run_case(self,broken=False):
-        chat,sid,turn,app,env,first,release,requests,opener=self.fixture(broken)
+    def run_case(self,broken=False,guest=False):
+        chat,sid,turn,app,env,first,release,requests,opener=self.fixture(broken,guest)
         with patch.dict(os.environ,{"SYNORA_DIALOGUE_TYPES":"off"}),patch("synora.runtime.build_opener",return_value=opener):
             headers=[]
             stream=app(env,lambda s,h:headers.append((s,dict(h))))
@@ -39,6 +39,15 @@ class SendStreamTests(unittest.TestCase):
                 self.assertEqual(msg,{"type":"reasoning","slot":"rebuild-chat","reset":True,"text":"synthetic first"})
                 self.assertFalse(release.is_set())
                 self.assertEqual(len(requests),1)
+                if guest:
+                    for path,principal,code in [(f"/api/progress/{sid}/{turn}",("owner",False),"200"),(f"/api/progress/{sid}/{turn}",("other",False),"404"),(f"/api/observe/{sid}/{turn}",("owner",False),"403")]:
+                        status=[]
+                        value=json.loads(b"".join(app({"REQUEST_METHOD":"GET","PATH_INFO":path,"principal":principal},lambda s,h:status.append(s))))
+                        self.assertTrue(status[0].startswith(code))
+                        if code=="200":
+                            self.assertEqual(value["live_reasoning"]["text"],"synthetic first")
+                            self.assertNotIn("stages",value)
+                        else:self.assertNotIn("live_reasoning",value)
             finally:release.set()
             frames=[json.loads(x) for x in stream]
             self.assertEqual(frames[-1]["type"],"result")
@@ -46,10 +55,18 @@ class SendStreamTests(unittest.TestCase):
             if not broken:
                 self.assertIn(" second","".join(f.get("text","") for f in frames))
                 self.assertEqual(frames[-1]["result"]["answer"],"答复")
+                if guest:
+                    for principal,code in [(("owner",False),"200"),(("other",False),"404")]:
+                        status=[]
+                        value=json.loads(b"".join(app({"REQUEST_METHOD":"GET","PATH_INFO":"/api/history/"+sid,"principal":principal},lambda s,h:status.append(s))))
+                        self.assertTrue(status[0].startswith(code))
+                        if code=="200":self.assertEqual(value[0]["reasoning_content"],"synthetic first second")
+                        else:self.assertNotIn("reasoning_content",value)
             self.assertEqual(len(requests),1)
 
     def test_immediate_before_completion(self):self.run_case()
     def test_broken_no_resend(self):self.run_case(True)
+    def test_guest_own_stream_and_history(self):self.run_case(guest=True)
 
     def test_guest_and_invalid_origin_cannot_get_private_stream(self):
         chat,sid,turn,app,env,first,release,requests,opener=self.fixture()
