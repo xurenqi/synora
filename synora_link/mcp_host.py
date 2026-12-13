@@ -51,9 +51,9 @@ def build_server(tools, lab=None, identity=None):
             if lab is not None:
                 from starlette.concurrency import run_in_threadpool
                 try:
-                    await run_in_threadpool(lambda: lab.require(identity()))
+                    await run_in_threadpool(lambda: lab.rpc(identity()))
                 except Exception:
-                    return [item for item in visible if not item.name.startswith("lab_")]
+                    return [item for item in visible if item.name in {"link_send", "link_status", "link_read"}]
             return visible
 
     server=ScopedServer("Synora Link")
@@ -98,11 +98,11 @@ def build_http_app(mailbox,credentials,gate,origin=ORIGIN,*,lab=None):
     tools=LinkTools(mailbox,authorized)
     def identity():
         token = assertion.get()
-        if not token or not credentials.state().get(SENDER):
+        if not authorized():
             raise PermissionError
-        return gate.verified_subject({"HTTP_CF_ACCESS_JWT_ASSERTION": token})
+        return token
     server=build_server(tools, lab, identity)
-    app=server.streamable_http_app(stateless_http=True,json_response=True,max_request_body_size=24000,
+    app=server.streamable_http_app(stateless_http=True,json_response=True,max_request_body_size=65536 if lab else 24000,
          transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True,
                     allowed_hosts=[host],allowed_origins=[origin]))
     async def authenticated(scope,receive,send):
@@ -141,8 +141,8 @@ def create_app():
     if cfg["access_audience"]==site["access_audience"] or cfg["access_issuer"]!=site["access_issuer"]:
         raise ValueError("separate MCP application audience required")
     lab = None
-    if cfg.get("lab_directory") and cfg.get("lab_grant"):
+    if os.getenv("SYNORA_LINK_LAB") == "1":
         from .lab import Lab
-        lab = Lab(cfg["lab_directory"], cfg["lab_grant"])
+        lab = Lab()
     return build_http_app(Mailbox(root/"messages.sqlite3"),ManagedCredentials(root/"identities.sqlite3"),
                           AccessGate(cfg["access_issuer"],cfg["access_audience"]), lab=lab)
