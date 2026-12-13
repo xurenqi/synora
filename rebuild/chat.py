@@ -718,7 +718,7 @@ class Chat:
                 if self.independent_environment and command is None and dt.summary_enabled(runtime.providers[provider]):
                     evidence["answer_summary_version"]=dt.SUMMARY_VERSION
                 if thinking is not None:evidence["requested_thinking"]=thinking
-                if not guest and provider=="DeepSeek" and getattr(runtime.providers[provider],"thinking",None)=="enabled":
+                if provider=="DeepSeek" and getattr(runtime.providers[provider],"thinking",None)=="enabled":
                     evidence["reasoning_display"]=True
                 if self.independent_environment and dt.enabled(provider):
                     evidence["dialogue_types_version"]=dt.VERSION
@@ -1174,17 +1174,16 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                 parts=path.split("/")
                 if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
                     raise ValueError("invalid progress reference")
-                # Separate public projection: never expose routes, provider calls,
-                # token counts, internal context, prompts or raw reasoning.
-                full=observe.snapshot(chat,owner,parts[3],parts[4])
-                return response("200 OK",observe.public_projection(full))
+                # Public projection retains only activity and this account’s displayable DS reasoning.
+                full=observe.snapshot(chat,owner,parts[3],parts[4],include_live_reasoning=True)
+                return response("200 OK",observe.public_projection(full,include_live_reasoning=True))
             if method=="GET" and path.startswith("/api/observe/"):
                 parts=path.split("/")
                 if len(parts)!=5 or not all(ID.fullmatch(x) for x in parts[3:]):
                     raise ValueError("invalid observation reference")
                 return response("200 OK",observe.snapshot(chat,owner,parts[3],parts[4],include_live_reasoning=admin))
             if method=="GET" and path.startswith("/api/history/"):
-                history=chat.history(owner,path.rsplit("/",1)[-1],include_reasoning=admin)
+                history=chat.history(owner,path.rsplit("/",1)[-1],include_reasoning=True)
                 chat.prepare_next(owner,guest=not admin)
                 return response("200 OK",history)
             if method=="POST":
@@ -1274,7 +1273,11 @@ def make_app(chat, verified_identity, origin, settings=None, *, verified_princip
                         chat.configure(settings.providers())
                     def send():
                         return chat.send(owner,body["session"],body["id"],body["provider"],body["text"],body.get("reply_to"),web_allowed=body.get("web_allowed",False),new_session=body.get("new_session",False),guest=not admin,environment_headers=env,thinking=body.get("thinking"))
-                    if admin and body.get("provider")=="DeepSeek" and body.get("thinking")=="enabled" and env.get("HTTP_ACCEPT")=="application/x-ndjson":
+                    if body.get("provider")=="DeepSeek" and body.get("thinking")=="enabled" and env.get("HTTP_ACCEPT")=="application/x-ndjson":
+                        # Authenticate ownership before starting the streaming response.
+                        with chat.store.transaction(write=False) as db:
+                            if not body.get("new_session",False) or db.execute("SELECT 1 FROM rebuild_sessions WHERE id=?",(body["session"],)).fetchone():
+                                chat._owner(db,owner,body["session"])
                         from .send_stream import stream_response
                         return stream_response(start,send)
                     return response("200 OK",send())
