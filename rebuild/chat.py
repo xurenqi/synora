@@ -720,6 +720,7 @@ class Chat:
                 if thinking is not None:evidence["requested_thinking"]=thinking
                 if provider=="DeepSeek" and getattr(runtime.providers[provider],"thinking",None)=="enabled":
                     evidence["reasoning_display"]=True
+                    if guest:evidence["reasoning_guest"]=True
                 if self.independent_environment and dt.enabled(provider):
                     evidence["dialogue_types_version"]=dt.VERSION
                     evidence["dialogue_type_learning"]=dl.mode()
