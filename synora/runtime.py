@@ -299,7 +299,8 @@ class Runtime:
                    and trigger["payload"].get("reasoning_display") is True
                    and not trigger["payload"].get("memory_task_input_isolated"))
         turn = trigger["payload"].get("turn") if display else None
-        native = (display and getattr(provider,"native_mode","independent")=="native"
+        native = (display and not trigger["payload"].get("reasoning_guest")
+                   and getattr(provider,"native_mode","independent")=="native"
                   and getattr(provider,"supports_live_reasoning",False))
         if native:
             from .native_tools import native_messages, run_native
