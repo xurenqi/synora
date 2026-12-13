@@ -5,7 +5,7 @@ import json
 import os
 import time
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import httpx
 from pydantic import BaseModel, ConfigDict, Field
@@ -106,10 +106,10 @@ def register(server, lab, identity):
         return invoke("run_inference", trial=trial.model_dump(exclude_unset=True))
 
     @server.tool(annotations=hints())
-    def run_experiment(trials: list[Trial]) -> dict:
-        """仅在用户明确要求时按序提交1至8项独立付费实验，返回实验编号。禁止自动重试。"""
-        if not 1 <= len(trials) <= 8:
-            raise ToolError("每批需要1至8项实验")
+    def run_experiment(trials: Annotated[list[Trial], Field(min_length=1, max_length=32)]) -> dict:
+        """仅在用户明确要求时按序提交1至32项独立付费实验，返回实验编号。禁止自动重试。"""
+        if not 1 <= len(trials) <= 32:
+            raise ToolError("每批需要1至32项实验")
         return invoke("run_experiment", trials=[t.model_dump(exclude_unset=True) for t in trials])
 
     @server.tool(annotations=hints(True))

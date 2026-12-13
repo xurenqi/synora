@@ -9,3 +9,6 @@ rebuild/link_lab.py 和 synora_link/{lab,mcp_host}.py 以独立签名和所有�
 
 ## 2026-12-13 上线回执
 最后更新：2026-12-13（新加坡时间）。腾讯云 87a6340 已于 23:27:25 上线，备份和 SHA256 比对通过。只重启两个 MCP 单元，原星研和信箱数据保持原位。ChatGPT 原应用刷新并更新说明，云端和直连均发现八个工具。未测试真实模型或发信。生产范围、测试和回滚见 docs/link-lab-goal.md 与 synora_link/README.md。
+
+## 2026-12-14 实验额度
+最后更新：2026-12-14（新加坡时间）。修改 synora_link/lab.py 与 test_lab.py 的单批限制及 MCP schema，新增 rebuild/patch_lab_quota.py 和 synora_link/test_quota.py 以对原服务执行限定版本的补丁及模拟边界测试。目标及模块说明已更新，本地 13 项通过。等待控制中心批准隔离测试，未部署。仅本地更新，服务器未同步。

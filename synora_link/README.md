@@ -46,10 +46,14 @@ Synora Link 仍为一个插件，地址保持 https://link-mcp.clemio.top/mcp �
 
 - list_models 查询适配器、模型和每日配额，不推理。
 - run_inference(trial) 在用户明确请求后发起一次付费实验，最长等待 45 秒。
-- run_experiment(trials) 顺序提交 1–8 条付费任务。每条指定 Qwen 或 DeepSeek、独立 messages，可设置 model、temperature、max_tokens、thinking 和 label。
+- run_experiment(trials) 顺序提交 1–32 条付费任务。每条指定 Qwen 或 DeepSeek、独立 messages，可设置 model、temperature、max_tokens、thinking 和 label。
 - get_experiment(experiment_id) 读取原实验输入、结果、状态与用量。
 - cancel_experiment(experiment_id) 只取消未启动项。结果未知时不得自动重发。
 
 实验只使用显式提交的输入。不会读取信箱、月汐记忆或正式聊天。Link 端校验现有身份和撤销状态，固定转接到回环地址 18769 的 /lab/mcp，禁用代理、重定向和重试。原星研服务在实验路由验证限时签名、独立受众、所有者和 Access 签名；原业务 /mcp 不接受 Link 身份。服务不可用时仅显示通信工具。实验数据保存在原实验库中，撤销访问不取消已接收的实验。
 
 启用需在原 lab-6161c74 部署中加入 rebuild/link_lab.py 并使用 rebuild.link_lab:create_app，设置独立 Link 受众，两个服务通过 systemd LoadCredential 共享仅用于此转接的随机签名材料。Link 进程启用 SYNORA_LINK_LAB=1。不复制模型凭据。撤回时移除本次新增的两个服务覆盖配置，恢复备份的 Link 入口文件，重载 systemd 并只重启两个 MCP 单元。未修改原实验数据库或收件程序。
+
+## 实验配额调整（最后更新：2026-12-14，新加坡时间）
+
+目标为每日 1000 条，按 UTC 提交日计数。单批 1–32 条，执行中和排队的合计上限 32，后台仍单线程串行执行。单条 48000 字节、请求体 65536 字节限制不变，较大输入仍须拆批。已开始但失败的条目仍计入额度，取消尚未开始的条目释放对应额度。单次推理和批量任务共用额度，保留当天既有记录。上线以 docs/lab-quota.md 回执为准。

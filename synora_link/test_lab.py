@@ -63,11 +63,17 @@ class BridgeTests(unittest.TestCase):
     def test_all_tools(self):
         self.assertEqual(self.names(), MAIL | NAMES)
         for name, args in [("list_models", {}), ("run_inference", {"trial": TRIAL}),
-                           ("run_experiment", {"trials": [TRIAL]*8}),
+                           ("run_experiment", {"trials": [TRIAL]*32}),
                            ("get_experiment", {"experiment_id": "a"*32}),
                            ("cancel_experiment", {"experiment_id": "a"*32})]:
             self.assertTrue(self.h.output(self.call(name, args))["ok"])
             self.assertEqual(self.calls[-1], {"name": name, "arguments": args})
+
+    def test_schema(self):
+        items = self.h.rpc(self.client, "tools/list").json()["result"]["tools"]
+        tool = next(t for t in items if t["name"] == "run_experiment")
+        schema = tool["inputSchema"]["properties"]["trials"]
+        self.assertEqual((schema["minItems"], schema["maxItems"]), (1, 32))
 
     def test_owner_and_route(self):
         import hmac
@@ -96,7 +102,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.h.rpc(self.client,"tools/list").status_code,403)
 
     def test_invalid_input(self):
-        for args in ([], [TRIAL]*9, [{**TRIAL, "endpoint": "invalid"}], [{**TRIAL,"max_tokens":4097}]):
+        for args in ([], [TRIAL]*33, [{**TRIAL, "endpoint": "invalid"}], [{**TRIAL,"max_tokens":4097}]):
             self.assertTrue(self.call("run_experiment", {"trials":args})["isError"])
         with self.assertRaises(ValueError):
             self.lab.rpc("unused", "synora_send", {})
