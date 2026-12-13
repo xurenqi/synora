@@ -191,7 +191,7 @@ const rows=[
     const path=new URL(route.request().url()).pathname;
     if(path==='/')return route.fulfill({contentType:'text/html',body:guestHtml});
     if(path==='/api/sessions')return route.fulfill({json:{sessions:[{id:sid,title:'Test',created:1700000000}],deleted_sessions:[],providers:['DeepSeek'],thinking_default:'disabled',web_available:false,ma_active:true}});
-    if(path==='/api/history/'+sid)return route.fulfill({json:[rows[2]]});
+    if(path==='/api/history/'+sid)return route.fulfill({json:[rows[0],rows[2]]});
     return route.fulfill({json:{},status:404});
    });
    await page.goto('http://chat.test/');
@@ -204,7 +204,11 @@ const rows=[
    await page.evaluate(()=>load());
    assert.equal(await selector.inputValue(),'enabled');
    assert.equal(await page.locator('#admin-entry').isVisible(),false);
-   assert.equal(await page.locator('.reasoning-fold').count(),0);
+   assert.equal(await page.locator('.reasoning-fold').count(),1);
+   await page.locator('.reasoning-fold summary').click();
+   assert.equal(await page.locator('.reasoning-fold div').textContent(),raw);
+   await page.evaluate(()=>{const node=bubble('DeepSeek','生成中…','ai pending');node.id='guest-live';directReasoning(node,{type:'reasoning',slot:'rebuild-chat',reset:true,text:'DS 实时测试'},{active:true,slot:null,text:''});});
+   assert.equal(await page.locator('#guest-live .reasoning-fold div').textContent(),'DS 实时测试');
    await page.locator('.answer-summary summary').click();
    assert.equal(await page.locator('.answer-summary div').textContent(),'Existing public summary');
    await context.close();
