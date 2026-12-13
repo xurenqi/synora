@@ -847,7 +847,6 @@ function reasoningFold(node,text,label='思考过程',slot=''){
  return box;
 }
 function renderLiveReasoning(node,x){
- if(!canManage)return;
  const value=x.live_reasoning;
  if(x.state==='pending'&&value&&typeof value.text==='string'){
   const label=value.status==='review'?'思考过程 · 回答核对中':value.slot==='rebuild-chat-final'?'思考过程 · 修订中':'思考过程 · 实时';
@@ -1064,7 +1063,7 @@ async function drainQueue(){
  let confirmed=false;
  const stream={active:false,slot:null,text:''};
  const request=api('/api/send',{session,id,provider,thinking,text,reply_to,web_allowed,new_session:!!item.first},
-  canManage&&thinking==='enabled'?frame=>{if(epoch===liveEpoch&&current===session)directReasoning(pending,frame,stream);}:undefined);
+  thinking==='enabled'?frame=>{if(epoch===liveEpoch&&current===session)directReasoning(pending,frame,stream);}:undefined);
  if(panel)liveObservation(session,id,panel,pending,epoch,()=>{confirmed=true;},stream);
  let accepted=false,sendError=null;
  try{const r=await request;accepted=true;if(r.state==='done'){confirmed=true;if(typeof r.answer==='string'){renderMessage(pending.querySelector('.message-body'),r.answer,true);pending.classList.remove('pending');}}}
