@@ -12,3 +12,6 @@ rebuild/link_lab.py 和 synora_link/{lab,mcp_host}.py 以独立签名和所有�
 
 ## 2026-12-14 实验额度
 最后更新：2026-12-14（新加坡时间）。修改 synora_link/lab.py 与 test_lab.py 的单批限制及 MCP schema，新增 rebuild/patch_lab_quota.py 和 synora_link/test_quota.py 以对原服务执行限定版本的补丁及模拟边界测试。目标及模块说明已更新，本地 13 项通过。等待控制中心批准隔离测试，未部署。仅本地更新，服务器未同步。
+
+## 2026-12-14 配额上线回执
+最后更新：2026-12-14（新加坡时间）。此前待审批状态已结束。腾讯云 4a98a5a 已部署，rebuild/model_lab.py、synora_link/lab.py 和 99-lab-quota.conf 生效。Linux 25 项通过。实测 list_models 为每日 1000、单批 32、已使用或预留 94，两端 MCP 参数已同步，信箱与收件未重启。未发起付费实验。详见 docs/lab-quota.md。
