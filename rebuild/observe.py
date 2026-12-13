@@ -207,7 +207,7 @@ def snapshot(chat,owner,session,turn,*,include_live_reasoning=False):
             "finished":finished,"elapsed":max(0,finished-requested) if finished is not None else None,
             "stages":stages,"call_count":request_count,"usage":totals,"usage_by_model":by_model,"selected_context":context}
 
-# Public activity is a strict projection of recorded events, not model reasoning.
+# Public activity is a strict projection; live DS reasoning is opt-in and owner-scoped.
 _PUBLIC_MODEL_LABELS = {
     "初次生成": "生成回复",
     "前置认知": "分析问题",
@@ -225,7 +225,7 @@ _PUBLIC_MODEL_LABELS = {
 _PUBLIC_TOOLS = {"session_history": "查找相关对话", "current_time": "获取当前时间","public_web_search":"搜索公开网络","browser_navigate":"浏览公开网页","public_fetch":"读取公开网页","fflogs":"查询 FF Logs","memory_search":"检索相关记忆","ma_recall":"检索关联记忆"}
 _PUBLIC_STATUS = {"pending": "进行中", "done": "已完成", "uncertain": "未确认","failed":"失败","error":"失败"}
 
-def public_projection(full):
+def public_projection(full,*,include_live_reasoning=False):
     steps = []
     paired = {}
     for stage in full.get("stages", []):
@@ -260,6 +260,12 @@ def public_projection(full):
                     continue
             steps.append({"label": tool, "status": status})
     state = full["state"]
-    return {"state": state, "answer": full.get("answer") if state == "done" else None,
+    result={"state": state, "answer": full.get("answer") if state == "done" else None,
             "elapsed": full.get("elapsed") if state == "done" else None,
             "steps": steps}
+    live=full.get("live_reasoning")
+    if (include_live_reasoning and state=="pending" and isinstance(live,dict)
+            and live.get("slot") in ("rebuild-chat","rebuild-chat-final")
+            and isinstance(live.get("text"),str) and live.get("status") in ("pending","review")):
+        result["live_reasoning"]={k:live[k] for k in ("slot","text","status")}
+    return result
