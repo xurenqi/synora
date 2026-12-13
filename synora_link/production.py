@@ -35,6 +35,8 @@ class AccessGate:
         self.keys=key_client or jwt.PyJWKClient(issuer+"/cdn-cgi/access/certs",
                         cache_jwk_set=True,lifespan=300,timeout=5)
     def __call__(self,env):
+        return bool(self.verified_subject(env))
+    def verified_subject(self,env):
         import jwt
         token=env.get("HTTP_CF_ACCESS_JWT_ASSERTION","")
         if not isinstance(token,str) or not 32<=len(token)<=16384 or "," in token:
@@ -47,7 +49,7 @@ class AccessGate:
             claims=jwt.decode(token,key,algorithms=["RS256"],issuer=self.issuer,
                     audience=self.audience,options={"require":["exp","iat","iss","aud","sub","email"]})
             return (claims.get("type")=="app" and isinstance(claims["email"],str)
-                    and "@" in claims["email"] and isinstance(claims["sub"],str) and bool(claims["sub"]))
+                    and "@" in claims["email"] and isinstance(claims["sub"],str) and claims["sub"])
         except Exception:
             return False
 

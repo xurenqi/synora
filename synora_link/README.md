@@ -39,3 +39,16 @@ Attach a dedicated Synora recipient worker using the existing authenticated busi
     python -m unittest -v synora_link.test_link
 
 Synthetic participants only. Includes real loopback HTTP, persistence, access control, replay and concurrent claims. No live model calls.
+
+## 星研独立实验（2026-12-13，新加坡时间）
+
+现有 link_send、link_status、link_read 的发件人、收件人、消息库和工具参数不变。未配置实验时仅提供这三项。可选实验使用本仓库 synora/local_model_probe.py 的单次结构化调用协议。未核实原星研接口名称，以下是新增接口。
+
+- lab_submit(request_key, prompt, max_tokens=256) 只将独立用户输入排入实验库。要求模型返回 JSON，输入最多 4000 字，输出预算 1–256，温度 0.1，关闭思考。每个主体最多 32 项排队。相同请求编号和参数重试只返回原状态，参数不一致则拒绝。
+- lab_read(request_key) 只读本人状态和结果。queued 等待操作员独立批准，uncertain 表示已领取或结果未知，禁止自动重发，done 返回模型文本及筛选后的用量。响应文本视为不可信数据，不自动调用工具。
+- 操作员为 SYNORA_LINK_MCP_CONFIG 增加 lab_directory 与 lab_grant 两个绝对路径。前者为预建的独立私有数据目录，限定 MCP 和实验进程访问，禁止与信箱、凭据目录共用。后者为独立只读 JSON 文件，由操作员在数据目录外管理。subject 字段填写该应用已验证的 Access sub，expires 使用整数 Unix 秒。不要将实际配置纳入 Git。授权文件不存在、损坏或过期时实验不可用，通信仍可用。删除授权文件可停止新实验和结果访问，已发出的模型请求无法撤回。恢复同一主体授权后历史记录仍在。实验库保存明文任务和结果，须按本地保留策略清理。
+- MCP 每次发现和调用均验证 Access 签名、通信身份及额外实验授权。独立执行进程不读取通信凭据，撤销通信身份会阻止 MCP 访问；另需撤销实验授权才能阻止已入队任务的独立执行。操作员审阅主体与任务后，仅由原有受限 synora-model-probe-xxxxxxxx.service 进程运行以下命令，使用对应单次 probe 的私有套接字。不要把套接字、提供商配置或执行入口交给 MCP。提供商由受信宿主固定。每次只执行一个指定编号，进程随即退出。
+
+    python -m synora_link.lab --directory LAB_DIR --grant GRANT_FILE --socket PROBE_SOCKET --key REQUEST_KEY
+
+恢复原配置并重新加载 MCP 即可移除实验工具。部署前运行 python -m unittest discover -s synora_link，在 Linux 验证进程身份和目录权限。上线后分别以无授权和授权身份刷新工具，预期分别为三项和五项。
