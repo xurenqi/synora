@@ -57,7 +57,7 @@ class DialogueTypeTests(unittest.TestCase):
      self.assertEqual(chat.send("u",sid,turn,ds.name,"你好",guest=guest)["answer"],"答复")
      self.assertNotIn("reasoning_content",chat.history("u",sid)[0])
      self.assertEqual(chat.history("u",sid,include_reasoning=True)[0].get("reasoning_content"),
-                      "synthetic reasoning <img>" if not guest and thinking=="enabled" else None)
+                      "synthetic reasoning <img>" if thinking=="enabled" else None)
      with chat.store.transaction(write=False) as db:
       event=db.execute("SELECT event FROM rebuild_turns WHERE id=?",(turn,)).fetchone()[0]
       self.assertNotIn("synthetic reasoning",db.execute("SELECT result FROM model_calls WHERE event_seq=? AND slot='rebuild-chat'",(event,)).fetchone()[0])
