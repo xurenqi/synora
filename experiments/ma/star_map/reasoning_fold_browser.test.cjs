@@ -183,5 +183,31 @@ const rows=[
    console.log('REASONING_FOLD_AND_DS_LEDGER_BROWSER_PASS',name);
    await context.close();
   }
+  // Ordinary accounts can choose thinking per turn without gaining admin access.
+  for(const viewport of [{width:1280,height:800},{width:390,height:844}]){
+   const context=await browser.newContext({viewport}),page=await context.newPage();
+   const guestHtml=fs.readFileSync('rebuild/index.html','utf8').replace('<body>','<body data-admin="false" data-view="chat">');
+   await page.route('http://chat.test/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path==='/')return route.fulfill({contentType:'text/html',body:guestHtml});
+    if(path==='/api/sessions')return route.fulfill({json:{sessions:[{id:sid,title:'Test',created:1700000000}],deleted_sessions:[],providers:['DeepSeek'],thinking_default:'disabled',web_available:false,ma_active:true}});
+    if(path==='/api/history/'+sid)return route.fulfill({json:[rows[2]]});
+    return route.fulfill({json:{},status:404});
+   });
+   await page.goto('http://chat.test/');
+   await page.locator('.session-title[title="Test"]').waitFor({state:'attached'});
+   await page.evaluate(id=>selectSession(id),sid);
+   const selector=page.locator('#provider');
+   assert.equal(await selector.isVisible(),true);
+   assert.equal(await selector.inputValue(),'disabled');
+   await selector.selectOption('enabled');
+   await page.evaluate(()=>load());
+   assert.equal(await selector.inputValue(),'enabled');
+   assert.equal(await page.locator('#admin-entry').isVisible(),false);
+   assert.equal(await page.locator('.reasoning-fold').count(),0);
+   await page.locator('.answer-summary summary').click();
+   assert.equal(await page.locator('.answer-summary div').textContent(),'Existing public summary');
+   await context.close();
+  }
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});
