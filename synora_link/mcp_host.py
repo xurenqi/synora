@@ -41,19 +41,26 @@ class LinkTools:
         message=self.get(mid)
         return {**self.status_view(message),"reply":message["reply"] if message["state"]=="done" else None}
 
-def build_server(tools, lab=None, identity=None, voice=False):
+def build_server(tools, lab=None, identity=None, voice=False, drawing=None):
     from mcp.server import MCPServer
     from mcp.server.mcpserver.exceptions import ToolError
     from mcp.types import ToolAnnotations
     class ScopedServer(MCPServer):
         async def list_tools(self):
             visible = await super().list_tools()
+            if drawing is not None:
+                try:
+                    can_draw = drawing.allowed(identity())
+                except PermissionError:
+                    can_draw = False
+                if not can_draw:
+                    visible = [t for t in visible if t.name not in ("draw","draw_result")]
             if lab is not None:
                 from starlette.concurrency import run_in_threadpool
                 try:
                     await run_in_threadpool(lambda: lab.rpc(identity()))
                 except Exception:
-                    return [item for item in visible if item.name in {"link_send", "link_status", "link_read", "voice_say", "voice_status"}]
+                    return [item for item in visible if item.name in {"link_send", "link_status", "link_read", "voice_say", "voice_status", "draw", "draw_result"}]
             return visible
 
     server=ScopedServer("Synora Link")
@@ -85,9 +92,11 @@ def build_server(tools, lab=None, identity=None, voice=False):
     if voice:
         from .voice import register as register_voice
         register_voice(server, identity)
+    if drawing is not None:
+        drawing.register(server, identity)
     return server
 
-def build_http_app(mailbox,credentials,gate,origin=ORIGIN,*,lab=None,voice=False):
+def build_http_app(mailbox,credentials,gate,origin=ORIGIN,*,lab=None,voice=False,drawing=None):
     from starlette.concurrency import run_in_threadpool
     from starlette.responses import JSONResponse
     from mcp.server.transport_security import TransportSecuritySettings
@@ -104,7 +113,7 @@ def build_http_app(mailbox,credentials,gate,origin=ORIGIN,*,lab=None,voice=False
         if not authorized():
             raise PermissionError
         return token
-    server=build_server(tools, lab, identity, voice)
+    server=build_server(tools, lab, identity, voice, drawing)
     app=server.streamable_http_app(stateless_http=True,json_response=True,max_request_body_size=65536 if lab else 24000,
          transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=True,
                     allowed_hosts=[host],allowed_origins=[origin]))
@@ -127,6 +136,9 @@ def build_http_app(mailbox,credentials,gate,origin=ORIGIN,*,lab=None,voice=False
             await reject(401);return
         if not await run_in_threadpool(lambda:credentials.state().get(SENDER,False)):
             await reject(403);return
+        if drawing is not None and scope.get("query_string")==b"studio=1":
+            await drawing.poll(scope, receive, send, token)
+            return
         if voice and scope.get("method") in ("GET", "HEAD") and b"voice=" in scope.get("query_string", b""):
             from .voice import playback
             await playback(scope, receive, send, token)
@@ -151,6 +163,10 @@ def create_app():
     if os.getenv("SYNORA_LINK_LAB") == "1":
         from .lab import Lab
         lab = Lab()
+    drawing = None
+    if os.getenv("SYNORA_LINK_DRAW") == "1":
+        from .drawing import Drawing
+        drawing = Drawing.workstation(lab,os.environ["SYNORA_DRAW_DEVICE_SHA256"])
     return build_http_app(Mailbox(root/"messages.sqlite3"),ManagedCredentials(root/"identities.sqlite3"),
                           AccessGate(cfg["access_issuer"],cfg["access_audience"]), lab=lab,
-                          voice=os.getenv("SYNORA_LINK_VOICE") == "1")
+                          voice=os.getenv("SYNORA_LINK_VOICE") == "1", drawing=drawing)

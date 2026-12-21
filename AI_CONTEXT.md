@@ -19,3 +19,7 @@
 接手见 docs/voice.md，现有 Link 的独立语音功能。仅允许重启 synora-link-mcp，严禁连带重启其他业务。语音文件和参考片段不纳入仓库。
 
 腾讯云已部署，仅重启 synora-link-mcp。ChatGPT 和直连均核验 10 个工具，浏览器加载 5.07 秒音频，手机实机待验。
+
+2026-12-22 Synora Link 绘画：本地测试 MCP + 真实 ComfyUI，6 项通过。WAI-XL 512x512，10 步，seed 712，CFG 5 改为 4.5 并指定 euler/normal，均返回 JPEG。验证越界拒绝、重复请求、权限隔离与旧功能回归。记录 F:/Anima/records/link-live.log。未验证线上鉴权、离线超时、其他模型和 GPT 端。生产未发布。
+最后更新：2026-12-22（新加坡）。腾讯云 Synora Link 任务 1828e211-a76a-45c1-88cc-0738957d4898 成功，线上 23 个工具含 draw、draw_result。首张原图 txt_00010_.png 已生成，初次回传解析失败，本地已修复，等待 OAuth 复测。恢复说明见 /var/backups/synora-draw-20261222，使用见 docs/drawing-goal.md。服务器发布说明已写，本地验收说明未同步。
+最后更新：2026-12-22（新加坡）。Synora Link 线上 OAuth MCP 客户端已验证 23 个工具，draw 和 draw_result 实测成功。任务 822a7ad22cb4a5be60f11577885a8173、45751bf5d6d95cc69fa38635757d3cf4，WAI-XL 512×512，10 步，继承 seed 7412，CFG 5→4.5，euler_ancestral/sgm_uniform→euler/normal。PNG 元数据及两份 JPEG 回传均核验。未实测 ChatGPT 界面、其他模型及长时间续期。 发布记录同步成功 0a22379e-7e53-4572-9d3b-83e164954d61。

@@ -1,0 +1,14 @@
+# Synora Link 绘画接入
+目标：通过现有 Synora Link 让授权 GPT 用户调用本机 8198，无公网本机端口。仅绘画白名单，隔离账号、验证过期和离线、图片仅返回本任务。功能开关默认关闭，不影响语音信箱和实验。交付服务器插件、工作站出站客户端、测试与接入手册。验收包含本机实际生成取图、鉴权隔离与旧功能回归，生产仅经控制中心批准并核对线上版本后发布。
+
+2026-12-22 Synora Link 绘画：本地测试 MCP + 真实 ComfyUI，6 项通过。WAI-XL 512x512，10 步，seed 712，CFG 5 改为 4.5 并指定 euler/normal，均返回 JPEG。验证越界拒绝、重复请求、权限隔离与旧功能回归。记录 F:/Anima/records/link-live.log。未验证线上鉴权、离线超时、其他模型和 GPT 端。生产未发布。
+
+
+
+## 发布和使用
+最后更新：2026-12-22（新加坡）
+已部署至腾讯云 synora-link-mcp.service。备份和回滚说明在 /var/backups/synora-draw-20261222。仅增量合并，不用本地旧版覆盖线上。
+先启动本机 8198 和 8199，双击 F:/Anima/link_draw.cmd，在浏览器确认 Synora Link Studio，保持窗口打开。失效后重启。旧 cloudflared 方式停用。OAuth 仅存内存，设备密钥位于本机 LocalAppData/SynoraDraw，服务器只存摘要。首次接单通过设备和原星研所有者检查。无新增公网端口。
+刷新 GPT 工具列表。draw 传 prompt、唯一 request_key，可传 model、seed、cfg、steps、width、height、sampler、scheduler。draw_result 传 task_id 取预览。改参时指定 previous_task_id 和新请求键。预览保留 30 分钟，重启清空，原图在工作站。长任务期间可能暂时报离线。指定采样器或调度器时走本机 8199 固定模板。
+最后更新：2026-12-22（新加坡）。腾讯云 Synora Link 任务 1828e211-a76a-45c1-88cc-0738957d4898 成功，线上 23 个工具含 draw、draw_result。首张原图 txt_00010_.png 已生成，初次回传解析失败，本地已修复，等待 OAuth 复测。恢复说明见 /var/backups/synora-draw-20261222，使用见 docs/drawing-goal.md。服务器发布说明已写，本地验收说明未同步。
+最后更新：2026-12-22（新加坡）。Synora Link 线上 OAuth MCP 客户端已验证 23 个工具，draw 和 draw_result 实测成功。任务 822a7ad22cb4a5be60f11577885a8173、45751bf5d6d95cc69fa38635757d3cf4，WAI-XL 512×512，10 步，继承 seed 7412，CFG 5→4.5，euler_ancestral/sgm_uniform→euler/normal。PNG 元数据及两份 JPEG 回传均核验。未实测 ChatGPT 界面、其他模型及长时间续期。 发布记录同步成功 0a22379e-7e53-4572-9d3b-83e164954d61。
