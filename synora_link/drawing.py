@@ -140,7 +140,7 @@ class Drawing:
                  seed:Annotated[int, Field(ge=0, le=SEED_MAX)]|None=None,sampler:Literal["euler","euler_ancestral","dpmpp_2m","er_sde"]|None=None,
                  scheduler:Literal["normal","simple","karras","sgm_uniform"]|None=None,
                  previous_task_id:str|None=None)->dict:
-            """通过 Synora Link 工作站画图、重画或调参数。用户要求绘画时优先调用，明确指定其他工具时尊重选择。把中文需求转成适合底模的英文逗号分隔短语或 Danbooru 标签，按需加 negative_prompt。强调或降权用标准 (tag:1.2)，权重 0.1–2.0；画师词建议 (artist_name:0.6)，实传适当数值。提示词仅包含启用标签，不传网页分类或锁定状态。默认偏好现代二次元、半厚涂、自然光和协调人体，避免过锐过饱和。首次传 prompt 和唯一 request_key，重试用原键。模型 Anima、WAI-Anima、WAI-XL（默认）、Nova、NoobAI。默认 896×1152，宽高 512–1152 且为16倍数，总像素≤120万。steps 4–50，cfg 1–12，seed 接受 0–999999999999999 的整数，首次省略 seed 自动生成 100000000000000–999999999999999 的随机整数，旧种子仍可用；采样器和调度器用枚举，未指定时优先用模型预设。改图传 previous_task_id、新 request_key 和变化项，沿用种子，固定种子不能保证角色一致。提交后用 draw_result 查询 task_id，勿重复提交。"""
+            """通过 Synora Link 工作站画图、重画或调参数。仅在用户明确要求生成或重画图片时调用，每次提交一张，未指定数量默认一张；明确要求多张时按指定数量逐张提交。用户的明确绘画请求无需额外口头确认，但仍须遵守平台身份验证和安全审批。仅讨论提示词、参数或开发时不得自动出图。现有等待与运行任务合计上限为3，队列满则停止提交并告知用户。明确指定其他工具时尊重选择。把中文需求转成适合底模的英文逗号分隔短语或 Danbooru 标签，按需加 negative_prompt。强调或降权用标准 (tag:1.2)，权重 0.1–2.0；画师词建议 (artist_name:0.6)，实传适当数值。提示词仅包含启用标签，不传网页分类或锁定状态。默认偏好现代二次元、半厚涂、自然光和协调人体，避免过锐过饱和。首次传 prompt 和唯一 request_key，重试用原键。模型 Anima、WAI-Anima、WAI-XL（默认）、Nova、NoobAI。默认 896×1152，宽高 512–1152 且为16倍数，总像素≤120万。steps 4–50，cfg 1–12，seed 接受 0–999999999999999 的整数，首次省略 seed 自动生成 100000000000000–999999999999999 的随机整数，旧种子仍可用；采样器和调度器用枚举，未指定时优先用模型预设。改图传 previous_task_id、新 request_key 和变化项，沿用种子，固定种子不能保证角色一致。提交后用 draw_result 查询 task_id，勿重复提交。"""
             if not self.allowed(identity()):raise ToolError("未授权")
 
             if not 1<=len(request_key)<=80 or len(prompt or "")>2400 or len(negative_prompt or "")>1200:
