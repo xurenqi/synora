@@ -26,3 +26,11 @@ rebuild/link_lab.py 和 synora_link/{lab,mcp_host}.py 以独立签名和所有�
 最后更新：2026-12-22（新加坡）。Synora Link 线上 OAuth MCP 客户端已验证 23 个工具，draw 和 draw_result 实测成功。任务 822a7ad22cb4a5be60f11577885a8173、45751bf5d6d95cc69fa38635757d3cf4，WAI-XL 512×512，10 步，继承 seed 7412，CFG 5→4.5，euler_ancestral/sgm_uniform→euler/normal。PNG 元数据及两份 JPEG 回传均核验。未实测 ChatGPT 界面、其他模型及长时间续期。 发布记录同步成功 0a22379e-7e53-4572-9d3b-83e164954d61。
 最后更新：2026-12-22。线上任务 22664a9f-d9d5-4770-a3e0-110553f91207 已更新 draw、draw_result 工具说明，哈希核对及 active 通过。本地 6 项回归通过。新增 F:/Anima/Synora-Start.cmd、link_startup.py 和 link_vault.py，当前用户 DPAPI 模拟缓存重载和已有进程复用通过。旧连接器仍在内存运行，下次启动新版连接器首次需 OAuth。系统拒绝自动写入启动文件夹，需用户将 Synora-Start.cmd 复制至 shell:startup，移除该副本可取消。实际重启、正式令牌续期、ChatGPT 刷新未验收。
 最后更新：2026-12-22。按需启动取代之前的全站启动。Synora-Start.cmd 只启动连接器，不配置登录自启。收到有效绘画任务后 link_draw.py 调用 link_startup.ensure_station 启动 8199、8198，不自动关停。手动 stop.cmd 关闭本机绘画服务并保留连接器。真实冷启动测试 b867ce57-af80-4113-b7c3-b481201c0ca5，512×512 JPEG 47018 字节，任务期间拒绝关停，完成后两服务保持运行，手动关闭后仅连接器在。此轮从工作进程入口测试，未重新由 GPT 远端提交。仅本地变更。
+
+
+## 2026-12-27 · 绘画 MCP 15 位种子候选（新加坡时间）
+以 `docs/drawing-goal.md` 末节为准。基线 d24caff；新随机种子 100000000000000–999999999999999，显式 0–999999999999999，原任务继承及幂等保留；工具 schema、范围检查、提示词说明同步。候选变更 `synora_link/drawing.py`、`synora_link/test_drawing.py`；11 项原生非 MCP 回归、7 项使用本地 1.29.0 兼容测试适配的 MCP/语音回归通过，目标 SDK 原生测试及真实工作站生图待验。PR #10 指向 codex/link-lab，未合并，未部署。后续经控制中心核对线上基线、备份、审批，仅重启 synora-link-mcp.service；不得覆盖其他生产变更。
+
+
+## 2026-12-27 · 15 位种子正式发布（新加坡时间）
+腾讯云已按固定提交 d990b812 下载并核对三份源码/测试文件，确认生产 drawing.py 原哈希匹配、现有 mcp_host.py 另有线上差异且未覆盖。服务实际 Python `/opt/synora-link/mcp-venv/bin/python`，MCP SDK 2.3.0；首次隔离测试因命名空间包被已安装包遮挡而在导入阶段失败（任务 4f21820d-72dc-41fd-a47b-f0b1058cfbd2），未改生产。明确临时包边界及权限后，原生 4 项隔离回归全部通过（含种子范围/随机端点、幂等、继承、工作站回传、信箱认证）。任务 5a5092f2-0a26-47e2-a7d1-c9a91be392c6 成功发布，只替换 `/opt/synora-link/synora_link/drawing.py` 并重启 `synora-link-mcp.service`，新进程 active；最终 SHA256 `4cb6f3f784d093c672be0e1f5a944429c9ac21b75fba505b13db136ef1812a48`。原文件及发布记录在 `/var/backups/synora-draw-20261227-seed-d990b812`。其余生产代码、配置、授权和工作站文件未改。Synora Link 私有插件技能 1.1.1 已更新并回读，App 绑定保持不变。真实 ChatGPT 工作站验收首次调用获 OAuth invalid_grant，未提交生图，已发起重新连接；完成真实回传前不称端到端验收通过。PR #10 仍为候选分支源码记录，未合并。
