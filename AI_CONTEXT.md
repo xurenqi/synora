@@ -29,3 +29,7 @@
 
 ## 2026-12-27 · 绘画 MCP 15 位种子候选（新加坡时间）
 以 `docs/drawing-goal.md` 末节为准。基线 d24caff；新随机种子 100000000000000–999999999999999，显式 0–999999999999999，原任务继承及幂等保留；工具 schema、范围检查、提示词说明同步。候选变更 `synora_link/drawing.py`、`synora_link/test_drawing.py`；11 项原生非 MCP 回归、7 项使用本地 1.29.0 兼容测试适配的 MCP/语音回归通过，目标 SDK 原生测试及真实工作站生图待验。PR #10 指向 codex/link-lab，未合并，未部署。后续经控制中心核对线上基线、备份、审批，仅重启 synora-link-mcp.service；不得覆盖其他生产变更。
+
+
+## 2026-12-27 · 15 位种子正式发布（新加坡时间）
+腾讯云已按固定提交 d990b812 下载并核对三份源码/测试文件，确认生产 drawing.py 原哈希匹配、现有 mcp_host.py 另有线上差异且未覆盖。服务实际 Python `/opt/synora-link/mcp-venv/bin/python`，MCP SDK 2.3.0；首次隔离测试因命名空间包被已安装包遮挡而在导入阶段失败（任务 4f21820d-72dc-41fd-a47b-f0b1058cfbd2），未改生产。明确临时包边界及权限后，原生 4 项隔离回归全部通过（含种子范围/随机端点、幂等、继承、工作站回传、信箱认证）。任务 5a5092f2-0a26-47e2-a7d1-c9a91be392c6 成功发布，只替换 `/opt/synora-link/synora_link/drawing.py` 并重启 `synora-link-mcp.service`，新进程 active；最终 SHA256 `4cb6f3f784d093c672be0e1f5a944429c9ac21b75fba505b13db136ef1812a48`。原文件及发布记录在 `/var/backups/synora-draw-20261227-seed-d990b812`。其余生产代码、配置、授权和工作站文件未改。Synora Link 私有插件技能 1.1.1 已更新并回读，App 绑定保持不变。真实 ChatGPT 工作站验收首次调用获 OAuth invalid_grant，未提交生图，已发起重新连接；完成真实回传前不称端到端验收通过。PR #10 仍为候选分支源码记录，未合并。
