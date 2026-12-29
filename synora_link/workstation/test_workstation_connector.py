@@ -305,6 +305,33 @@ class TestWorkstationConnector(unittest.TestCase):
             for s in ("SECRET_AT", "SECRET_RT", "SECRET_KEY", "SECRET_JWT", "SECRET_PROMPT"):
                 self.assertNotIn(s, txt)
 
+    def test_7_link_draw_hq_widescreen_2560_no_gpu(self):
+        if link_draw is None:
+            self.skipTest("link_draw runs under workstation runtime python")
+        worker = link_draw.StudioWorker()
+        # Reject invalid mode, target_long_edge, width, or total pixels before touching ComfyUI
+        bad_cases = [
+            {"model": "WAI-XL", "prompt": "t", "seed": 1, "mode": "ultra"},
+            {"model": "WAI-XL", "prompt": "t", "seed": 1, "mode": "hq", "target_long_edge": 4096},
+            {"model": "WAI-XL", "prompt": "t", "seed": 1, "mode": "hq", "target_long_edge": 512},
+            {"model": "WAI-XL", "prompt": "t", "seed": 1, "width": 1600, "height": 896},
+            {"model": "WAI-XL", "prompt": "t", "seed": 1, "width": 1536, "height": 1024},
+        ]
+        for case in bad_cases:
+            with self.assertRaises(ValueError):
+                worker.render(case)
+        # Accept 16:9 widescreen presets + mode="hq" + target_long_edge=2560
+        with mock.patch("link_startup.ensure_station", side_effect=RuntimeError("STOP_BEFORE_GPU")):
+            for w, h, tle in ((1280, 720, 2560), (1344, 768, 2560), (1536, 864, 2560)):
+                with self.assertRaisesRegex(RuntimeError, "STOP_BEFORE_GPU"):
+                    worker.render({"model": "WAI-XL", "prompt": "t", "seed": 42, "mode": "hq", "width": w, "height": h, "target_long_edge": tle})
+        # Ensure _pick_final_image prefers hq_final (node 41) over hq_draft (node 9)
+        imgs = [
+            {"node_id": "9", "filename": "hq_draft_00001_.png", "url": "/api/v1/image?path=draft"},
+            {"node_id": "41", "filename": "hq_final_00001_.png", "url": "/api/v1/image?path=final"},
+        ]
+        self.assertEqual(worker._pick_final_image(imgs)["filename"], "hq_final_00001_.png")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

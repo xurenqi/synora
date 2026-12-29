@@ -53,3 +53,40 @@ class DrawingTest(unittest.TestCase):
             self.assertTrue(fix.tool(c,'draw_result',dict(task_id=prev)).get('isError'))
             self.assertNotIn('draw',{v['name'] for v in fix.rpc(c,'tools/list').json()['result']['tools']})
 
+    def test_hq_widescreen_2560_and_fullres_png(self):
+        fix=suite.MCPTests()
+        fix.setUp()
+        self.addCleanup(fix.doCleanups)
+        import hashlib,unittest.mock as mock
+        lab=mock.Mock()
+        relay=Drawing.workstation(lab,hashlib.sha256(b'B'*48).hexdigest())
+        app=suite.build_http_app(fix.mail,fix.creds,fix.gate,drawing=relay)
+        with TestClient(app,base_url=suite.ORIGIN) as c:
+            def poll(payload,secret='B'*48):
+                return c.post('/mcp?studio=1',json=payload,headers={**fix.headers(),'X-Studio-Key':secret})
+            self.assertEqual(poll({}).status_code,200)
+            opts=dict(request_key='hq-001',model='WAI-XL',mode='hq',prompt='scenic twilight ocean wallpaper, anime art',width=1344,height=768,target_long_edge=2560,seed=999)
+            self.assertTrue(fix.tool(c,'draw',dict(opts,target_long_edge=4096)).get('isError'))
+            self.assertTrue(fix.tool(c,'draw',dict(opts,width=1600,height=912)).get('isError'))
+            task=fix.output(fix.tool(c,'draw',opts))
+            self.assertEqual(task['parameters']['mode'],'hq')
+            self.assertEqual(task['parameters']['target_long_edge'],2560)
+            self.assertEqual(task['parameters']['width'],1344)
+            self.assertEqual(task['parameters']['height'],768)
+            j=poll({}).json()
+            self.assertEqual(j['id'],task['task_id'])
+            self.assertEqual(j['params']['mode'],'hq')
+            self.assertEqual(j['params']['target_long_edge'],2560)
+            png_bytes=b'\x89PNG\r\n\x1a\nfake-hd-png-payload\x00\x00\x00\x00IEND\xaeB`\x82'
+            png_b64=base64.b64encode(png_bytes).decode()
+            self.assertEqual(poll(dict(id=j['id'],image=png_b64,mime_type='image/png',width=2560,height=1462,filename='hq_final_00099_.png')).status_code,200)
+            res=fix.tool(c,'draw_result',dict(task_id=j['id']))
+            receipt=json.loads(res['content'][0]['text'])
+            self.assertEqual(receipt['image_width'],2560)
+            self.assertEqual(receipt['image_height'],1462)
+            self.assertEqual(receipt['mime_type'],'image/png')
+            self.assertEqual(receipt['filename'],'hq_final_00099_.png')
+            self.assertEqual(res['content'][-1]['type'],'image')
+            self.assertEqual(res['content'][-1]['mimeType'],'image/png')
+            self.assertEqual(res['content'][-1]['data'],png_b64)
+
